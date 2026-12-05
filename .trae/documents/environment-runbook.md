@@ -87,6 +87,18 @@ git commit -m "..."
 - 刚发布后立刻在容器内 `npm install` 可能报 `No matching version found`——容器 npm 命中了过期的 packument 缓存。加 `--prefer-online --no-audit --no-fund` 重试，不要误判为发布失败。
 - 改 workspace 包版本后同步 `package-lock.json` 时，禁止用 `npm install --package-lock-only`（会引入大量 peer 标记噪音）；手改 lock 里该包的 `version` 字段。
 
+## AWS CLI 调用方式（2026-12-05 取证）
+
+宿主机没有 `aws` 命令。统一走容器：`docker run --rm -v ~/.aws:/root/.aws:ro -e AWS_DEFAULT_REGION=us-east-1 -e AWS_PROFILE=nw-deployer -e AWS_PAGER= amazon/aws-cli <命令>`。默认 profile 无凭证，必须显式 `AWS_PROFILE=nw-deployer`（`~/.aws/credentials` 里有该段；`nightwatch-dev` 是 SSO，token 过期后需 `aws sso login`）。需要读仓内模板时额外挂 `-v /Users/worldzhy/src:/w`，用 `file:///w/<path>`。
+
+## nightwatch 环境重建后的主机引导（2026-12-05 取证）
+
+- `UserData` 改动在 CloudFormation 里是**原地更新**（不替换实例），所以 `UPDATE_COMPLETE` 之后新脚本并不在盘上，也不会因为重启而执行：cloud-init 的 per-instance user-data 只按 instance-id 跑一次。
+- 触发方式：SSM 重放实例自己的 user-data，等价于重跑引导且幂等——
+  `TOKEN=$(curl -sf -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 300'); curl -sf -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/user-data | bash`
+- 该端点返回的是**已解码**的脚本（不是 base64），可直接 `| bash`。
+- 全新环境没有镜像时，`/opt/nightwatch/bootstrap.sh` 会打印 WARNING 并以 0 退出；此时盘上只有 `deploy.config.json`、`env.config.json`、`bootstrap.sh`。等 CI 推完镜像后，部署工作流发现 `scripts/deploy.sh` 不存在会自动调 `bootstrap.sh` 完成首启，不需要人工 SSM。
+
 ## 其他路径与常量
 
 - 全生态所有仓库通过 `@devbie/style-guide` 统一 peerDependencies 锁定 prettier `^3.9.9`，使用单一 canonical 配置，避免跨仓格式化漂移。
