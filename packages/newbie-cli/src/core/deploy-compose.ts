@@ -106,7 +106,7 @@ function emitService(name: string, spec: ComposeServiceSpec, labels?: Record<str
  */
 function migratorSpec(key: string): ComposeServiceSpec {
   return {
-    image: "${ECR_REPOSITORY_PREFIX}/${APP_NAME}-backend:${IMAGE_TAG}",
+    image: "${ECR_REPOSITORY_PREFIX}/${APP_NAME}-backend:${BACKEND_IMAGE_TAG}",
     restart: "no",
     envFile: true,
     command: ["node", `dist/src/modules/${key}/migration/migrate-cli.js`, "deploy"],

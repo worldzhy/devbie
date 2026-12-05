@@ -166,8 +166,16 @@ export const TEMPLATE_SCAN_IGNORED_FILES: ReadonlySet<string> = new Set([
 ]);
 export const TEMPLATE_SCAN_IGNORED_SUFFIXES: readonly string[] = [".tsbuildinfo"];
 
+/**
+ * Repository-only trees that ship no template asset. `deploy/test/` holds the
+ * deploy-script behaviour tests (devbie ADR-080): they gate this repository's
+ * CI and are never installed into consuming projects.
+ */
+export const TEMPLATE_SCAN_IGNORED_PREFIXES: readonly string[] = ["deploy/test/"];
+
 /** True for runtime outputs and per-project files excluded from the guard. */
 export function isTemplateScanIgnored(relPath: string): boolean {
+  if (TEMPLATE_SCAN_IGNORED_PREFIXES.some((prefix) => relPath.startsWith(prefix))) return true;
   const segments = relPath.split("/");
   if (segments.some((segment) => TEMPLATE_SCAN_IGNORED_DIRECTORIES.has(segment))) return true;
   const base = segments[segments.length - 1];
