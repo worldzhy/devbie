@@ -89,8 +89,15 @@ Supersedes: 无独立 ADR；本决策推翻 backlog 中 R83-19（2026-11-22）�
 
 ## Checklist
 
-- [ ] fewbie-starter：新增 `vitest.config.mts`，迁移 13 个测试文件，删 `__tests__/dom.ts`，`npm test` 改为 `vitest run`。
-- [ ] fewbie-modules：确认无需变更（已是 vitest），仅复核 harness 配置与 ADR-057 D5 表述。
-- [ ] nightwatch-frontend：删 `exclude`，搬入 api-client 套件，跑完整回归。
-- [ ] crewbie-console-frontend：删除 `exclude` 与模板残留 `src/smoke.test.ts`（或改写为有效用例）。
-- [ ] 四仓 `npm run format:check` 通过后分别提交；模板变更先合入，宿主通过 `fewbie template update` 跟进。
+- [x] fewbie-starter：新增 `vitest.config.mts`，迁移 13 个测试文件，删 `__tests__/dom.ts`，`npm test` 改为 `vitest run`。
+- [x] fewbie-modules：确认无需变更（已是 vitest），仅复核 harness 配置与 ADR-057 D5 表述。
+- [x] nightwatch-frontend：删 `exclude`，搬入 api-client 套件，跑完整回归。
+- [x] crewbie-console-frontend：删除 `exclude` 与模板残留 `src/smoke.test.ts`（或改写为有效用例）。
+- [x] 四仓 `npm run format:check` 通过后分别提交；模板变更先合入，宿主通过 `fewbie template update` 跟进。
+
+## 落地记录（2026-12-06）
+
+- `vitest.config.mts` 按 `scaffold` 登记在 `packages/fewbie-cli/src/lib/template-ownership.ts`（创建后归宿主；nightwatch 已存在的副本不被覆盖），并随 `@devbie/fewbie-cli@1.21.0/1.21.1` 发布。模板配置不引入 `@vitejs/plugin-react`：Vite 直接按 tsconfig 的 `jsx` 模式转译 TSX，避免可选 peer `@rolldown/plugin-babel` 把 `@babel/core@8` 拖进依赖树。
+- 测试栈依赖登记进 `FRAMEWORK_DEPENDENCIES`（vitest、jsdom、vite-tsconfig-paths、@testing-library/react、@testing-library/dom、axios-mock-adapter），宿主缺包时 `template update` / `doctor` 直接报错。
+- 用例数取证：fewbie-starter 104 → 174（api-client 套件由 184 行 node:test 换成 nightwatch 的 1016 行 vitest 套件）；nightwatch 294 → 285（减少的 9 条是原 node:test 弱 api-client 用例，已被框架层 79 条同模块用例覆盖）；crewbie 由 node:test 迁移为 vitest 161 条；fewbie-modules 152 条全绿（补了 `console-kit/lib/pagination` 的 harness 别名，修复 4 个既有失败文件）。
+- 阴性对照：在框架 `chart-tokens.test.ts` 注入错误断言后，nightwatch 与 crewbie 的 `vitest` 均变红，证明同步的框架测试确实在宿主侧执行。

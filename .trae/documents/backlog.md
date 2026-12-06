@@ -23,6 +23,12 @@
 
 - [ ] **crewbie-console-backend `modules adapters --check` 不可用**：newbie 栈没有 `adapters` 子命令（该门禁只存在于 fewbie 栈），CI 未引用，无需处理；若后续加模块 i18n 门禁需另设计。
 
+## ADR-081 vitest 统一收尾（2026-12-06）
+
+> 发布 `@devbie/fewbie-cli@1.21.0`（新增 `vitest.config.mts` 所有权条目与测试栈依赖）与 `1.21.1`（移除 `@vitejs/plugin-react`，模板改用 tsconfig 的 `jsx` 模式）。fewbie-starter / fewbie-modules / nightwatch-frontend / crewbie-console-frontend 已在 dev 分支完成迁移与回归，取证见 ADR-081「落地记录」。
+
+- [ ] **`check:template-deps -w @devbie/fewbie-cli` 待 dev→main 后执行**：该脚本克隆 fewbie-starter 默认分支（main），当前模板改动只在 dev，所以现在必然报漂移；fewbie-starter dev 合入 main 后跑一次确认无漂移，然后删除本条。
+
 > 本轮 11 条已于 2026-10-30 全部关闭，证据为 dev 分支提交 `6c85bbee`（newbie）、`8ada5196`/`4aba8d19`（newbie-cli）、`1daf36df`（worklog）、`6109cc5f`（web-monitor-sdk）、`cf8bee5c`（aws-secrets-cli）。其中 documentdb 一项改为「默认用运行时信任库、可用 `DOCUMENTDB_CA_FILE` 指向自备 CA 包」，未把 CA PEM 直接入库。
 
 ## 安全评审 round5 复核后（devbie 自身条目，2026-11-03 入账）
