@@ -208,5 +208,4 @@
 
 > staging / prod 已按 ADR-082 推倒重建并跑通 dev → staging 验收 → PR → production 全链路；以下为遗留项。
 
-- [ ] **L2 fine-grained PAT 已轮换（2027-01-05 到期），待补 Checks: Read**：repo/actions/pulls 已 200，但 `commits/<sha>/check-runs` 仍 403 `Resource not accessible by personal access token`；在 token 设置里补 Checks: Read 后，`g_pr-dev-to-main` / `g_ci-failure-fix` 的 CI 判定才能全程走 API。
 - [ ] **`deploy/compose.framework.yml` 的 caddy 依赖调整属模板行为变更**：所有宿主走 `npx newbie template update` 后才生效，尚未批量巡检。
