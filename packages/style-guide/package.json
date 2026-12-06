@@ -58,6 +58,6 @@
     }
   },
   "devDependencies": {
-    "next": "^16.4.6"
+    "next": "^16.5.0"
   }
 }
