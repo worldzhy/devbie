@@ -39,7 +39,7 @@ LOCAL_HASH=$(git rev-parse HEAD)
 
 ## GitHub PAT 与宿主 git 工具链
 
-GitHub fine-grained PAT 在 `/Users/worldzhy/src/credentials/github`，2026-11-09 起文件为两行——L1 是追加的 netrc 格式 classic PAT（`https://11963092:gho_xxx@github.com`），**L2 才是 fine-grained PAT**（`github_pat_` 前缀）。旧 `head -c 93` 会截到前两行混合体，现在必须 `tail -1`。
+GitHub PAT 在 `/Users/worldzhy/src/credentials/github`，文件两行——L1 是 netrc 格式 classic PAT（`https://<uid>:gho_xxx@github.com`，当前有效），L2 是 fine-grained PAT（`github_pat_` 前缀，当前已失效、待轮换）。取 token 必须从 L1 解析出裸 token：`head -1 /Users/worldzhy/src/credentials/github | cut -d: -f3 | cut -d@ -f1`。三种错误取法都会 401：`tail -1`（取到失效的 L2）、`head -c 93`（截到前两行混合体）、`cat`（整行当密码）；L1 整行是 URL，直接当密码也会 401。
 
 `/usr/bin/git` 已是可用的 Apple Git 2.39.5（CLT 已装），本地 add/commit 与带 `-c credential.helper` 的 ls-remote/push 均直接可用，无需任何 PATH/GIT_EXEC_PATH 前导；错误的 GIT_EXEC_PATH（指到不存在目录）反而会导致 `remote-https is not a git command`。GUI 客户端自带发行版作为备选保留：
 
@@ -51,7 +51,7 @@ GitHub fine-grained PAT 在 `/Users/worldzhy/src/credentials/github`，2026-11-0
 GIT_BIN="/Applications/GitHub Desktop.app/Contents/Resources/app/git/bin/git"
 export PATH="$GIT_BIN:$PATH"
 export GIT_EXEC_PATH="$(dirname "$(dirname "$GIT_BIN")")/libexec/git-core"
-CRED='!f() { echo "username=worldzhy"; echo "password=$(tail -1 /Users/worldzhy/src/credentials/github)"; }; f'
+CRED='!f() { echo "username=worldzhy"; echo "password=$(head -1 /Users/worldzhy/src/credentials/github | cut -d: -f3 | cut -d@ -f1)"; }; f'
 ```
 
 **commit 与 push 的门槛不同**：本地 `git add` / `git commit` 只需 PATH 前置——仓钩子内部会再调裸 `git`，不前置会落到 xcode 桩；`fetch` / `push` 走 https 时缺 `GIT_EXEC_PATH` 会报 `remote-https` helper 缺失，必须一并导出。认证无 credential.helper / gh / ssh 通道（keychain 里 github.com 条目密码为空），私有仓 fetch/push 用 `-c "credential.helper=$CRED"` 内联运行时读文件，token 不进 argv。
