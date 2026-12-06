@@ -204,8 +204,3 @@
 - [ ] **R108-09**：copilot「pathname → route」纯函数形态与未知路由语义写入模块契约（需 ADR）。
 - [ ] **R108-07**：`console-iam-host` 端口适配器跨宿主分叉收敛（宿主内抽 mapper 与模块提供端口工厂二选一，后者需 ADR）。
 
-### 组四：双环境重建收尾（2026-12-05）
-
-> staging / prod 已按 ADR-082 推倒重建并跑通 dev → staging 验收 → PR → production 全链路；以下为遗留项。
-
-- [ ] **`deploy/compose.framework.yml` 的 caddy 依赖调整属模板行为变更**：所有宿主走 `npx newbie template update` 后才生效，尚未批量巡检。
