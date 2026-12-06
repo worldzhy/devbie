@@ -112,6 +112,16 @@ export const TEMPLATE_ASSETS: readonly TemplateAsset[] = [
     requiredSnippet: "HostProviders",
     note: "providers the framework layout wraps the tree in; created when missing, never rewritten once adopted",
   },
+  {
+    // ADR-081: the whole ecosystem runs one test runner. The template ships a
+    // working config so a new host can run the framework tests it receives, and
+    // an existing host keeps its own copy (nightwatch already had one), which
+    // `template update` never rewrites.
+    path: "vitest.config.mts",
+    ownership: "scaffold",
+    requiredSnippet: "defineConfig",
+    note: "test runner config (ADR-081); created when missing, host may adjust it afterwards",
+  },
 
   // Framework-owned: the template version wins.
   { path: "next.config.framework.ts", ownership: "framework" },
@@ -271,6 +281,16 @@ export const FRAMEWORK_DEPENDENCIES: readonly FrameworkDependency[] = [
     name: "react-day-picker",
     importedBy: "src/fewbie/ui/calendar.tsx, src/fewbie/framework/forms/date-picker.tsx",
   },
+  // Test stack of the framework files that ship with the template (ADR-081).
+  // The template's `npm test` runs `vitest`, so a host missing these cannot run
+  // the tests it receives; devDependencies count as declared.
+  { name: "vitest", importedBy: "vitest.config.mts, every src/fewbie/**/*.test.ts(x)" },
+  { name: "jsdom", importedBy: "vitest.config.mts (environment: jsdom)" },
+  { name: "@vitejs/plugin-react", importedBy: "vitest.config.mts" },
+  { name: "vite-tsconfig-paths", importedBy: "vitest.config.mts" },
+  { name: "@testing-library/react", importedBy: "src/fewbie/framework/__tests__/*.test.tsx" },
+  { name: "@testing-library/dom", importedBy: "src/fewbie/framework/__tests__/*.test.tsx" },
+  { name: "axios-mock-adapter", importedBy: "src/fewbie/framework/api-client/*.test.ts" },
 ];
 
 /**
