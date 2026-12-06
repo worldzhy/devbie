@@ -209,7 +209,6 @@
 
 > staging / prod 已按 ADR-082 推倒重建并跑通 dev → staging 验收 → PR → production 全链路；以下为遗留项。
 
-- [ ] **SNS 告警邮箱未确认**：`admin@inceptionpad.com` 需点订阅确认邮件，否则 CloudWatch 告警静默。
 - [ ] **`~/src/credentials/github` 第 2 行 token 已失效**（fine-grained，401）；推送统一用第 1 行 classic，并加 `-c credential.helper=` 清掉 keychain 残留。
 - [ ] **frontend 仓库级遗留 secret**：`FRONTEND_DIR` / `PM2_APP_NAME` / `SERVER_HOST` / `SERVER_SSH_KEY` / `SERVER_USER` 指向已下线的 PM2 主机，应确认无工作流引用后删除（`AWS_CI_ROLE_ARN` 已于 2026-12-05 删除，避免绕过 Environment 信任边界）。
 - [ ] **nightwatch-world 未覆盖**：本次按用户要求不涉及，后续若上线需复用 shared.yml 的双角色。
