@@ -286,7 +286,6 @@ export const FRAMEWORK_DEPENDENCIES: readonly FrameworkDependency[] = [
   // the tests it receives; devDependencies count as declared.
   { name: "vitest", importedBy: "vitest.config.mts, every src/fewbie/**/*.test.ts(x)" },
   { name: "jsdom", importedBy: "vitest.config.mts (environment: jsdom)" },
-  { name: "@vitejs/plugin-react", importedBy: "vitest.config.mts" },
   { name: "vite-tsconfig-paths", importedBy: "vitest.config.mts" },
   { name: "@testing-library/react", importedBy: "src/fewbie/framework/__tests__/*.test.tsx" },
   { name: "@testing-library/dom", importedBy: "src/fewbie/framework/__tests__/*.test.tsx" },
