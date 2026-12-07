@@ -23,9 +23,9 @@
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
     "eslint": "^9.39.4",
-    "glob": "14.0.6",
-    "minimatch": "11.0.9",
-    "prettier": "^3.10.1"
+    "glob": "14.0.7",
+    "minimatch": "11.0.10",
+    "prettier": "^3.10.2"
   },
   "overrides": {
     "@nestjs/swagger": {
