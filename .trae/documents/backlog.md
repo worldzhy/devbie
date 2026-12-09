@@ -197,10 +197,17 @@
 - [x] **R108-18** — fixed（fewbie-modules `6280c94`）：4 个模块 `contract.framework` 从 `^1.7.0`/`^1.15.0` → `^1.20.0`（与 fewbie-starter cli 版本对齐）；`account-access` 的 `contract.version: 2.3.0` 是真升级，不强制对齐。
 
 ### 组三：能力上收（待拍板，需 ADR）
-
 - [ ] **StateSurface 上收**：抽出布局原语（居中/卡片/撑满高度 + 图标与操作位），`EmptyState` / `ErrorState` / `LoadingState` 成为其预设；`actionPending` 由组合解决。拍板后先出 ADR 再动代码。
 - [ ] **R108-05**：`TableShell` 与空状态原语替换宿主手写块（依赖上一条）。
 - [ ] **R108-06**：provider-free 相对时间组件上收到框架（模块 `RelativeTime` 依赖 `NotificationPresentationProvider`，不能直接换 import）。
 - [ ] **R108-09**：copilot「pathname → route」纯函数形态与未知路由语义写入模块契约（需 ADR）。
 - [ ] **R108-07**：`console-iam-host` 端口适配器跨宿主分叉收敛（宿主内抽 mapper 与模块提供端口工厂二选一，后者需 ADR）。
+
+## ADR-088 统一数据表格交付项（2026-12-09）
+
+> 已完成：fewbie-modules 删除 data-table（dev `831adca`，contract 检查 + 17 测试文件全绿）；devbie ADR-088（`cefd7f80`）、测试夹具改 sse-stream + README + ADR 互链（`d4668d49`）、快照按 main `3bbf9de` 重同步（`de6294c3`，`check:registry-snapshot` 全绿）。fewbie-modules dev→main PR #26 已建，由用户合并。
+
+- [ ] **PR #26 合并后重同步快照**：`npm run registry:sync -w @devbie/fewbie-cli`（源为 fewbie-modules main 新提交），data-table 从 CLI 快照退场，`check:registry-snapshot` 转绿后提交。
+- [ ] **nightwatch-frontend 统一受控表格组件**：列定义驱动、受控分页/排序（类型系统表达互斥，非法状态不可表达）、复用 console-kit 状态壳与分页条，替换 36 处手写 `@/fewbie/ui/table` 页面；容器内 lint/build 与页面结构评审复核。
+- [ ] **统一组件回写 fewbie-modules**：消费仓验证通过后机械回写 registry（diff 为空为准），随后重同步 CLI 快照。
 
