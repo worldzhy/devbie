@@ -205,9 +205,7 @@
 
 ## ADR-088 统一数据表格交付项（2026-12-09）
 
-> 已完成：fewbie-modules 删除 data-table（dev `831adca`，contract 检查 + 17 测试文件全绿）；devbie ADR-088（`cefd7f80`）、测试夹具改 sse-stream + README + ADR 互链（`d4668d49`）、快照按 main `3bbf9de` 重同步（`de6294c3`，`check:registry-snapshot` 全绿）。fewbie-modules dev→main PR #26 已建，由用户合并。
+> 已完成：fewbie-modules 删除旧 data-table（`831adca`）；devbie ADR-088（`cefd7f80`）与既有快照治理落地。nightwatch-frontend 已统一 36 处宿主表格并完成 Table 符号/文件命名收敛（`d15bc151`、`e0e9a418`、`bb301c27`）；统一组件已机械回写 registry 并迁移剩余 8 处模块表格（`cde5703`，contract/type + 18 文件 165 测试全绿）；宿主已由 CLI 接管 data-table 并重装消费模块（`217531de`，安装树 diff 为空，tsc/lint + 33 文件 306 测试 + build 全绿）。PR #26 已更新到最新 dev，`mergeable=true` / `clean`，等待用户合并。
 
-- [ ] **PR #26 合并后重同步快照**：`npm run registry:sync -w @devbie/fewbie-cli`（源为 fewbie-modules main 新提交），data-table 从 CLI 快照退场，`check:registry-snapshot` 转绿后提交。
-- [ ] **nightwatch-frontend 统一受控表格组件**：列定义驱动、受控分页/排序（类型系统表达互斥，非法状态不可表达）、复用 console-kit 状态壳与分页条，替换 36 处手写 `@/fewbie/ui/table` 页面；容器内 lint/build 与页面结构评审复核。
-- [ ] **统一组件回写 fewbie-modules**：消费仓验证通过后机械回写 registry（diff 为空为准），随后重同步 CLI 快照。
+- [ ] **PR #26 合并后重同步快照**：`npm run registry:sync -w @devbie/fewbie-cli`（源为 fewbie-modules main 新提交），让 CLI 快照带上统一 data-table；`check:registry-snapshot` 转绿后提交。
 
