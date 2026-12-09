@@ -16,7 +16,7 @@
     "src/fewbie/modules/copilot/widgets/copilot-dock/route-rules.ts",
     "src/fewbie/modules/copilot/widgets/copilot-dock/index.ts"
   ],
-  "registryDependencies": [],
+  "registryDependencies": ["data-table"],
   "contract": {
     "version": "2.0.0",
     "framework": "^1.20.0",
@@ -86,7 +86,7 @@
       "viewQuery"
     ],
     "ports": ["confirm", "fetchCatalog", "send"],
-    "ui": ["badge", "button", "table", "textarea", "tooltip"],
+    "ui": ["badge", "button", "textarea", "tooltip"],
     "states": ["loading", "empty", "error", "ready"],
     "layers": [
       {

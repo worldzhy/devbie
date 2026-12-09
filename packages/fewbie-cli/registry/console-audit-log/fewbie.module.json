@@ -4,7 +4,7 @@
   "description": "Audit-trail page as one copy-assemblable feature: keyword/event/action/resource/actor/result/time filters, a paged table, a detail dialog and server pagination. Transport, routing and permission gating stay in the host through the declared port and labels.",
   "type": "registry:block",
   "dependencies": ["@tanstack/react-query@^5.90.0"],
-  "registryDependencies": ["console-kit"],
+  "registryDependencies": ["console-kit", "data-table"],
   "files": [
     "src/fewbie/modules/console-audit-log/lib/types.ts",
     "src/fewbie/modules/console-audit-log/lib/audit-query.ts",
@@ -66,7 +66,7 @@
       "recordCount"
     ],
     "ports": ["fetchPage"],
-    "ui": ["badge", "button", "dialog", "input", "label", "select", "table"],
+    "ui": ["badge", "button", "dialog", "input", "label", "select"],
     "states": ["loading", "empty", "error", "ready"],
     "layers": [
       {

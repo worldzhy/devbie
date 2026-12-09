@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { AlertTriangle, Check, ChevronDown, ChevronUp, Copy } from "lucide-react";
 import { Button } from "@/fewbie/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/fewbie/ui/table";
+import { Table, type TableColumn } from "@/fewbie/modules/data-table/components/table";
 import { useCopilotRuntime } from "./copilot-context";
 import type {
   CopilotChartBlock,
@@ -74,6 +74,14 @@ const MAX_CELL_TEXT = 80;
 function CopilotTableBlockView({ block }: { block: CopilotTableBlock }) {
   const { labels, locale } = useCopilotRuntime();
   const { title, columns, rows, totalRows, truncated } = block;
+  const tableColumns: TableColumn<CopilotTableBlock["rows"][number]>[] = columns.map((column) => ({
+    id: column.field,
+    header: column.header,
+    headStyle: column.width ? { width: column.width } : undefined,
+    headClassName: "sticky top-0 z-10 h-8 bg-background text-[11px]",
+    cellClassName: "py-1.5 text-[11px]",
+    cell: (row) => <SmartCell value={row[column.field]} column={column} locale={locale} />,
+  }));
 
   return (
     <div className="mt-2 rounded-md border border-border bg-background p-3">
@@ -82,32 +90,14 @@ function CopilotTableBlockView({ block }: { block: CopilotTableBlock }) {
         <p className="py-6 text-center text-xs text-muted-foreground">{labels.noData}</p>
       ) : (
         <div className="max-h-64 overflow-y-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {columns.map((column) => (
-                  <TableHead
-                    key={column.field}
-                    style={column.width ? { width: column.width } : undefined}
-                    className="sticky top-0 z-10 h-8 bg-background text-[11px]"
-                  >
-                    {column.header}
-                  </TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((row, rowIndex) => (
-                <TableRow key={rowIndex}>
-                  {columns.map((column) => (
-                    <TableCell key={column.field} className="py-1.5 text-[11px]">
-                      <SmartCell value={row[column.field]} column={column} locale={locale} />
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <Table
+            columns={tableColumns}
+            rows={rows}
+            getRowKey={(_, index) => index}
+            state="ready"
+            labels={{ emptyTitle: labels.noData, errorTitle: labels.requestFailedTitle }}
+            wrapChildren={false}
+          />
         </div>
       )}
       {rows.length > 0 ? (

@@ -10,7 +10,7 @@ import { ErrorState } from "@/fewbie/framework/states/error-state";
 import { LoadingState } from "@/fewbie/framework/states/loading-state";
 import { Badge } from "@/fewbie/ui/badge";
 import { Button } from "@/fewbie/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/fewbie/ui/table";
+import { Table, type TableColumn } from "@/fewbie/modules/data-table/components/table";
 
 import { iamKeys } from "../../lib/iam-query";
 import type { IamOAuthClient } from "../../lib/iam-types";
@@ -95,6 +95,61 @@ export function IamOAuthClientsPage(props: IamOAuthClientsProps) {
     );
 
   const clients = clientsQuery.data;
+  const columns: TableColumn<IamOAuthClient>[] = [
+    {
+      id: "clientId",
+      header: labels.oauthClientsColClientId,
+      cell: (client) => client.clientId,
+      cellClassName: "font-mono text-xs",
+    },
+    {
+      id: "description",
+      header: labels.oauthClientsColDescription,
+      cell: (client) => client.description ?? "—",
+      cellClassName: "max-w-[24ch] truncate text-sm",
+    },
+    {
+      id: "scopes",
+      header: labels.oauthClientsColScopes,
+      cell: (client) => (
+        <div className="flex flex-wrap gap-1">
+          {client.scopes.map((scope) => (
+            <Badge key={scope} variant="secondary" className="font-mono text-xs">
+              {scope}
+            </Badge>
+          ))}
+        </div>
+      ),
+    },
+    {
+      id: "redirectUris",
+      header: labels.oauthClientsColRedirectUris,
+      cell: (client) => (
+        <div className="flex flex-wrap gap-1">
+          {client.redirectUris.map((uri) => (
+            <span key={uri} className="font-mono text-xs text-muted-foreground">
+              {uri}
+            </span>
+          ))}
+        </div>
+      ),
+    },
+    {
+      id: "actions",
+      header: labels.oauthClientsColActions,
+      cell: (client) =>
+        client.revokedAt ? (
+          <Badge variant="destructive">{labels.oauthClientsRevoked}</Badge>
+        ) : (
+          <div className="flex items-center gap-2">
+            <Badge variant="secondary">{labels.oauthClientsActive}</Badge>
+            <Button type="button" variant="ghost" size="sm" onClick={() => handleRevoke(client)}>
+              {labels.oauthClientsRevoke}
+            </Button>
+          </div>
+        ),
+    },
+  ];
 
   return (
     <>
@@ -126,55 +181,18 @@ export function IamOAuthClientsPage(props: IamOAuthClientsProps) {
         </p>
       ) : (
         <div className="rounded-lg border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{labels.oauthClientsColClientId}</TableHead>
-                <TableHead>{labels.oauthClientsColDescription}</TableHead>
-                <TableHead>{labels.oauthClientsColScopes}</TableHead>
-                <TableHead>{labels.oauthClientsColRedirectUris}</TableHead>
-                <TableHead>{labels.oauthClientsColActions}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {clients.map((client) => (
-                <TableRow key={client.clientId}>
-                  <TableCell className="font-mono text-xs">{client.clientId}</TableCell>
-                  <TableCell className="max-w-[24ch] truncate text-sm">{client.description ?? "—"}</TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap gap-1">
-                      {client.scopes.map((scope) => (
-                        <Badge key={scope} variant="secondary" className="font-mono text-xs">
-                          {scope}
-                        </Badge>
-                      ))}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap gap-1">
-                      {client.redirectUris.map((uri) => (
-                        <span key={uri} className="font-mono text-xs text-muted-foreground">
-                          {uri}
-                        </span>
-                      ))}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    {client.revokedAt ? (
-                      <Badge variant="destructive">{labels.oauthClientsRevoked}</Badge>
-                    ) : (
-                      <div className="flex items-center gap-2">
-                        <Badge variant="secondary">{labels.oauthClientsActive}</Badge>
-                        <Button type="button" variant="ghost" size="sm" onClick={() => handleRevoke(client)}>
-                          {labels.oauthClientsRevoke}
-                        </Button>
-                      </div>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <Table
+            columns={columns}
+            rows={clients}
+            getRowKey={(client) => client.clientId}
+            state="ready"
+            labels={{
+              emptyTitle: labels.oauthClientsEmptyTitle,
+              emptyDescription: labels.oauthClientsEmptyDescription,
+              errorTitle: labels.oauthClientsErrorTitle,
+            }}
+            wrapChildren={false}
+          />
         </div>
       )}
 

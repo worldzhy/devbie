@@ -10,8 +10,8 @@ import { Badge } from "@/fewbie/ui/badge";
 import { Button } from "@/fewbie/ui/button";
 import { Label } from "@/fewbie/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/fewbie/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/fewbie/ui/table";
-import { TableShell, type TableShellState } from "@/fewbie/modules/console-kit/components/table-shell";
+import { Table, type TableColumn } from "@/fewbie/modules/data-table/components/table";
+import type { TableShellState } from "@/fewbie/modules/console-kit/components/table-shell";
 
 import { iamKeys } from "../../lib/iam-query";
 import type { IamGroupPermission, IamGroupPermissionInput, IamPermissionAction } from "../../lib/iam-types";
@@ -125,6 +125,36 @@ export function IamPermissionGroupDetailPage(props: IamPermissionGroupDetailProp
         : "ready";
   const errorMessage = groupQuery.error instanceof Error ? groupQuery.error.message : undefined;
   const subtitle = group ? `${group.routePath}${group.description ? ` · ${group.description}` : ""}` : "";
+  const columns: TableColumn<IamGroupPermission>[] = [
+    {
+      id: "resource",
+      header: labels.groupResource,
+      cell: (permission) => permission.resource,
+      cellClassName: "font-mono text-xs text-foreground",
+    },
+    {
+      id: "action",
+      header: labels.groupAction,
+      cell: (permission) => <Badge variant="secondary">{permission.action}</Badge>,
+    },
+    {
+      id: "delete",
+      header: labels.groupDelete,
+      headClassName: "text-right",
+      cellClassName: "text-right",
+      cell: (permission) => (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={labels.groupDelete}
+          title={labels.groupDelete}
+          onClick={() => revoke(permission)}
+        >
+          <Trash2 className="size-4 text-destructive" />
+        </Button>
+      ),
+    },
+  ];
 
   return (
     <PageShell title={group?.name ?? labels.groupLoading} subtitle={subtitle}>
@@ -173,7 +203,10 @@ export function IamPermissionGroupDetailPage(props: IamPermissionGroupDetailProp
 
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
-        <TableShell
+        <Table
+          columns={columns}
+          rows={permissions}
+          getRowKey={(permission) => permission.id}
           state={state}
           labels={{
             loading: labels.groupLoading,
@@ -184,38 +217,7 @@ export function IamPermissionGroupDetailPage(props: IamPermissionGroupDetailProp
           }}
           errorMessage={errorMessage}
           onRetry={() => void groupQuery.refetch()}
-        >
-          <Table>
-            <TableHeader>
-              <TableRow className="bg-muted/40 hover:bg-muted/40">
-                <TableHead className="font-medium">{labels.groupResource}</TableHead>
-                <TableHead className="font-medium">{labels.groupAction}</TableHead>
-                <TableHead className="text-right font-medium">{labels.groupDelete}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {permissions.map((permission) => (
-                <TableRow key={permission.id}>
-                  <TableCell className="font-mono text-xs text-foreground">{permission.resource}</TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{permission.action}</Badge>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={labels.groupDelete}
-                      title={labels.groupDelete}
-                      onClick={() => revoke(permission)}
-                    >
-                      <Trash2 className="size-4 text-destructive" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableShell>
+        />
       </div>
     </PageShell>
   );

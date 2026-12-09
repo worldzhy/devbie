@@ -1,7 +1,7 @@
 {
   "name": "account-access",
   "title": "Account access",
-  "description": "Sign-in and forgot-password pages as copy-assemblable features, plus the password-policy predicate and the Google/Lark provider marks the pages accept. Credentials, session handling and recovery transport stay in the host through the declared ports and labels.",
+  "description": "Sign-in, forgot-password and OAuth callback pages as copy-assemblable features, plus the password-policy predicate and provider marks. Credentials, session handling, callback transport and recovery transport stay in the host through declared ports and labels.",
   "type": "registry:block",
   "files": [
     "src/fewbie/modules/account-access/features/login-page/index.ts",
@@ -12,13 +12,17 @@
     "src/fewbie/modules/account-access/features/forgot-password/index.ts",
     "src/fewbie/modules/account-access/features/forgot-password/types.ts",
     "src/fewbie/modules/account-access/features/forgot-password/forgot-password.tsx",
+    "src/fewbie/modules/account-access/features/oauth-callback/index.ts",
+    "src/fewbie/modules/account-access/features/oauth-callback/types.ts",
+    "src/fewbie/modules/account-access/features/oauth-callback/oauth-callback.tsx",
     "src/fewbie/modules/account-access/lib/auth.ts",
+    "src/fewbie/modules/account-access/lib/oauth-callback.ts",
     "src/fewbie/modules/account-access/lib/password-policy.ts",
     "src/fewbie/modules/account-access/lib/provider-marks.tsx"
   ],
   "registryDependencies": [],
   "contract": {
-    "version": "2.3.0",
+    "version": "2.4.0",
     "framework": "^1.20.0",
     "entry": "src/fewbie/modules/account-access/features/login-page/index.ts",
     "labels": [
@@ -50,6 +54,15 @@
       "totpLabel",
       "totpHint",
       "totpSubmit",
+      "loginSuccess",
+      "mfaMissing",
+      "oauthMissingToken",
+      "oauthProofMismatch",
+      "oauthBack",
+      "oauthLoginFailed",
+      "oauthTotpLabel",
+      "oauthTotpHint",
+      "oauthTotpSubmit",
       "forgotTitle",
       "forgotDescription",
       "emailLabel",
@@ -78,9 +91,18 @@
       "passwordRuleNumber",
       "passwordRuleSymbol"
     ],
-    "ports": ["signIn", "sendVerificationCode", "sendResetCode", "resetPassword"],
+    "ports": [
+      "signIn",
+      "sendVerificationCode",
+      "sendResetCode",
+      "resetPassword",
+      "adoptSession",
+      "validateSession",
+      "completeTotp",
+      "discardSession"
+    ],
     "ui": ["button", "card", "input", "label", "tabs"],
-    "states": ["loading", "error", "ready"],
+    "states": ["loading", "error", "ready", "success"],
     "layers": [
       {
         "layer": "features",
@@ -173,6 +195,47 @@
             "totpLabel": "双因素验证码",
             "totpHint": "请输入身份验证器应用中的 6 位验证码。",
             "totpSubmit": "验证"
+          }
+        }
+      },
+      {
+        "layer": "features",
+        "types": "src/fewbie/modules/account-access/features/oauth-callback/types.ts",
+        "labels": [
+          "oauthBack",
+          "oauthLoginFailed",
+          "loginSuccess",
+          "mfaMissing",
+          "oauthMissingToken",
+          "oauthProofMismatch",
+          "oauthTotpLabel",
+          "oauthTotpHint",
+          "oauthTotpSubmit"
+        ],
+        "ports": ["adoptSession", "validateSession", "completeTotp", "discardSession"],
+        "states": ["loading", "error", "ready", "success"],
+        "defaults": {
+          "en": {
+            "oauthBack": "Back",
+            "oauthLoginFailed": "Sign-in failed",
+            "loginSuccess": "Logged in successfully",
+            "mfaMissing": "Missing MFA challenge token. Please try logging in again.",
+            "oauthMissingToken": "Missing token in the OAuth callback. Please try logging in again.",
+            "oauthProofMismatch": "This OAuth callback was not started in this browser. Please log in again.",
+            "oauthTotpLabel": "Two-factor code",
+            "oauthTotpHint": "Enter the 6-digit code from your authenticator app.",
+            "oauthTotpSubmit": "Verify"
+          },
+          "zh": {
+            "oauthBack": "返回",
+            "oauthLoginFailed": "登录失败",
+            "loginSuccess": "登录成功",
+            "mfaMissing": "缺少 MFA 挑战令牌，请重新登录。",
+            "oauthMissingToken": "OAuth 回调缺少令牌，请重新登录。",
+            "oauthProofMismatch": "本次 OAuth 回调并非在本浏览器发起，请重新登录。",
+            "oauthTotpLabel": "双因素验证码",
+            "oauthTotpHint": "请输入身份验证器应用中的 6 位验证码。",
+            "oauthTotpSubmit": "验证"
           }
         }
       },

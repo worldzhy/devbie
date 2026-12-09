@@ -1,9 +1,9 @@
 {
   "name": "data-table",
   "title": "Data table",
-  "description": "Generic data table with client-side sorting and pagination, built on shadcn/ui table primitives.",
+  "description": "Column-driven table with caller-owned data, sorting and pagination, built on the console-kit state shell and pagination bar.",
   "type": "registry:component",
-  "dependencies": [],
-  "registryDependencies": [],
-  "files": ["src/fewbie/modules/data-table/components/data-table.tsx"]
+  "dependencies": ["lucide-react@^1.72.0"],
+  "registryDependencies": ["console-kit"],
+  "files": ["src/fewbie/modules/data-table/components/table.tsx"]
 }
