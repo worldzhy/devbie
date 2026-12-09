@@ -13,12 +13,13 @@
     "src/fewbie/modules/copilot/widgets/copilot-dock/copilot-timeline.tsx",
     "src/fewbie/modules/copilot/widgets/copilot-dock/copilot-empty-state.tsx",
     "src/fewbie/modules/copilot/widgets/copilot-dock/copilot-dock.tsx",
+    "src/fewbie/modules/copilot/widgets/copilot-dock/route-rules.ts",
     "src/fewbie/modules/copilot/widgets/copilot-dock/index.ts"
   ],
   "registryDependencies": [],
   "contract": {
     "version": "2.0.0",
-    "framework": "^1.7.0",
+    "framework": "^1.20.0",
     "entry": "src/fewbie/modules/copilot/widgets/copilot-dock/index.ts",
     "labels": [
       "aboutSkill",

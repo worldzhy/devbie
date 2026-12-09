@@ -5,7 +5,7 @@ import { ErrorState } from "@/fewbie/framework/states/error-state";
 import { LoadingState } from "@/fewbie/framework/states/loading-state";
 import { cn } from "@/lib/utils";
 
-/** Copy for the non-ready states. Loading and retry copy are optional. */
+/** Copy + optional host-provided ReactNode for call-to-action in empty state. */
 export interface TableShellLabels {
   loading?: string;
   emptyTitle: string;
@@ -22,7 +22,14 @@ export interface TableShellProps {
   /** Provider/transport message shown under the error title. */
   errorMessage?: string;
   onRetry?: () => void;
+  /** Optional host-provided action rendered inside the empty state
+   *  (e.g. "Create" button, "Attach account" button). */
+  emptyAction?: ReactNode;
   className?: string;
+  /** When false the ready state renders children as-is without the default
+   *  overflow/border/card wrapper. Use this when the caller already provides
+   *  its own outer surface (modal panels, host-designed cards). Default true. */
+  wrapChildren?: boolean;
   children?: ReactNode;
 }
 
@@ -31,7 +38,16 @@ export interface TableShellProps {
  * in, so a list page never re-implements them. `state: "ready"` renders the
  * caller's table; every other state replaces it.
  */
-export function TableShell({ state, labels, errorMessage, onRetry, className, children }: TableShellProps) {
+export function TableShell({
+  state,
+  labels,
+  errorMessage,
+  onRetry,
+  emptyAction,
+  className,
+  wrapChildren = true,
+  children,
+}: TableShellProps) {
   if (state === "loading") return <LoadingState label={labels.loading} />;
   if (state === "error") {
     return (
@@ -39,8 +55,12 @@ export function TableShell({ state, labels, errorMessage, onRetry, className, ch
     );
   }
   if (state === "empty") {
-    return <EmptyState title={labels.emptyTitle} description={labels.emptyDescription} />;
+    return <EmptyState title={labels.emptyTitle} description={labels.emptyDescription} action={emptyAction} />;
   }
 
-  return <div className={cn("overflow-x-auto rounded-lg border bg-card", className)}>{children}</div>;
+  return wrapChildren ? (
+    <div className={cn("overflow-x-auto rounded-lg border bg-card", className)}>{children}</div>
+  ) : (
+    <>{children}</>
+  );
 }

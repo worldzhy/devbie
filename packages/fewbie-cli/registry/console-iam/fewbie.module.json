@@ -8,6 +8,7 @@
   "files": [
     "src/fewbie/modules/console-iam/lib/iam-types.ts",
     "src/fewbie/modules/console-iam/lib/iam-query.ts",
+    "src/fewbie/modules/console-iam/lib/mapping.ts",
     "src/fewbie/modules/console-iam/components/iam-presentation/user-status-badge.tsx",
     "src/fewbie/modules/console-iam/components/iam-presentation/option-grid.tsx",
     "src/fewbie/modules/console-iam/features/iam-users/types.ts",
@@ -28,10 +29,14 @@
     "src/fewbie/modules/console-iam/features/iam-permission-groups/groups-table.tsx",
     "src/fewbie/modules/console-iam/features/iam-permission-groups/iam-permission-groups-page.tsx",
     "src/fewbie/modules/console-iam/features/iam-permission-groups/iam-permission-group-detail-page.tsx",
+    "src/fewbie/modules/console-iam/features/iam-oauth-clients/types.ts",
+    "src/fewbie/modules/console-iam/features/iam-oauth-clients/iam-oauth-clients-page.tsx",
+    "src/fewbie/modules/console-iam/features/iam-oauth-clients/oauth-client-dialog.tsx",
+    "src/fewbie/modules/console-iam/features/iam-oauth-clients/oauth-client-secret-banner.tsx",
     "src/fewbie/modules/console-iam/features/iam/index.ts"
   ],
   "contract": {
-    "version": "2.0.0",
+    "version": "2.1.0",
     "framework": "^1.20.0",
     "entry": "src/fewbie/modules/console-iam/features/iam/index.ts",
     "labels": [
@@ -248,7 +253,7 @@
       "reorderGroups",
       "replaceGroupPermissions"
     ],
-    "ui": ["badge", "button", "dialog", "input", "label", "select", "table"],
+    "ui": ["badge", "button", "dialog", "input", "label", "select", "table", "textarea"],
     "states": ["loading", "empty", "error", "ready"],
     "layers": [
       {
