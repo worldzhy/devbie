@@ -210,7 +210,6 @@ widget.
 | ------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `auth`                    | `lib`       | Login/logout helpers and session-expired redirect binding built on the template-provided api client.                                     |
 | `sse-stream`              | `lib`       | SSE frame decoder: incremental parsing with multibyte buffering and abort support; the request, auth and JSON decoding stay in the host. |
-| `data-table`              | `component` | Generic data table with client-side sorting and pagination, built on shadcn/ui table primitives.                                         |
 | `frontend-monitor-sdk`    | `component` | Browser-side monitoring (PV/AJAX/resource/errors) via `@devbie/frontend-monitor-sdk`; scaffolds a client component for the root layout.  |
 | `theme`                   | `component` | `next-themes` ThemeProvider wrapper and a light/dark toggle button.                                                                      |
 | `copilot`                 | `widget`    | Agent chat dock: capability catalog, run timeline, approval cards and result tables, with `send`/`confirm`/`fetchCatalog` ports.         |

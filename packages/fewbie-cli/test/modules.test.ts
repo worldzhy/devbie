@@ -96,19 +96,19 @@ describe("fewbie modules", () => {
   it("repairs missing files from the declaration without naming modules", async () => {
     const root = await makeProject();
     after(async () => fs.rm(root, { recursive: true, force: true }));
-    await runAdd({ cwd: root, names: ["data-table"], yes: true, skipInstall: true });
-    await fs.rm(path.join(root, "src/fewbie/modules/data-table/components/data-table.tsx"));
+    await runAdd({ cwd: root, names: ["sse-stream"], yes: true, skipInstall: true });
+    await fs.rm(path.join(root, "src/fewbie/modules/sse-stream/lib/sse-stream.ts"));
 
     await runApply({ cwd: root, yes: true, skipInstall: true });
 
-    assert.ok(await exists(root, "src/fewbie/modules/data-table/components/data-table.tsx"));
+    assert.ok(await exists(root, "src/fewbie/modules/sse-stream/lib/sse-stream.ts"));
   });
 
   it("fails --check when a declared file is missing", async () => {
     const root = await makeProject();
     after(async () => fs.rm(root, { recursive: true, force: true }));
-    await runAdd({ cwd: root, names: ["data-table"], yes: true, skipInstall: true });
-    await fs.rm(path.join(root, "src/fewbie/modules/data-table/components/data-table.tsx"));
+    await runAdd({ cwd: root, names: ["sse-stream"], yes: true, skipInstall: true });
+    await fs.rm(path.join(root, "src/fewbie/modules/sse-stream/lib/sse-stream.ts"));
 
     await assert.rejects(runApply({ cwd: root, check: true }), /file missing/);
   });
@@ -146,55 +146,52 @@ describe("fewbie modules", () => {
   it("removes an unmodified module file and its declaration", async () => {
     const root = await makeProject();
     after(async () => fs.rm(root, { recursive: true, force: true }));
-    await runAdd({ cwd: root, names: ["data-table"], yes: true, skipInstall: true });
+    await runAdd({ cwd: root, names: ["sse-stream"], yes: true, skipInstall: true });
 
-    await runRemove({ cwd: root, names: ["data-table"], yes: true });
+    await runRemove({ cwd: root, names: ["sse-stream"], yes: true });
 
     assert.deepEqual(await readModulesFile(root), []);
-    assert.ok(!(await exists(root, "src/fewbie/modules/data-table/components/data-table.tsx")));
+    assert.ok(!(await exists(root, "src/fewbie/modules/sse-stream/lib/sse-stream.ts")));
   });
 
   it("keeps a locally modified file when its module is removed", async () => {
     const root = await makeProject();
     after(async () => fs.rm(root, { recursive: true, force: true }));
-    await runAdd({ cwd: root, names: ["data-table"], yes: true, skipInstall: true });
-    await fs.writeFile(path.join(root, "src/fewbie/modules/data-table/components/data-table.tsx"), "// customized\n");
+    await runAdd({ cwd: root, names: ["sse-stream"], yes: true, skipInstall: true });
+    await fs.writeFile(path.join(root, "src/fewbie/modules/sse-stream/lib/sse-stream.ts"), "// customized\n");
 
-    await runRemove({ cwd: root, names: ["data-table"], yes: true });
+    await runRemove({ cwd: root, names: ["sse-stream"], yes: true });
 
-    assert.equal(await read(root, "src/fewbie/modules/data-table/components/data-table.tsx"), "// customized\n");
+    assert.equal(await read(root, "src/fewbie/modules/sse-stream/lib/sse-stream.ts"), "// customized\n");
   });
 
   it("update --check gates drift; update keeps host edits unless forced", async () => {
     const root = await makeProject();
     after(async () => fs.rm(root, { recursive: true, force: true }));
-    await runAdd({ cwd: root, names: ["data-table"], yes: true, skipInstall: true });
-    const original = await read(root, "src/fewbie/modules/data-table/components/data-table.tsx");
-    await fs.writeFile(path.join(root, "src/fewbie/modules/data-table/components/data-table.tsx"), "// drift\n");
+    await runAdd({ cwd: root, names: ["sse-stream"], yes: true, skipInstall: true });
+    const original = await read(root, "src/fewbie/modules/sse-stream/lib/sse-stream.ts");
+    await fs.writeFile(path.join(root, "src/fewbie/modules/sse-stream/lib/sse-stream.ts"), "// drift\n");
 
     await assert.rejects(runUpdate({ cwd: root, check: true }), /modified locally/);
 
     await runUpdate({ cwd: root, yes: true });
-    assert.equal(await read(root, "src/fewbie/modules/data-table/components/data-table.tsx"), "// drift\n");
+    assert.equal(await read(root, "src/fewbie/modules/sse-stream/lib/sse-stream.ts"), "// drift\n");
 
     await runUpdate({ cwd: root, yes: true, force: true });
-    assert.equal(await read(root, "src/fewbie/modules/data-table/components/data-table.tsx"), original);
+    assert.equal(await read(root, "src/fewbie/modules/sse-stream/lib/sse-stream.ts"), original);
   });
 
   it("conflicts on files that exist but belong to no declared module unless forced", async () => {
     const root = await makeProject();
     after(async () => fs.rm(root, { recursive: true, force: true }));
-    await fs.mkdir(path.join(root, "src/fewbie/modules/data-table/components"), { recursive: true });
-    await fs.writeFile(
-      path.join(root, "src/fewbie/modules/data-table/components/data-table.tsx"),
-      "// template copy\n",
-    );
+    await fs.mkdir(path.join(root, "src/fewbie/modules/sse-stream/lib"), { recursive: true });
+    await fs.writeFile(path.join(root, "src/fewbie/modules/sse-stream/lib/sse-stream.ts"), "// template copy\n");
 
-    await assert.rejects(runAdd({ cwd: root, names: ["data-table"], yes: true, skipInstall: true }), /already exist/);
-    assert.equal(await read(root, "src/fewbie/modules/data-table/components/data-table.tsx"), "// template copy\n");
+    await assert.rejects(runAdd({ cwd: root, names: ["sse-stream"], yes: true, skipInstall: true }), /already exist/);
+    assert.equal(await read(root, "src/fewbie/modules/sse-stream/lib/sse-stream.ts"), "// template copy\n");
 
-    await runAdd({ cwd: root, names: ["data-table"], yes: true, skipInstall: true, force: true });
-    assert.notEqual(await read(root, "src/fewbie/modules/data-table/components/data-table.tsx"), "// template copy\n");
+    await runAdd({ cwd: root, names: ["sse-stream"], yes: true, skipInstall: true, force: true });
+    assert.notEqual(await read(root, "src/fewbie/modules/sse-stream/lib/sse-stream.ts"), "// template copy\n");
   });
 
   it("retries an interrupted install instead of conflicting on identical files (R20-28)", async () => {
@@ -203,17 +200,17 @@ describe("fewbie modules", () => {
 
     // Simulate a run that wrote the registry bytes, then died before
     // fewbie.json recorded the declaration.
-    const module = await loadModule(await resolveRegistryRoot(), "data-table");
+    const module = await loadModule(await resolveRegistryRoot(), "sse-stream");
     for (const file of module.files) {
       const target = path.join(root, file.target);
       await fs.mkdir(path.dirname(target), { recursive: true });
       await fs.writeFile(target, await readModuleFileContent(file));
     }
 
-    await runAdd({ cwd: root, names: ["data-table"], yes: true, skipInstall: true });
+    await runAdd({ cwd: root, names: ["sse-stream"], yes: true, skipInstall: true });
 
-    assert.deepEqual(await readModulesFile(root), ["data-table"]);
-    assert.ok(await exists(root, "src/fewbie/modules/data-table/components/data-table.tsx"));
+    assert.deepEqual(await readModulesFile(root), ["sse-stream"]);
+    assert.ok(await exists(root, "src/fewbie/modules/sse-stream/lib/sse-stream.ts"));
   });
 
   it("keeps the installed baseline when the registry moves without rewriting the file (R82-01)", async () => {
@@ -229,14 +226,14 @@ describe("fewbie modules", () => {
     await fs.cp(await resolveRegistryRoot(), registry, { recursive: true });
     process.env.FEWBIE_REGISTRY_PATH = registry;
 
-    const target = "src/fewbie/modules/data-table/components/data-table.tsx";
-    await runAdd({ cwd: root, names: ["data-table"], yes: true, skipInstall: true });
+    const target = "src/fewbie/modules/sse-stream/lib/sse-stream.ts";
+    await runAdd({ cwd: root, names: ["sse-stream"], yes: true, skipInstall: true });
     const installed = await read(root, target);
-    const installedHash = (await readLockfile(root))?.modules["data-table"]?.files[target];
+    const installedHash = (await readLockfile(root))?.modules["sse-stream"]?.files[target];
     assert.ok(installedHash);
 
     // The registry moves on; the host file still holds the installed bytes.
-    const module = await loadModule(registry, "data-table");
+    const module = await loadModule(registry, "sse-stream");
     const source = module.files.find((file) => file.target === target)?.source;
     assert.ok(source);
     await fs.writeFile(source, `${installed}\n// registry v2\n`);
@@ -244,7 +241,7 @@ describe("fewbie modules", () => {
     // A plain apply must not adopt the new bytes into the baseline (it wrote
     // nothing), or the next update would misread the host as the modifier.
     await runApply({ cwd: root, yes: true, skipInstall: true });
-    assert.equal((await readLockfile(root))?.modules["data-table"]?.files[target], installedHash);
+    assert.equal((await readLockfile(root))?.modules["sse-stream"]?.files[target], installedHash);
     assert.equal(await read(root, target), installed);
 
     await assert.rejects(runUpdate({ cwd: root, check: true }), /behind the registry/);

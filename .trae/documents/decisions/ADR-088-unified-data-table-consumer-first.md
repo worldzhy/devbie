@@ -2,6 +2,7 @@
 
 状态：已采纳
 日期：2026-12-09
+Supersedes: fewbie-modules ADR-002 的 D4（「data-table 保留」决策，其余决策不受影响）
 
 ## 背景
 
