@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { AlertTriangle, Check, ChevronDown, ChevronUp, Copy } from "lucide-react";
 import { Button } from "@/fewbie/ui/button";
-import { Table, type TableColumn } from "@/fewbie/modules/data-table/components/table";
+import { Table, type TableColumn } from "@/fewbie/modules/table/components/table";
 import { useCopilotRuntime } from "./copilot-context";
 import type {
   CopilotChartBlock,

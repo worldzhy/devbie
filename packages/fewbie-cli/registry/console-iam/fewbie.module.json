@@ -4,7 +4,7 @@
   "description": "Identity management for console hosts: accounts with search, approval and role assignment; roles with permission-group bindings; the permission grant ledger; and permission groups with their navigation placement and grant sets. Transport, routing, permission gating and toast copy stay in the host through the declared ports and labels.",
   "type": "registry:block",
   "dependencies": ["@tanstack/react-query@^5.90.0"],
-  "registryDependencies": ["console-kit", "data-table"],
+  "registryDependencies": ["console-kit", "table"],
   "files": [
     "src/fewbie/modules/console-iam/lib/iam-types.ts",
     "src/fewbie/modules/console-iam/lib/iam-query.ts",

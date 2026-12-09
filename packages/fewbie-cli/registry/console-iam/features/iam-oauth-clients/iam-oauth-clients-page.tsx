@@ -10,7 +10,7 @@ import { ErrorState } from "@/fewbie/framework/states/error-state";
 import { LoadingState } from "@/fewbie/framework/states/loading-state";
 import { Badge } from "@/fewbie/ui/badge";
 import { Button } from "@/fewbie/ui/button";
-import { Table, type TableColumn } from "@/fewbie/modules/data-table/components/table";
+import { Table, type TableColumn } from "@/fewbie/modules/table/components/table";
 
 import { iamKeys } from "../../lib/iam-query";
 import type { IamOAuthClient } from "../../lib/iam-types";

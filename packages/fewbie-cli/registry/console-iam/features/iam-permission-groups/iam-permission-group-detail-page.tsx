@@ -10,7 +10,7 @@ import { Badge } from "@/fewbie/ui/badge";
 import { Button } from "@/fewbie/ui/button";
 import { Label } from "@/fewbie/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/fewbie/ui/select";
-import { Table, type TableColumn } from "@/fewbie/modules/data-table/components/table";
+import { Table, type TableColumn } from "@/fewbie/modules/table/components/table";
 import type { TableShellState } from "@/fewbie/modules/console-kit/components/table-shell";
 
 import { iamKeys } from "../../lib/iam-query";

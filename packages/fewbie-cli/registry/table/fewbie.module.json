@@ -1,9 +1,9 @@
 {
-  "name": "data-table",
+  "name": "table",
   "title": "Data table",
   "description": "Column-driven table with caller-owned data, sorting and pagination, built on the console-kit state shell and pagination bar.",
   "type": "registry:component",
   "dependencies": ["lucide-react@^1.72.0"],
   "registryDependencies": ["console-kit"],
-  "files": ["src/fewbie/modules/data-table/components/table.tsx"]
+  "files": ["src/fewbie/modules/table/components/table.tsx"]
 }

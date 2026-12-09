@@ -16,7 +16,7 @@
     "src/fewbie/modules/copilot/widgets/copilot-dock/route-rules.ts",
     "src/fewbie/modules/copilot/widgets/copilot-dock/index.ts"
   ],
-  "registryDependencies": ["data-table"],
+  "registryDependencies": ["table"],
   "contract": {
     "version": "2.0.0",
     "framework": "^1.20.0",

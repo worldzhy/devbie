@@ -4,7 +4,7 @@ import { Check, Pencil, Trash2, X } from "lucide-react";
 
 import { Badge } from "@/fewbie/ui/badge";
 import { Button } from "@/fewbie/ui/button";
-import { Table, type TableColumn } from "@/fewbie/modules/data-table/components/table";
+import { Table, type TableColumn } from "@/fewbie/modules/table/components/table";
 
 import { userDisplayName, type IamUser, type IamUserStatus } from "../../lib/iam-types";
 import { UserStatusBadge } from "../../components/iam-presentation/user-status-badge";

@@ -4,7 +4,7 @@ import { Trash2 } from "lucide-react";
 
 import { Badge } from "@/fewbie/ui/badge";
 import { Button } from "@/fewbie/ui/button";
-import { Table, type TableColumn } from "@/fewbie/modules/data-table/components/table";
+import { Table, type TableColumn } from "@/fewbie/modules/table/components/table";
 
 import type { IamPermission, IamRole } from "../../lib/iam-types";
 import type { IamPermissionsLabels } from "./types";
