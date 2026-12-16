@@ -67,6 +67,7 @@ docker builder prune --filter until=168h
 
 | 项目 | 常驻容器 | 说明 |
 | --- | --- | --- |
+| nightwatch | `nightwatch-shell` | 仓库 `nightwatch-backend` 挂 `/workspace`，卷 `nightwatch-backend-node_modules` 与 compose 的 backend 服务共用，挂 `~/.aws` 只读，不发布端口 |
 | nightwatch | `nightwatch-*`（`docker compose`，项目名 `nightwatch` / `nightwatch-frontend`） | 后端 3000、前端 3001；数据存储用 compose 服务名互连（`postgres:5432`、`clickhouse:8123`、`mongodb:27017`、`redis:6379`），宿主机不再发布数据存储端口；`web-scanner` 已并入同一 compose 文件 |
 | ledger | `ledger-shell` | 仓库挂 `/workspace`，卷 `ledger-node-modules`，宿主 `127.0.0.1:3100 → 5173` |
 | crewbie | `crewbie-shell` | 仓库根挂 `/workspace`，卷 `crewbie-pnpm-store` 挂 `/store`；`pnpm` 由 corepack 按 `packageManager` 字段装出 |
