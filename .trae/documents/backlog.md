@@ -204,3 +204,9 @@
 - [ ] **R108-06**：provider-free 相对时间组件上收到框架（模块 `RelativeTime` 依赖 `NotificationPresentationProvider`，不能直接换 import）。
 - [ ] **R108-09**：copilot「pathname → route」纯函数形态与未知路由语义写入模块契约（需 ADR）。
 - [ ] **R108-07**：`console-iam-host` 端口适配器跨宿主分叉收敛（宿主内抽 mapper 与模块提供端口工厂二选一，后者需 ADR）。
+
+### 本地开发编排（ADR-090 落地后遗留）
+
+- [ ] **crewbie 迁移基线**：`crewbie-control` 未提交 `prisma/migrations/**`，开发覆盖层的 `postgres-migrate` 暂用 `prisma db push`（ADR-036 仅限本地）；基线落地后切回 `migrate deploy`。
+- [ ] **crewbie-shell 依赖卷**：`crewbie-control-node_modules` 由 compose 的 API 容器使用，`crewbie-shell` 未挂同一卷，shell 内的依赖操作与容器不一致；重建 shell 时补挂。
+- [ ] **crewbie-web 的 API 指针**：`NEXT_PUBLIC_BASE_URL` 本地已改 `3202`，`apits.config.ts` 默认仍是 `127.0.0.1:3000/api-json`，待统一到 dev API 端口。
