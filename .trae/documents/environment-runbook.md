@@ -87,6 +87,23 @@ git commit -m "..."
 - 刚发布后立刻在容器内 `npm install` 可能报 `No matching version found`——容器 npm 命中了过期的 packument 缓存。加 `--prefer-online --no-audit --no-fund` 重试，不要误判为发布失败。
 - 改 workspace 包版本后同步 `package-lock.json` 时，禁止用 `npm install --package-lock-only`（会引入大量 peer 标记噪音）；手改 lock 里该包的 `version` 字段。
 
+## crewbie-runtime-orca 验证环境（2026-12-16 取证）
+
+该仓是 pnpm 仓库，宿主机不装 node，全部检查在容器内跑：
+
+```bash
+docker run -d --name crewnode-check \
+  -v /Users/worldzhy/src:/work -v /tmp/pnpm-store:/store \
+  -w /work/crewbie-runtime-orca crewbie-node:24 \
+  sh -lc "while true; do sleep 3600; done"
+docker exec -w /work/crewbie-runtime-orca crewnode-check sh -lc "corepack enable && pnpm -v"
+```
+
+- 镜像用 `crewbie-node:24`（node 24.23.0）；`corepack enable` 按 `packageManager` 字段装出 pnpm `12.18.0`，后续脚本内的裸 `pnpm` 调用才能解析。
+- `node_modules` 由 `pnpm install --ignore-scripts` 装出，Bun 只剩 JS 启动器，`pnpm check:changed` 会报 `Bun 1.4.4 from devDependencies is missing`。执行 `pnpm rebuild bun` 触发 `pnpm-workspace.yaml` 里 `allowBuilds: bun: true` 放行的 postinstall，`node_modules/.bin/bun --version` 应输出 `1.4.4`。
+- `mobile/` 有独立 lockfile，不在 workspace 内；`check:changed` 的 Mobile Vitest 分支要求先 `pnpm --dir mobile install --frozen-lockfile`，否则报 `Mobile Vitest is missing`。
+- 门禁为 `pnpm check:changed`（当前 59 项检查，约 6 分钟），在后台跑并轮询日志：`docker exec -d ... "pnpm check:changed > /tmp/check-changed.log 2>&1"`。
+
 ## AWS CLI 调用方式（2026-12-05 取证）
 
 宿主机没有 `aws` 命令。统一走容器：`docker run --rm -v ~/.aws:/root/.aws:ro -e AWS_DEFAULT_REGION=us-east-1 -e AWS_PROFILE=nw-deployer -e AWS_PAGER= amazon/aws-cli <命令>`。默认 profile 无凭证，必须显式 `AWS_PROFILE=nw-deployer`（`~/.aws/credentials` 里有该段；`nightwatch-dev` 是 SSO，token 过期后需 `aws sso login`）。需要读仓内模板时额外挂 `-v /Users/worldzhy/src:/w`，用 `file:///w/<path>`。
