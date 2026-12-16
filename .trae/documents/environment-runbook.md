@@ -63,7 +63,16 @@ docker builder prune --filter until=168h
 
 ### 各项目容器清单
 
-容器名取**仓库名或服务名**，不加 `dev` / `node` 这类环境词：`nightwatch-backend`、`nightwatch-frontend`、`crewbie-web`、`nightwatch-postgres`、`crewbie-postgres`。每个项目一个工具链容器 `<project>-shell`，挂载 `/Users/worldzhy/src` → `/workspace`，并为该项目每个仓库接一个 Linux `node_modules` 卷（`ledger` 一个、`nightwatch` 两个、`crewbie` 三个）。因此 shell 能看到工作区所有仓库，但只保证本项目仓库的依赖可用。
+容器名取**仓库名或服务名**，不加 `dev` / `node` 这类环境词：`nightwatch-backend`、`nightwatch-frontend`、`crewbie-web`、`nightwatch-postgres`、`crewbie-postgres`。### compose 项目 = 产品
+
+一个产品一个 compose 项目，项目名就是产品名（`nightwatch`、`crewbie`、`ledger`）。入口统一放在 devbie 的 `compose/<product>.yml`，用 `include` 汇总该产品各仓库的 compose 文件：
+
+- 被 include 的仓库 compose **不写** `name:`，只描述服务与容器名；
+- 仓库本地 `.env` 写 `COMPOSE_PROJECT_NAME=<product>`，这样在仓库目录里单独 `docker compose up` 也落在同一项目，不会漂移；
+- 卷键在同一产品内必须唯一（两个仓库都用 `node_modules` 会被判为冲突），卷的真实名字用 `name:` 固定为 `<仓库>-node_modules`；
+- `<project>-shell` 不在 compose 项目内，`docker compose down` 不会带走工具链与依赖卷。
+
+每个项目一个工具链容器 `<project>-shell`，挂载 `/Users/worldzhy/src` → `/workspace`，并为该项目每个仓库接一个 Linux `node_modules` 卷（`ledger` 一个、`nightwatch` 两个、`crewbie` 三个）。因此 shell 能看到工作区所有仓库，但只保证本项目仓库的依赖可用。
 
 | 项目 | 常驻容器 | 说明 |
 | --- | --- | --- |

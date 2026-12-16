@@ -1,0 +1,12 @@
+# Product-level compose entry for crewbie.
+#
+# One product, one compose project: the control plane and the web app share the
+# project namespace and default network. Container names stay explicit
+# (`<product>-<repository|service>`); `crewbie-shell` stays outside this
+# project so `down` never tears down the development environment.
+
+name: crewbie
+
+include:
+  - ../../crewbie-control/docker-compose.yml
+  - ../../crewbie-web/docker-compose.yml

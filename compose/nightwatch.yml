@@ -1,0 +1,14 @@
+# Product-level compose entry for nightwatch.
+#
+# One product, one compose project: every repository of the product contributes
+# its service definitions through `include`, so the runtime containers of both
+# repositories share a project namespace and a default network. Container names
+# stay explicit (`<product>-<repository|service>`), and the toolchain container
+# `nightwatch-shell` deliberately stays outside this project so `down` never
+# tears down the development environment.
+
+name: nightwatch
+
+include:
+  - ../../nightwatch-backend/docker-compose.yml
+  - ../../nightwatch-frontend/docker-compose.yml
