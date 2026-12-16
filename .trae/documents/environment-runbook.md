@@ -39,7 +39,7 @@
 | ledger | 3100-3199 | Vite dev 3100 → 容器内 5173 |
 | crewbie | 3200-3299 | 控制面与运行时联调 |
 
-- 数据存储默认不发布宿主端口（compose 内部网络可达即可，宿主机也没有 `psql`）；需要宿主直连时叠加 `docker-compose.debug.yml` 覆盖文件，只发布到 `127.0.0.1:<本块内端口>`。
+- 数据存储默认不发布宿主端口（compose 内部网络可达即可，宿主机也没有 `psql`）；需要宿主直连时叠加 `compose.override.debug.yml` 覆盖文件，只发布到 `127.0.0.1:<本块内端口>`。
 - 一次性容器不发布端口；确有需要时用 `-p 127.0.0.1::<容器端口>` 让 Docker 随机分配。
 
 ### 标签与清理
@@ -63,25 +63,36 @@ docker builder prune --filter until=168h
 
 ### 各项目容器清单
 
-容器名取**仓库名或服务名**，不加 `dev` / `node` 这类环境词：`nightwatch-backend`、`nightwatch-frontend`、`crewbie-web`、`nightwatch-postgres`、`crewbie-postgres`。### compose 项目 = 产品
+容器名取**仓库名或服务名**，不加 `dev` / `node` 这类环境词：`nightwatch-backend`、`nightwatch-frontend`、`crewbie-control`、`crewbie-web`、`nightwatch-postgres`、`crewbie-postgres`。
 
-一个产品一个 compose 项目，项目名就是产品名（`nightwatch`、`crewbie`、`ledger`）。入口统一放在 devbie 的 `compose/<product>.yml`，用 `include` 汇总该产品各仓库的 compose 文件：
+### compose 项目 = 产品
 
-- 被 include 的仓库 compose **不写** `name:`，只描述服务与容器名；
-- 仓库本地 `.env` 写 `COMPOSE_PROJECT_NAME=<product>`，这样在仓库目录里单独 `docker compose up` 也落在同一项目，不会漂移；
-- 卷键在同一产品内必须唯一（两个仓库都用 `node_modules` 会被判为冲突），卷的真实名字用 `name:` 固定为 `<仓库>-node_modules`；
-- `<project>-shell` 不在 compose 项目内，`docker compose down` 不会带走工具链与依赖卷。
+一个产品一个 compose 项目，项目名就是产品名（`nightwatch`、`crewbie`、`ledger`）。入口只有一处：devbie 的 `compose/<product>.yml`。它不定义服务，只按顺序 `include` 产品宿主仓的部署层与开发覆盖层：
+
+| 层 | 文件 | 所有者 | 作用 |
+| --- | --- | --- | --- |
+| 框架 | `<repo>/deploy/compose.framework.yml` | 宿主仓（与 newbie 模板逐字节一致） | postgres、backend、caddy 等框架服务 |
+| 模块 | `<repo>/deploy/compose.modules.yml` | `newbie modules apply` 生成，禁手改 | 模块数据存储与 backend 依赖合流 |
+| 应用 | `<repo>/deploy/compose.application.yml` | 宿主仓 | seed、web-scanner、渗透执行面 |
+| 开发 | `<repo>/deploy/compose.override.dev.yml` | 宿主仓 | 只写"本机与实例的差异" |
+
+- 数据存储的定义只有一份（框架层 + 生成层），开发环境不另抄一套，因此不会漂移；仓库根目录不再有 `docker-compose.yml`。
+- 开发覆盖层只写四类差异：容器名（`nightwatch-postgres` 等）、宿主端口（nightwatch API 3000 / UI 3101，crewbie web 3200 / API 3202 / 数据库 3201）、源码挂载与 `devbie-node:24`（含 `<仓库>-node_modules` 卷）、仓库未入库的 env 文件（`postgres-env` / `clickhouse-env` / `mongodb-env` / `.env`）。镜像、健康检查、启动顺序、模块连线全部继承。
+- 部署链只显式传三层 `-f`（`start.sh` / `deploy.sh` / `backup.sh`），覆盖层永远不进部署链；文件名也不用 `compose.override.yml`，避免被 Docker 自动加载。
+- 入口把 `include` 的 `env_file:` 指向该仓未入库的 `.env`，它同时是三层的插值来源（实例上由 `render-env.sh` 渲染 `deploy/.env`，两者互为替代）。
+- 迁移与 seed 的 one-shot 服务在开发里改跑 `devbie-node:24` + 仓库挂载（`npx prisma migrate deploy`、`npm run migrate:clickhouse`、`npx prisma db seed`），顺序与生产一致，因此空库首次 `up` 会自动建库、迁移、seed。
+- 卷：数据卷沿用项目前缀（`nightwatch_postgres-data`、`crewbie-pgdata`），依赖卷用 `name:` 固定为 `<仓库>-node_modules`，与工具链 shell 共用；`<project>-shell` 不在 compose 项目内，`docker compose down` 不会带走工具链与依赖卷。
 
 每个项目一个工具链容器 `<project>-shell`，挂载 `/Users/worldzhy/src` → `/workspace`，并为该项目每个仓库接一个 Linux `node_modules` 卷（`ledger` 一个、`nightwatch` 两个、`crewbie` 三个）。因此 shell 能看到工作区所有仓库，但只保证本项目仓库的依赖可用。
 
 | 项目 | 常驻容器 | 说明 |
 | --- | --- | --- |
 | nightwatch | `nightwatch-shell` | 挂工作区根；卷 `nightwatch-backend-node_modules` / `nightwatch-frontend-node_modules` 与两个 compose 服务共用；`~/.aws` 只读；不发布端口 |
-| nightwatch | `nightwatch-*`（`docker compose`，项目名 `nightwatch` / `nightwatch-frontend`） | 后端 3000、前端 3001；数据存储用 compose 服务名互连（`postgres:5432`、`clickhouse:8123`、`mongodb:27017`、`redis:6379`），宿主机不再发布数据存储端口；`web-scanner` 已并入同一 compose 文件 |
+| nightwatch | `nightwatch-*`（入口 `compose/nightwatch.yml`） | 后端 3000、前端 3101→3001；数据存储经 compose 网络按服务名互连（`postgres`、`clickhouse`、`mongo`、`redis`），不发布宿主端口；`web-scanner` 与迁移/seed sidecar 同生产 |
 | ledger | `ledger-shell` | 仓库挂 `/workspace`，卷 `ledger-node-modules`，宿主 `127.0.0.1:3100 → 5173` |
 | crewbie | `crewbie-shell` | 仓库根挂 `/workspace`，卷 `crewbie-pnpm-store` 挂 `/store`；`pnpm` 由 corepack 按 `packageManager` 字段装出 |
-| crewbie | `crewbie-postgres`（`crewbie-control/docker-compose.yml`） | 宿主 `3201 → 5432`。这是唯一的"发布宿主端口"例外：控制面客户端本身在容器里，只能经 `host.docker.internal` 访问宿主，`127.0.0.1` 绑定不可达 |
-| crewbie | `crewbie-web`（`crewbie-web/docker-compose.yml`） | `next dev` 宿主 `3200 → 3000`，依赖在卷 `crewbie-web-node_modules` 里 |
+| crewbie | `crewbie-postgres` / `crewbie-redis`（入口 `compose/crewbie.yml`） | 数据库宿主 `127.0.0.1:3201 → 5432`，是唯一给宿主侧工具直连的例外；redis 不发布端口 |
+| crewbie | `crewbie-control` / `crewbie-web`（入口 `compose/crewbie.yml`） | 控制面 API `npm run start:dev` 宿主 3202 → 3000；web `next dev` 宿主 3200 → 3000，依赖在卷 `crewbie-web-node_modules` 里 |
 
 ## Git 推送（三步 fallback 模板，跨仓通用）
 

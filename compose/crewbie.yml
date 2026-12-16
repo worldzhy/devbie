@@ -1,12 +1,49 @@
 # Product-level compose entry for crewbie.
 #
-# One product, one compose project: the control plane and the web app share the
-# project namespace and default network. Container names stay explicit
-# (`<product>-<repository|service>`); `crewbie-shell` stays outside this
-# project so `down` never tears down the development environment.
+# One product, one compose project, one description of the runtime: this file
+# does not define the control plane stack, it orders the files that do. The three
+# deployment layers of the control plane repository are the only description of
+# what an instance runs, and compose.override.dev.yml adds what a workstation
+# needs on top of them.
+#
+# The web app is the one exception: it ships on its own pipeline and appears in
+# none of those layers, so its dev server is declared below. Nothing else in this
+# file describes a service.
+#
+# The control plane repository's untracked .env supplies the values the layers
+# interpolate (an instance renders deploy/.env instead).
+#
+# Run it from this directory: `docker compose -f compose/crewbie.yml up -d`.
+# The toolchain container `crewbie-shell` stays outside this project, so a `down`
+# here never tears down the development environment.
 
 name: crewbie
 
 include:
-  - ../../crewbie-control/docker-compose.yml
-  - ../../crewbie-web/docker-compose.yml
+  - path:
+      - ../../crewbie-control/deploy/compose.framework.yml
+      - ../../crewbie-control/deploy/compose.modules.yml
+      - ../../crewbie-control/deploy/compose.application.yml
+      - ../../crewbie-control/deploy/compose.override.dev.yml
+    env_file:
+      - ../../crewbie-control/.env
+
+services:
+  crewbie-web:
+    image: devbie-node:24
+    container_name: crewbie-web
+    working_dir: /workspace
+    command: sh -lc "npm run dev"
+    ports:
+      - "3200:3000"
+    volumes:
+      - ../../crewbie-web:/workspace
+      - crewbie-web-node_modules:/workspace/node_modules
+    labels:
+      devbie.project: crewbie
+      devbie.kind: product
+      devbie.purpose: crewbie web dev server
+
+volumes:
+  crewbie-web-node_modules:
+    name: crewbie-web-node_modules
