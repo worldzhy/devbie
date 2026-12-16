@@ -32,15 +32,19 @@
 
 ### 端口块
 
+每个产品一个百位段，段内按"前端 X100、后端 X101、其余顺延"分配：
+
 | 项目 | 端口块 | 常驻用途 |
 | --- | --- | --- |
 | devbie | 2900-2999 | 框架仓自身命令 |
-| nightwatch | 3000-3099 | 后端 dev 3000、前端 dev 3001 |
-| ledger | 3100-3199 | Vite dev 3100 → 容器内 5173 |
-| crewbie | 3200-3299 | 控制面与运行时联调 |
+| nightwatch | 3100-3199 | 前端 dev `3100 → 3001`、后端 dev `3101 → 3000` |
+| crewbie | 3200-3299 | web `3200 → 3000`、控制面 API `3201 → 3000`、数据库 `127.0.0.1:3202 → 5432` |
+| ledger | 3300-3399 | 目前无发布端口：UI 是 Tauri 桌面壳，dev server 只服务本机 webview |
 
-- 数据存储默认不发布宿主端口（compose 内部网络可达即可，宿主机也没有 `psql`）；需要宿主直连时叠加 `compose.override.debug.yml` 覆盖文件，只发布到 `127.0.0.1:<本块内端口>`。
+- 同一产品内编号只增不改：前端 `X100`、后端 `X101`，数据存储等其余服务从 `X102` 起顺延（是否发布见下一条）。
+- 数据存储默认不发布宿主端口（compose 内部网络可达即可，宿主机也没有 `psql`）；需要宿主直连时叠加 `compose.override.debug.yml` 覆盖文件，只发布到 `127.0.0.1:<本块内端口>`。当前唯一例外是 crewbie 数据库：仓库 `.env` 的 `PRISMA_DATABASE_URL` 指向 `host.docker.internal:3202`，容器与工具链 shell 共用同一个地址。
 - 一次性容器不发布端口；确有需要时用 `-p 127.0.0.1::<容器端口>` 让 Docker 随机分配。
+- 端口变化要同步三处：compose 的 dev 覆盖层、该仓未入库 `.env` 里的 URL / CORS 白名单（`ALLOWED_ORIGINS`）、本表。
 
 ### 标签与清理
 
@@ -88,11 +92,11 @@ docker builder prune --filter until=168h
 | 项目 | 常驻容器 | 说明 |
 | --- | --- | --- |
 | nightwatch | `nightwatch-shell` | 挂工作区根；卷 `nightwatch-backend-node_modules` / `nightwatch-frontend-node_modules` 与两个 compose 服务共用；`~/.aws` 只读；不发布端口 |
-| nightwatch | `nightwatch-*`（入口 `compose/nightwatch.yml`） | 后端 3000、前端 3101→3001；数据存储经 compose 网络按服务名互连（`postgres`、`clickhouse`、`mongo`、`redis`），不发布宿主端口；`web-scanner` 与迁移/seed sidecar 同生产 |
-| ledger | `ledger-shell` | 仓库挂 `/workspace`，卷 `ledger-node-modules`，宿主 `127.0.0.1:3100 → 5173` |
+| nightwatch | `nightwatch-*`（入口 `compose/nightwatch.yml`） | 前端 `3100 → 3001`、后端 `3101 → 3000`；数据存储经 compose 网络按服务名互连（`postgres`、`clickhouse`、`mongo`、`redis`），不发布宿主端口；`web-scanner` 与迁移/seed sidecar 同生产 |
+| ledger | `ledger-shell` | 仓库挂 `/workspace`，卷 `ledger-node-modules`；Tauri 桌面应用，`vite` dev server 只服务本机 webview，不发布宿主端口 |
 | crewbie | `crewbie-shell` | 仓库根挂 `/workspace`，卷 `crewbie-pnpm-store` 挂 `/store`；`pnpm` 由 corepack 按 `packageManager` 字段装出 |
-| crewbie | `crewbie-postgres` / `crewbie-redis`（入口 `compose/crewbie.yml`） | 数据库宿主 `127.0.0.1:3201 → 5432`，是唯一给宿主侧工具直连的例外；redis 不发布端口 |
-| crewbie | `crewbie-control` / `crewbie-web`（入口 `compose/crewbie.yml`） | 控制面 API `npm run start:dev` 宿主 3202 → 3000；web `next dev` 宿主 3200 → 3000，依赖在卷 `crewbie-web-node_modules` 里 |
+| crewbie | `crewbie-postgres` / `crewbie-redis`（入口 `compose/crewbie.yml`） | 数据库宿主 `127.0.0.1:3202 → 5432`，是唯一给宿主侧工具直连的例外；redis 不发布端口 |
+| crewbie | `crewbie-control` / `crewbie-web`（入口 `compose/crewbie.yml`） | 控制面 API `npm run start:dev` 宿主 `3201 → 3000`；web `next dev` 宿主 `3200 → 3000`，依赖在卷 `crewbie-web-node_modules` 里 |
 
 ## Git 推送（三步 fallback 模板，跨仓通用）
 
