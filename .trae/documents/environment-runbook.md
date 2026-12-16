@@ -9,7 +9,7 @@
 ## Docker 与宿主机约束
 
 - **宿主机禁止安装任何工具（2026-10-05 用户明确）**：不在 macOS 本地安装任何新工具/依赖（brew、pip --user、官方安装包都不行）；缺的命令一律放 Docker 容器里跑——一次性 CLI 用官方镜像临时容器（如 `docker run --rm -v ~/.aws:/root/.aws amazon/aws-cli <cmd>`），项目内工具复用运行中的 node 容器。
-- 宿主机无 node（nvm 未在 PATH）；生成器/前端的 node 命令通过 `docker exec -w <容器内路径> <node容器ID> <cmd>` 在运行中的项目工具链容器（镜像 `devbie-node:24`）内执行。单仓项目把仓库挂到容器 `/workspace`（宿主 `/Users/worldzhy/src/<repo>` ↔ 容器 `/workspace`）；需要跨仓访问时把 `/Users/worldzhy/src` 整体挂到容器 `/workspace`。
+- 宿主机无 node（nvm 未在 PATH）；生成器/前端的 node 命令通过 `docker exec -w <容器内路径> <node容器ID> <cmd>` 在运行中的项目工具链容器（镜像 `devbie-node:24`）内执行。工具链容器统一把宿主 `/Users/worldzhy/src` 整体挂到容器 `/workspace`，不按单仓/多仓分叉；各仓依赖装在自己的 `node_modules` 卷上，容器内仓库路径为 `/workspace/<repo>`。
 
 ## 容器分层、命名与端口块（2026-12-16 定稿）
 
@@ -39,7 +39,7 @@
 | devbie | 2900-2999 | 框架仓自身命令 |
 | nightwatch | 3100-3199 | 前端 dev `3100 → 3001`、后端 dev `3101 → 3000` |
 | crewbie | 3200-3299 | web `3200 → 3000`、控制面 API `3201 → 3000`、数据库 `127.0.0.1:3202 → 5432` |
-| ledger | 3300-3399 | 目前无发布端口：UI 是 Tauri 桌面壳，dev server 只服务本机 webview |
+| ledger | 3300-3399 | 前端 dev `127.0.0.1:3300 → 1420`（Tauri webview 连宿主 3300） |
 
 - 同一产品内编号只增不改：前端 `X100`、后端 `X101`，数据存储等其余服务从 `X102` 起顺延（是否发布见下一条）。
 - 数据存储默认不发布宿主端口（compose 内部网络可达即可，宿主机也没有 `psql`）；需要宿主直连时叠加 `compose.override.debug.yml` 覆盖文件，只发布到 `127.0.0.1:<本块内端口>`。当前唯一例外是 crewbie 数据库：仓库 `.env` 的 `PRISMA_DATABASE_URL` 指向 `host.docker.internal:3202`，容器与工具链 shell 共用同一个地址。
