@@ -47,7 +47,7 @@
 容器统一带三个标签，compose 服务里写 `labels:`，一次性命令加 `--label`：
 
 ```bash
-devbie.project=<devbie|nw|ledger|crewbie>
+devbie.project=<devbie|nightwatch|ledger|crewbie>
 devbie.kind=<product|toolchain|ephemeral|fixture>
 devbie.purpose=<一句话用途>
 ```
@@ -65,9 +65,9 @@ docker builder prune --filter until=168h
 
 | 项目 | 常驻容器 | 说明 |
 | --- | --- | --- |
-| nightwatch | `nw-dev-*`（`docker compose`，项目名 `nw-dev` / `nw-dev-frontend`） | 后端 3000、前端 3001；数据存储用 compose 服务名互连（`postgres:5432`、`clickhouse:8123`、`mongodb:27017`、`redis:6379`），宿主机不再发布数据存储端口；`web-scanner` 已并入同一 compose 文件 |
-| ledger | `ledger-dev` | 仓库挂 `/workspace`，卷 `ledger-node-modules`，宿主 `127.0.0.1:3100 → 5173` |
-| crewbie | `crewbie-dev` | 仓库根挂 `/workspace`，卷 `crewbie-pnpm-store` 挂 `/store`；`pnpm` 由 corepack 按 `packageManager` 字段装出 |
+| nightwatch | `nightwatch-dev-*`（`docker compose`，项目名 `nightwatch-dev` / `nightwatch-dev-frontend`） | 后端 3000、前端 3001；数据存储用 compose 服务名互连（`postgres:5432`、`clickhouse:8123`、`mongodb:27017`、`redis:6379`），宿主机不再发布数据存储端口；`web-scanner` 已并入同一 compose 文件 |
+| ledger | `ledger-dev-node` | 仓库挂 `/workspace`，卷 `ledger-node-modules`，宿主 `127.0.0.1:3100 → 5173` |
+| crewbie | `crewbie-dev-node` | 仓库根挂 `/workspace`，卷 `crewbie-pnpm-store` 挂 `/store`；`pnpm` 由 corepack 按 `packageManager` 字段装出 |
 | crewbie | `crewbie-dev-postgres`（`crewbie-control/docker-compose.yml`） | 宿主 `3201 → 5432`。这是唯一的"发布宿主端口"例外：控制面客户端本身在容器里，只能经 `host.docker.internal` 访问宿主，`127.0.0.1` 绑定不可达 |
 
 ## Git 推送（三步 fallback 模板，跨仓通用）
