@@ -63,12 +63,15 @@ docker builder prune --filter until=168h
 
 ### 各项目容器清单
 
+容器名取**仓库名或服务名**，不加 `dev` / `node` 这类环境词：`nightwatch-backend`、`nightwatch-frontend`、`crewbie-web`、`nightwatch-postgres`、`crewbie-postgres`。每个项目的工具链容器统一用 `<project>-shell`。
+
 | 项目 | 常驻容器 | 说明 |
 | --- | --- | --- |
 | nightwatch | `nightwatch-*`（`docker compose`，项目名 `nightwatch` / `nightwatch-frontend`） | 后端 3000、前端 3001；数据存储用 compose 服务名互连（`postgres:5432`、`clickhouse:8123`、`mongodb:27017`、`redis:6379`），宿主机不再发布数据存储端口；`web-scanner` 已并入同一 compose 文件 |
-| ledger | `ledger-workspace` | 仓库挂 `/workspace`，卷 `ledger-node-modules`，宿主 `127.0.0.1:3100 → 5173` |
-| crewbie | `crewbie-workspace` | 仓库根挂 `/workspace`，卷 `crewbie-pnpm-store` 挂 `/store`；`pnpm` 由 corepack 按 `packageManager` 字段装出 |
+| ledger | `ledger-shell` | 仓库挂 `/workspace`，卷 `ledger-node-modules`，宿主 `127.0.0.1:3100 → 5173` |
+| crewbie | `crewbie-shell` | 仓库根挂 `/workspace`，卷 `crewbie-pnpm-store` 挂 `/store`；`pnpm` 由 corepack 按 `packageManager` 字段装出 |
 | crewbie | `crewbie-postgres`（`crewbie-control/docker-compose.yml`） | 宿主 `3201 → 5432`。这是唯一的"发布宿主端口"例外：控制面客户端本身在容器里，只能经 `host.docker.internal` 访问宿主，`127.0.0.1` 绑定不可达 |
+| crewbie | `crewbie-web`（`crewbie-web/docker-compose.yml`） | `next dev` 宿主 `3200 → 3000`，依赖在卷 `crewbie-web-node_modules` 里 |
 
 ## Git 推送（三步 fallback 模板，跨仓通用）
 
