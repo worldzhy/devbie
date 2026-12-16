@@ -9,7 +9,66 @@
 ## Docker 与宿主机约束
 
 - **宿主机禁止安装任何工具（2026-10-05 用户明确）**：不在 macOS 本地安装任何新工具/依赖（brew、pip --user、官方安装包都不行）；缺的命令一律放 Docker 容器里跑——一次性 CLI 用官方镜像临时容器（如 `docker run --rm -v ~/.aws:/root/.aws amazon/aws-cli <cmd>`），项目内工具复用运行中的 node 容器。
-- 宿主机无 node（nvm 未在 PATH）；生成器/前端的 node 命令通过 `docker exec -w <容器内路径> <node容器ID> <cmd>` 在运行中的 node 容器（镜像 worldzhy/node）内执行，仓库以挂载方式映射（宿主 `/Users/worldzhy/src/<repo>` ↔ 容器 `/home/worldzhy/src/<repo>`）。
+- 宿主机无 node（nvm 未在 PATH）；生成器/前端的 node 命令通过 `docker exec -w <容器内路径> <node容器ID> <cmd>` 在运行中的项目工具链容器（镜像 `devbie-node:24`）内执行。单仓项目把仓库挂到容器 `/workspace`（宿主 `/Users/worldzhy/src/<repo>` ↔ 容器 `/workspace`）；需要跨仓访问时把 `/Users/worldzhy/src` 整体挂到容器 `/workspace`。
+
+## 容器分层、命名与端口块（2026-12-16 定稿）
+
+本地容器按生命周期分三层，每层一条规则，禁止混用：
+
+| 层 | 定义 | 归属者 | 命名 | 生命周期 |
+| --- | --- | --- | --- | --- |
+| 产品面 | 产品交付或运行时自己拉起的容器 | 仓库内 `Dockerfile` / `deploy/compose.*.yml` | compose 项目名 = 产品名 | 由代码与部署流水线决定，不套用开发约定 |
+| 工具链面 | 每个项目一个长期驻留的开发容器 | 各仓 `environment-runbook.md` | `<project>-dev`，标签 `devbie.kind=toolchain` | 手工启停，空闲即停，不加 `--rm` |
+| 一次性面 | 检查、构建、一次性命令行、测试夹具 | 调起它的命令 | `--rm` + 标签 `devbie.kind=ephemeral`（测试夹具用 `fixture`） | 跑完即消失，不留容器记录 |
+
+产品面按项目各自的 ADR 执行，不在本约定内：nightwatch 生产三层编排（Caddy 80/443、ECR 镜像）、ledger 沙箱执行容器（每个 transform 节点一次容器，`--network none`、`--cap-drop ALL`、只读根文件系统）、crewbie 控制面编排。crewbie 运行时按设计（`crewbie-runtime/.trae/documents/design/00-overview.md`）第一版不建每 Run 容器。
+
+### 镜像
+
+- 唯一 Node 工具链镜像是 `devbie-node:24`，定义在 `images/node/Dockerfile`（`node:24-slim` + git / curl / jq / ripgrep，`corepack enable`，353 MB），重建：`docker build -t devbie-node:24 images/node`。
+- 项目依赖不进共享镜像，一律装在各项目自己的 `node_modules` 卷里。
+- 数据存储镜像按 nightwatch 生产口径固定：`postgres:16-alpine`、`clickhouse/clickhouse-server:26.8-alpine`、`mongo:8`、`redis:8-alpine`；禁止用 `:latest`。
+- 一次性命令行走官方镜像临时容器；需要 node 时用 `devbie-node:24`，不再用 `node:24-alpine` / `node:22-*` / `worldzhy/node` / `crewbie-node`。
+
+### 端口块
+
+| 项目 | 端口块 | 常驻用途 |
+| --- | --- | --- |
+| devbie | 2900-2999 | 框架仓自身命令 |
+| nightwatch | 3000-3099 | 后端 dev 3000、前端 dev 3001 |
+| ledger | 3100-3199 | Vite dev 3100 → 容器内 5173 |
+| crewbie | 3200-3299 | 控制面与运行时联调 |
+
+- 数据存储默认不发布宿主端口（compose 内部网络可达即可，宿主机也没有 `psql`）；需要宿主直连时叠加 `docker-compose.debug.yml` 覆盖文件，只发布到 `127.0.0.1:<本块内端口>`。
+- 一次性容器不发布端口；确有需要时用 `-p 127.0.0.1::<容器端口>` 让 Docker 随机分配。
+
+### 标签与清理
+
+容器统一带三个标签，compose 服务里写 `labels:`，一次性命令加 `--label`：
+
+```bash
+devbie.project=<devbie|nw|ledger|crewbie>
+devbie.kind=<product|toolchain|ephemeral|fixture>
+devbie.purpose=<一句话用途>
+```
+
+清理只按标签与项目前缀做，禁止 `docker system prune -a`（会连带数据存储卷）：
+
+```bash
+docker container prune --filter label=devbie.kind=ephemeral
+docker builder prune --filter until=168h
+```
+
+无标签容器必须逐个查明归属后按名删除，不得批量清。
+
+### 各项目容器清单
+
+| 项目 | 常驻容器 | 说明 |
+| --- | --- | --- |
+| nightwatch | `nw-dev-*`（`docker compose`，项目名 `nw-dev` / `nw-dev-frontend`） | 后端 3000、前端 3001；数据存储用 compose 服务名互连（`postgres:5432`、`clickhouse:8123`、`mongodb:27017`、`redis:6379`），宿主机不再发布数据存储端口；`web-scanner` 已并入同一 compose 文件 |
+| ledger | `ledger-dev` | 仓库挂 `/workspace`，卷 `ledger-node-modules`，宿主 `127.0.0.1:3100 → 5173` |
+| crewbie | `crewbie-dev` | 仓库根挂 `/workspace`，卷 `crewbie-pnpm-store` 挂 `/store`；`pnpm` 由 corepack 按 `packageManager` 字段装出 |
+| crewbie | `crewbie-dev-postgres`（`crewbie-control/docker-compose.yml`） | 宿主 `3201 → 5432`。这是唯一的"发布宿主端口"例外：控制面客户端本身在容器里，只能经 `host.docker.internal` 访问宿主，`127.0.0.1` 绑定不可达 |
 
 ## Git 推送（三步 fallback 模板，跨仓通用）
 
