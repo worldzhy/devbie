@@ -83,6 +83,7 @@ docker builder prune --filter until=168h
 - 数据存储的定义只有一份（框架层 + 生成层），开发环境不另抄一套，因此不会漂移；仓库根目录不再有 `docker-compose.yml`。
 - 开发覆盖层只写三类差异：宿主端口（nightwatch UI `3100 → 3001` / API `3101 → 3000`，crewbie web `3200 → 3001` / API `3201 → 3000` / 数据库 `127.0.0.1:3202 → 5432`）、源码挂载与 `devbie-node:24`（含 `<仓库>-node_modules` 卷）、仓库未入库的 env 文件（`postgres-env` / `clickhouse-env` / `mongodb-env` / `.env`）。镜像、健康检查、启动顺序、模块连线、容器名全部继承。
 - 部署链只显式传三层 `-f`（`start.sh` / `deploy.sh` / `backup.sh`），覆盖层永远不进部署链；文件名也不用 `compose.override.yml`，避免被 Docker 自动加载。
+- 网络一律用 compose 默认网络（`<项目>_default`），任何层都不写 `networks:`；只有"必须被 compose 项目之外按名接入"的网络才显式声明（当前仅 `penetration-egress`，runner 通过 Docker API 按名 attach），且用完整语义名。
 - 入口把 `include` 的 `env_file:` 指向该仓未入库的 `.env`，它同时是三层的插值来源（实例上由 `render-env.sh` 渲染 `deploy/.env`，两者互为替代）。
 - 迁移与 seed 的 one-shot 服务在开发里改跑 `devbie-node:24` + 仓库挂载（`npx prisma migrate deploy`、`npm run migrate:clickhouse`、`npx prisma db seed`），顺序与生产一致，因此空库首次 `up` 会自动建库、迁移、seed。
 - 卷：数据卷沿用项目前缀（`nightwatch_postgres-data`、`crewbie-pgdata`），依赖卷用 `name:` 固定为 `<仓库>-node_modules`，与工具链 shell 共用；`<project>-shell` 不在 compose 项目内，`docker compose down` 不会带走工具链与依赖卷。

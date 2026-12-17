@@ -72,9 +72,6 @@ function emitService(name: string, spec: ComposeServiceSpec, labels?: Record<str
     }
   }
   if (spec.volumes) lines.push(`    volumes:`, ...blockList("      ", spec.volumes));
-  // Every service joins the framework-owned internal network defined in
-  // compose.framework.yml; only caddy publishes host ports.
-  lines.push(`    networks:`, `      - "nwb"`);
   if (labels) {
     lines.push(`    labels:`);
     for (const [key, value] of Object.entries(labels)) {

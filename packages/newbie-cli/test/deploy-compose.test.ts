@@ -24,8 +24,6 @@ const FULL_GOLDEN = `${HEADER}services:
     volumes:
       - "./data/clickhouse:/var/lib/clickhouse"
       - "./clickhouse/config.d/memory.xml:/etc/clickhouse-server/config.d/memory.xml:ro"
-    networks:
-      - "nwb"
     labels:
       "newbie.backup-engine": "clickhouse"
     healthcheck:
@@ -51,8 +49,6 @@ const FULL_GOLDEN = `${HEADER}services:
       LOG_LEVEL: "info"
     volumes:
       - "./data/clickhouse:/var/lib/clickhouse"
-    networks:
-      - "nwb"
     depends_on:
       clickhouse:
         condition: "service_healthy"
@@ -62,8 +58,6 @@ const FULL_GOLDEN = `${HEADER}services:
     command: ["node", "dist/src/modules/clickhouse/migration/migrate-cli.js", "deploy"]
     env_file:
       - "./.env"
-    networks:
-      - "nwb"
     depends_on:
       clickhouse:
         condition: "service_healthy"
@@ -75,8 +69,6 @@ const FULL_GOLDEN = `${HEADER}services:
       - "./.env"
     volumes:
       - "./data/mongo:/data/db"
-    networks:
-      - "nwb"
     labels:
       "newbie.backup-engine": "mongodb"
     healthcheck:
@@ -90,8 +82,6 @@ const FULL_GOLDEN = `${HEADER}services:
     command: ["redis-server", "--requirepass", "\${REDIS_PASSWORD}", "--appendonly", "yes"]
     volumes:
       - "./data/redis:/data"
-    networks:
-      - "nwb"
     labels:
       "newbie.backup-engine": "redis"
     healthcheck:
