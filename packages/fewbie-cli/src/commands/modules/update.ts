@@ -7,6 +7,7 @@ import { RegistryContext, resolveRegistryContext } from "../../registry/source";
 import { confirm } from "../../lib/confirm";
 import { CliError, readTextIfExists } from "@devbie/cli-kit";
 import { hashContent, sameContent } from "../../lib/hashes";
+import { isResolvedCommit } from "../../lib/git-commit";
 import { declaredDependencies, LOCKFILE_VERSION, Lockfile, readLockfile, writeLockfile } from "../../lib/lockfile";
 import { findStaleTargets } from "../../lib/stale-targets";
 import { readRegistryDeclaration, requireModulesFile } from "../../lib/modules-file";
@@ -105,6 +106,10 @@ export async function runUpdate(options: ModulesUpdateOptions): Promise<void> {
     lockfile,
     declared,
   );
+  // Matching bytes do not mean a matching record: a run under a local override
+  // writes `dev`, and a registry move that touches no installed file writes
+  // nothing at all, so the recorded revision can lag indefinitely.
+  const staleCommit = commitBaselineStale(lockfile, selected, context.commit);
 
   for (const file of pristine) {
     console.info(bold(`# ${file.module} → ${file.target} (${describe(file.kind)})`));
@@ -141,6 +146,7 @@ export async function runUpdate(options: ModulesUpdateOptions): Promise<void> {
     if (conflicts.length > 0) reasons.push(`${conflicts.length} file(s) conflict with local changes`);
     if (unlocked.length > 0) reasons.push(`${unlocked.length} file(s) have no lockfile baseline`);
     if (staleBaselines.length > 0) reasons.push(`${staleBaselines.length} file(s) have a stale lockfile baseline`);
+    if (staleCommit) reasons.push("the lockfile records a different registry commit");
     const cleanable = stale.filter((file) => file.pristine).length;
     const staleModified = stale.length - cleanable;
     if (cleanable > 0) reasons.push(`${cleanable} obsolete file(s) are no longer shipped by their module`);
@@ -157,12 +163,15 @@ export async function runUpdate(options: ModulesUpdateOptions): Promise<void> {
 
   if (drifted.length === 0 && stale.length === 0) {
     // Files match the registry, but the lockfile may still lag behind: either
-    // the dependency declaration the host lint reads (ADR-079 D5), or the file
-    // baseline itself. Both are metadata-only refreshes.
+    // the dependency declaration the host lint reads (ADR-079 D5), the file
+    // baseline itself, or the recorded revision. All three are metadata-only
+    // refreshes.
     const refreshDependencies = lockfile !== null && selected.some((module) => dependenciesDiffer(module, lockfile));
-    if (refreshDependencies || staleBaselines.length > 0) {
+    if (refreshDependencies || staleBaselines.length > 0 || staleCommit) {
       if (options.preview || options.dryRun) {
-        console.info(`[preview] ${staleBaselines.length} baseline(s) to advance`);
+        console.info(
+          `[preview] ${staleBaselines.length} baseline(s) to advance${staleCommit ? " and the recorded registry commit" : ""}`,
+        );
       } else {
         await writeUpdatedLockfile(
           projectRoot,
@@ -172,6 +181,7 @@ export async function runUpdate(options: ModulesUpdateOptions): Promise<void> {
           lockfile,
         );
         for (const entry of staleBaselines) console.info(`${green("refreshed")} ${entry.target} baseline`);
+        if (staleCommit) console.info(`${green("refreshed")} registry commit ${context.commit}`);
       }
     }
     console.info(green(bold("✓ Declared module files are up to date.")));
@@ -227,6 +237,19 @@ export async function runUpdate(options: ModulesUpdateOptions): Promise<void> {
   for (const entry of staleBaselines) console.info(`${green("refreshed")} ${entry.target} baseline`);
   await writeUpdatedLockfile(projectRoot, context, selected, rebaselined, lockfile);
   console.info(green(bold(`\n✓ Updated ${writable.length} file(s). Review with git diff.`)));
+}
+
+/**
+ * True when the lockfile's recorded revision lags the revision this run
+ * resolved, including a per-module entry left behind by an earlier run.
+ *
+ * An unresolved commit is never treated as drift: a local override has no
+ * revision to record, so demanding one would fail every override run.
+ */
+function commitBaselineStale(lockfile: Lockfile | null, loaded: LoadedModule[], commit: string): boolean {
+  if (lockfile === null || !isResolvedCommit(commit)) return false;
+  if (lockfile.registry.commit !== commit) return true;
+  return loaded.some((module) => lockfile.modules[module.manifest.name]?.commit !== commit);
 }
 
 /** Three-way classification against the lockfile baseline (ADR-057 D4). */
