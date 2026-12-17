@@ -205,6 +205,13 @@
 - [ ] **R108-09**：copilot「pathname → route」纯函数形态与未知路由语义写入模块契约（需 ADR）。
 - [ ] **R108-07**：`console-iam-host` 端口适配器跨宿主分叉收敛（宿主内抽 mapper 与模块提供端口工厂二选一，后者需 ADR）。
 
+### ADR-092 落地（收敛式部署）
+
+- [ ] **`deploy.sh` 改为整栈收敛**：无参 = 三层 `up -d`；新增 `--only <service>` 并在 runbook 标"仅限单服务热修"；流水线默认调用去服务列表。
+- [ ] **plan / report 两步**：发布前 `docker compose --dry-run up -d` 输出"将重建的服务"，发布后对比 `ps --format json` 输出"实际重建清单"，两者都进飞书通知。
+- [ ] **镜像改 digest 固定**：`deploy.config.json` 的 `backendImageTag` / `frontendImageTag` 存 `<sha>@sha256:...`；`render-env.sh` 对非 digest 值告警。先确认 staging 的 `frontendImageTag=staging` 是有意为之还是历史遗留。
+- [ ] **runbook 去重**：`environment-runbook.md` 的「结构性变更」一节改为指向 ADR-092，操作步骤只留一处。
+
 ### 本地开发编排（ADR-090 落地后遗留）
 
 - [ ] **crewbie 迁移基线**：`crewbie-control` 未提交 `prisma/migrations/**`，开发覆盖层的 `postgres-migrate` 暂用 `prisma db push`（ADR-036 仅限本地）；基线落地后切回 `migrate deploy`。
