@@ -1,0 +1,25 @@
+# Product-level compose entry for knowbie.
+#
+# One product, one compose project: this file orders the files that describe the
+# runtime and declares nothing itself. The three deployment layers of the control
+# plane repository are the only description of what an instance runs, and
+# compose.override.dev.yml adds what a workstation needs on top of them — the UI
+# dev server included, since it belongs to the same stack.
+#
+# The control plane repository's untracked .env supplies the values the layers
+# interpolate (an instance renders deploy/.env instead).
+#
+# Run it from this directory: `docker compose -f compose/knowbie.yml up -d`.
+# The toolchain container `knowbie-shell` stays outside this project, so a `down`
+# here never tears down the development environment.
+
+name: knowbie
+
+include:
+  - path:
+      - ../../knowbie-control/deploy/compose.framework.yml
+      - ../../knowbie-control/deploy/compose.modules.yml
+      - ../../knowbie-control/deploy/compose.application.yml
+      - ../../knowbie-control/deploy/compose.override.dev.yml
+    env_file:
+      - ../../knowbie-control/.env
