@@ -210,6 +210,11 @@
 - [ ] **crewbie 迁移基线**：`crewbie-control` 未提交 `prisma/migrations/**`，开发覆盖层的 `postgres-migrate` 暂用 `prisma db push`（ADR-036 仅限本地）；基线落地后切回 `migrate deploy`。
 - [ ] **crewbie-shell 依赖卷**：`crewbie-control-node_modules` 由 compose 的 API 容器使用，`crewbie-shell` 未挂同一卷，shell 内的依赖操作与容器不一致；重建 shell 时补挂。
 - [ ] **crewbie-web 的 API 指针**：`NEXT_PUBLIC_BASE_URL` 本地已改 `3201`，`apits.config.ts` 默认仍是 `127.0.0.1:3000/api-json`，待统一到 dev API 端口（nightwatch 同款默认还在）。
-- [ ] **`nwb` 网络名（ADR-091 步骤 2）**：待你在两个方向里选一个——改完整词，或改用项目默认网络。两条都触及 newbie-starter 的框架层、newbie-modules 的模块清单（`compose.modules.yml` 里的 `nwb` 由模块清单生成）与可能的 CLI 渲染器，之后两宿主需 `template update` + `modules apply` 重新生成；生产会重建网络与容器，需部署窗口。
 - [ ] **crewbie 数据卷命名**：`crewbie-pgdata` 的显式 `name:` 在 ADR-091 下应去掉（派生为 `crewbie_postgres-data`），需先拷数据到新卷再删旧卷，避免丢本地库。
 - [ ] **孤儿卷清理**：`crewbie-web_crewbie-web-node_modules`（早前以 compose 项目名 `crewbie-web` 创建）已无归属，与 `crewbie-web-node_modules` 重复。
+
+### ADR-091 / newbie-cli 1.24.0 收尾
+
+- [ ] **生产网络切换窗口**：两宿主开发栈已迁到 compose 默认网络；生产仍是 `<APP_NAME>_nwb`。下次部署时 `up -d` 会新建 `<APP_NAME>_default` 并重建全部容器，属计划内重启，需指定窗口。
+- [ ] **审计豁免登记**：`npm audit --omit=dev` 在 `@devbie/newbie` 上留 2 个 moderate（`dot-object` → 旧版 `glob`，绝对 ignore 模式在路径含大括号时被绕过）。修复只能把 `dot-object` 降到 0.8.1（major 降级、API 不同），按"依赖 major 默认不做"豁免；该包用于对象路径展开而非文件遍历，不受此缺陷影响。
+- [ ] **宿主 git 全局代理**：`git config --global http.proxy = http://127.0.0.1:7897` 依赖 Clash 节点存活，节点故障时 `push` 报 `SSL_ERROR_SYSCALL`；本次以 `-c http.proxy=` 绕过。是否移除该全局设置待定。
