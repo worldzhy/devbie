@@ -128,7 +128,7 @@ compose 中 datastore 服务携带 label `newbie.backup-engine: <engine>`；back
 
 ## 补记（2026-12-17）：镜像引用以完整引用表达
 
-D1 的 `compose.framework.yml` 目前用 `${ECR_REPOSITORY_PREFIX}/${APP_NAME}-<服务名>:${<SERVICE>_IMAGE_TAG}` 三段插值。ADR-080 的按服务键只解决了"用哪个标签"，没有解决"引用如何表达"：标签是可变字符串，digest 是内容寻址，两者挤在同一段插值里只能合法但别扭地拼成 `<repo>:<tag>@sha256:…`。
+D1 的 `compose.framework.yml` 补记前用 `${ECR_REPOSITORY_PREFIX}/${APP_NAME}-<服务名>:${<SERVICE>_IMAGE_TAG}` 三段插值。ADR-080 的按服务键只解决了"用哪个标签"，没有解决"引用如何表达"：标签是可变字符串，digest 是内容寻址，两者挤在同一段插值里只能合法但别扭地拼成 `<repo>:<tag>@sha256:…`。
 
 补记：带镜像的服务一律使用一条完整引用变量——`${BACKEND_IMAGE}`、`${WEB_SCANNER_IMAGE}`、`${PENETRATION_RUNNER_IMAGE}`、`${FRONTEND_IMAGE}`；前缀、应用名与标签不再在 compose 里拼装。变量值由 `render-env.sh` 从 `deploy.config.json` 原样复制：标签与 digest 对 compose 是同一类东西，一个不透明引用。
 

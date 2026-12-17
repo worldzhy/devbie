@@ -84,8 +84,9 @@ backfill that the new runtime code depends on, the backfill runs against the
 1. `npm run seal:totp-secrets` inside a container of the new image — seals TOTP
    shared secrets written by the old code, because the new code refuses to read
    an unsealed column as a secret. Idempotent: already-sealed rows are skipped.
-2. Only after the backfill reports success, recreate the backend service
-   (`deploy/scripts/deploy.sh backend`).
+2. Only after the backfill reports success, run the release
+   (`deploy/scripts/deploy.sh`, no arguments: it converges the whole stack,
+   ADR-092 D1).
 
 ## Waived audit findings (re-verify on every release)
 
