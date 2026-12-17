@@ -243,6 +243,48 @@ test("update writes a pristine file and refreshes the lockfile baseline", async 
   }
 });
 
+test("update advances a lockfile baseline that lags behind matching bytes", async () => {
+  const fixture = await setup();
+  try {
+    await quiet(() =>
+      applyModuleSelection({ projectRoot: fixture.project, current: [], next: ["fixture"], skipInstall: true }),
+    );
+    // The registry moved and the host already carries the same bytes, adopted
+    // outside the CLI, so only the lockfile is behind.
+    const adopted = "export const fixture = 8;\n";
+    await fs.writeFile(path.join(fixture.registry, "fixture", STORAGE_TARGET), adopted);
+    await fs.writeFile(fixture.target, adopted);
+    await assert.rejects(
+      quiet(() => runUpdate({ cwd: fixture.project, check: true })),
+      /stale lockfile baseline/,
+    );
+    const { output } = await quiet(() => runUpdate({ cwd: fixture.project, yes: true }));
+    assert.match(output, /refreshed/);
+    assert.equal(await fs.readFile(fixture.target, "utf8"), adopted);
+    const lock = await readLockfile(fixture.project);
+    assert.equal(lock?.modules.fixture.files[TARGET], hashContent(adopted));
+  } finally {
+    await fs.rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+test("update treats a CRLF checkout as the installed bytes (ADR-057 D4)", async () => {
+  const fixture = await setup();
+  try {
+    await quiet(() =>
+      applyModuleSelection({ projectRoot: fixture.project, current: [], next: ["fixture"], skipInstall: true }),
+    );
+    const crlf = ORIGINAL.replace(/\n/g, "\r\n");
+    await fs.writeFile(fixture.target, crlf);
+    const { output } = await quiet(() => runUpdate({ cwd: fixture.project, check: true }));
+    assert.match(output, /up to date/);
+    await quiet(() => runUpdate({ cwd: fixture.project, yes: true }));
+    assert.equal(await fs.readFile(fixture.target, "utf8"), crlf);
+  } finally {
+    await fs.rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
 test("update --check fails when a declared file is missing (R82-05)", async () => {
   const fixture = await setup();
   try {

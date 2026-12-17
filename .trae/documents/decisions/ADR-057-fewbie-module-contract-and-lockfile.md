@@ -90,3 +90,4 @@
 ## 更新记录
 
 - 2026-11-22：`contract.ports` 与 `contract.ui` 允许空数组——纯展示 item 可以没有宿主端口、也不依赖任何 shadcn primitive，空列表比虚构一个假端口更诚实；`labels` 与 `states` 仍要求非空。见 findings R83-11。
+- 2026-12-17：`modules update` 的内容比较改为行尾归一后的相等（`sameContent`），CRLF 检出不再被当成漂移；内容已等于 registry 而锁内哈希缺失或落后时，非 check 运行把基线推进到已安装字节并前移 `registry.commit`，`--check` 以 `stale lockfile baseline` 失败。修的是「宿主绕过 CLI 直接改模块文件后锁基线永久落后，下一次 registry 前进被误判 conflict」的盲区。
