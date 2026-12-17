@@ -134,3 +134,22 @@
 | R112-08 / R112-09 / R112-10 / R112-12 D2 的结构化输出、`-a`、跨仓读面、执行位置 | 已写入 D2 |
 
 上述裁决的完整证据见 `.trae/documents/reviews/expert-review-2026-12-17-round112-adr092-convergent-deploy.md`。
+
+## 补记（2026-12-17）：代际迁移条款
+
+D1–D3 描述的是收敛**后**的稳态。落地步骤从"流水线注入 digest"直接跳到"整栈收敛"，缺了"主机上仍跑着上一代资产"这个中间态——按原步骤直接发第一次，必然失败。本补记只补这一段，不改变决策正文。
+
+**失败机理**：流水线执行的是**主机上**的 `deploy.sh`，那是上一次发布抽取的旧代脚本；旧脚本先 `$COMPOSE pull backend`，而 compose 也是旧代（`${ECR_REPOSITORY_PREFIX}/${APP_NAME}-backend:${BACKEND_IMAGE_TAG}` 三段插值）。把完整引用注入旧变量后，插值产出 `<repo>:<repo>@sha256:…`，pull 阶段即 `invalid reference format`。新的 `extract_deploy_assets` 在 pull 之后才执行，没有自举能力。
+
+**迁移序列（一次性，主机侧，需全程留痕）**
+
+1. **备份**：`scripts/`、三层 compose、`Caddyfile.tmpl`、`.env`、`deploy.config.json` 复制到 `/root/pre-adr092-<stamp>/`。
+2. **只升脚本**：用新 backend 镜像 `docker create` + `docker cp <cid>:/deploy/scripts/.` 覆盖 `scripts/`——这是唯一需要逐文件落地的部分，其余资产交给框架自己抽取。
+3. **抽取资产**：`source scripts/lib.sh; extract_deploy_assets "<backend 完整引用>" /opt/nightwatch`，复用 ADR-032 的两区合并，实例私有区不被镜像覆盖。
+4. **修私有区**：`compose.application.yml` 标记区之外若仍有 `${ECR_REPOSITORY_PREFIX}/${APP_NAME}-web-scanner:${BACKEND_IMAGE_TAG}` 一类旧插值，手工改成 `${WEB_SCANNER_IMAGE}` / `${PENETRATION_RUNNER_IMAGE}`。私有区永不被模板刷新，这一条只能由宿主执行。
+5. **首次收敛必须四条 digest 齐全**：新 `render-env.sh` 把配置值原样写入四条完整引用变量，而旧配置的三条镜像键存的是**裸标签**（不带仓库），原样写入即非法引用；sidecar 两条键在旧配置里根本不存在，插值为空会让 compose 报 `invalid compose project`。因此第一次收敛由一次显式注入完成（四条 `<repo>@sha256:…`），不能指望单侧流水线补齐——backend 侧只注入三条，frontend 键仍是裸标签。
+6. **接管**：收敛成功后 `deploy.config.json` 已是四条完整引用，此后两侧流水线各自只注入自己那侧，行为即 D1–D3 的稳态。
+
+**staging 取证（2026-12-17）**：按上述序列执行，第一次直接 dispatch `Deploy (staging)` 在 SSM 步骤失败于 `deploy.sh:57` 的 `invalid reference format`（机理得证）；执行 1–4 后以四条 digest 跑无参 `deploy.sh`，写回四条键、plan 逐服务列出旧引用→新引用、report 记 `Recreated`、`deploy-events.jsonl` 落 1 行、退出码 0；随后模拟前端侧只注入 `FRONTEND_IMAGE_TAG` 再收敛一次，report 为 `no service changes`，证明写回作用域与跨仓不越界符合 D3。
+
+**与迁移触发条款的关系**：本条是一次性迁移，不是新增发布动词。prod 沿用同一序列；迁移完成后该节不再有执行场景，保留为历史与故障对照。

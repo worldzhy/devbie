@@ -214,7 +214,9 @@
 - [x] **宿主（两仓）**：`environment.yml` 首启种子写四条完整引用；四处 SSM 调用点去服务列表；build-push 补 `id` 取 `outputs.digest` 注入 `<SERVICE>_IMAGE_TAG`（值为 `<repo>@sha256:…`，变量名沿 ADR-080 保留）；通知转 plan/report，诊断读 `deploy-events.jsonl`。已落地 2026-12-17（`deploy-assets.test.ts` 的 wiring 用例改为断言 digest 注入与无参调用）。
 - [x] **runbook 去重**：`environment-runbook.md` 的「结构性变更」一节改为指向 ADR-092，操作步骤只留一处。已落地 2026-12-17。
 - [x] **宿主 CLI 升版（发布顺序约束）**：`@devbie/newbie-cli` 1.25.0 已发布（渲染器产出 `${BACKEND_IMAGE}`），两宿主 pin 升到 `^1.25.0` 并重装；nightwatch-backend 用新 CLI 跑 `newbie modules apply`（`NEWBIE_MODULES_REF=origin/dev`）后工作树只剩 pin 改动，`compose.modules.yml` 与手工同步版本逐字节一致，`newbie doctor` 0 error。2026-12-17 完成。
-- [ ] **newbie-starter dev → main**：模板漂移门读 main，PR 合并后宿主 CI 才跟新模板（PR #85）。
+- [x] **newbie-starter dev → main**：模板漂移门读 main，PR #85 已合并（main `8177b5bf`），宿主 CI 的 `template update --check` 随之为绿。2026-12-17 完成。
+- [x] **staging 代际迁移演练**：按 ADR-092 补记的六步在 staging 完成——旧代 `deploy.sh` 直接发第一次失败于 `invalid reference format`（`deploy.sh:57`），升级脚本与资产、修正私有区两条镜像引用后，以四条 digest 跑无参 `deploy.sh` 收敛成功（写回四条键、plan/report/`deploy-events.jsonl` 齐全、退出码 0），再模拟前端侧单键注入得到 `no service changes`。2026-12-17 完成。
+- [ ] **prod 代际迁移**：prod（`i-04efc5d5a3bcd2fe1`）仍是旧代资产，预检结论与 staging 一致（config 5 键裸标签、`.env` 旧键、`deploy.sh` 带位置参数）。按 ADR-092 补记在维护窗口执行，前置是 backend dev→main 合并以产出含新资产的镜像。
 
 ### 本地开发编排（ADR-090 落地后遗留）
 
