@@ -216,7 +216,7 @@
 - [x] **宿主 CLI 升版（发布顺序约束）**：`@devbie/newbie-cli` 1.25.0 已发布（渲染器产出 `${BACKEND_IMAGE}`），两宿主 pin 升到 `^1.25.0` 并重装；nightwatch-backend 用新 CLI 跑 `newbie modules apply`（`NEWBIE_MODULES_REF=origin/dev`）后工作树只剩 pin 改动，`compose.modules.yml` 与手工同步版本逐字节一致，`newbie doctor` 0 error。2026-12-17 完成。
 - [x] **newbie-starter dev → main**：模板漂移门读 main，PR #85 已合并（main `8177b5bf`），宿主 CI 的 `template update --check` 随之为绿。2026-12-17 完成。
 - [x] **staging 代际迁移演练**：按 ADR-092 补记的六步在 staging 完成——旧代 `deploy.sh` 直接发第一次失败于 `invalid reference format`（`deploy.sh:57`），升级脚本与资产、修正私有区两条镜像引用后，以四条 digest 跑无参 `deploy.sh` 收敛成功（写回四条键、plan/report/`deploy-events.jsonl` 齐全、退出码 0），再模拟前端侧单键注入得到 `no service changes`。2026-12-17 完成。
-- [ ] **prod 代际迁移**：prod（`i-04efc5d5a3bcd2fe1`）仍是旧代资产，预检结论与 staging 一致（config 5 键裸标签、`.env` 旧键、`deploy.sh` 带位置参数）。按 ADR-092 补记在维护窗口执行，前置是 backend dev→main 合并以产出含新资产的镜像。
+- [x] **prod 代际迁移**：按 ADR-092 补记六步在 prod（`i-04efc5d5a3bcd2fe1`）完成。合并 PR #84（main `99f19e81`）后第一次 `Deploy main` 在 `deploy.sh:57` 失败于 `invalid reference format`（旧代插值 + 完整引用，容器未变）；备份 `/root/pre-adr092-20261217T164320Z`、升脚本、抽资产、修私有区两条镜像引用后，四条 digest 无参收敛退出码 0（写回四键、plan/report/`deploy-events.jsonl` 齐全，`/api/health/live` 200）；再 dispatch `Deploy main` 全绿，写回只动 backend / web-scanner / penetration-runner 三条键，`frontendImageTag` 未被动过。2026-12-17 完成。
 
 ### 本地开发编排（ADR-090 落地后遗留）
 

@@ -152,4 +152,15 @@ D1–D3 描述的是收敛**后**的稳态。落地步骤从"流水线注入 dig
 
 **staging 取证（2026-12-17）**：按上述序列执行，第一次直接 dispatch `Deploy (staging)` 在 SSM 步骤失败于 `deploy.sh:57` 的 `invalid reference format`（机理得证）；执行 1–4 后以四条 digest 跑无参 `deploy.sh`，写回四条键、plan 逐服务列出旧引用→新引用、report 记 `Recreated`、`deploy-events.jsonl` 落 1 行、退出码 0；随后模拟前端侧只注入 `FRONTEND_IMAGE_TAG` 再收敛一次，report 为 `no service changes`，证明写回作用域与跨仓不越界符合 D3。
 
-**与迁移触发条款的关系**：本条是一次性迁移，不是新增发布动词。prod 沿用同一序列；迁移完成后该节不再有执行场景，保留为历史与故障对照。
+**prod 取证（2026-12-17）**：prod（`i-04efc5d5a3bcd2fe1`）与 staging 迁移前同代（config 五键、镜像键是裸标签 `prod`，`.env` 旧键，`deploy.sh` 带位置参数）。backend dev→main 合并（PR #84，main `99f19e81`）触发 `Deploy main`：三个 build-push 步骤全成，SSM 步骤在 `deploy.sh:57` 失败于 `invalid reference format`，报错原文形如 `unable to get image '<repo>:<repo>@sha256:…'`，`compose ps -a` 显示全部容器保持旧引用——失败发生在 pull 阶段，未替换任何容器，与失败机理一致。随后按序列执行：
+
+1. 备份到 `/root/pre-adr092-20261217T164320Z`（`scripts/`、三层 compose、`Caddyfile.tmpl`、`.env`、`deploy.config.json`）；
+2. 从 `nightwatch-backend@sha256:76833b77…` 覆盖 `scripts/`；
+3. `extract_deploy_assets` 把框架区刷成 `${BACKEND_IMAGE}` / `${FRONTEND_IMAGE}`；
+4. 私有区两条（第 74、136 行）改为 `${WEB_SCANNER_IMAGE}` / `${PENETRATION_RUNNER_IMAGE}`；
+5. 四条 digest 无参收敛（backend `76833b77…`、web-scanner `13561ac4…`、penetration-runner `2eaba963…`、frontend `c721d55c…`），退出码 0，写回四条键、plan 逐服务列出旧引用→新引用、report 记 `Recreated`、`deploy-events.jsonl` 落 1 行，外部 `/api/health/live`、`/healthz`、`/` 均 200；
+6. 再 dispatch `Deploy main`：全 19 步绿（含 `Wait for SSM command`、`Notify deploy result`），写回只动 backend / web-scanner / penetration-runner 三条键，`frontendImageTag` 保持迁移时的值，`deploy-events.jsonl` 增至 2 行——跨仓作用域符合 D3。
+
+一处操作教训（序列第 4 步）：旧插值字面是 `${ECR_REPOSITORY_PREFIX}/${APP_NAME}-web-scanner:${BACKEND_IMAGE_TAG}`，**不含** `nightwatch-web-scanner` 字样，按服务全名 grep/sed 会静默不命中；按 `-web-scanner:` / `-penetration-runner:` 匹配才可靠。首次执行正是因此空转，随后 `grep` 在 `set -e` 下返回 1 被判失败——这是预期内的失败，重跑修正即通过。
+
+**与迁移触发条款的关系**：本条是一次性迁移，不是新增发布动词。两个环境均已迁移完成，该节不再有执行场景，保留为历史与故障对照。
