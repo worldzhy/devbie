@@ -217,6 +217,7 @@
 - [x] **newbie-starter dev → main**：模板漂移门读 main，PR #85 已合并（main `8177b5bf`），宿主 CI 的 `template update --check` 随之为绿。2026-12-17 完成。
 - [x] **staging 代际迁移演练**：按 ADR-092 补记的六步在 staging 完成——旧代 `deploy.sh` 直接发第一次失败于 `invalid reference format`（`deploy.sh:57`），升级脚本与资产、修正私有区两条镜像引用后，以四条 digest 跑无参 `deploy.sh` 收敛成功（写回四条键、plan/report/`deploy-events.jsonl` 齐全、退出码 0），再模拟前端侧单键注入得到 `no service changes`。2026-12-17 完成。
 - [x] **prod 代际迁移**：按 ADR-092 补记六步在 prod（`i-04efc5d5a3bcd2fe1`）完成。合并 PR #84（main `99f19e81`）后第一次 `Deploy main` 在 `deploy.sh:57` 失败于 `invalid reference format`（旧代插值 + 完整引用，容器未变）；备份 `/root/pre-adr092-20261217T164320Z`、升脚本、抽资产、修私有区两条镜像引用后，四条 digest 无参收敛退出码 0（写回四键、plan/report/`deploy-events.jsonl` 齐全，`/api/health/live` 200）；再 dispatch `Deploy main` 全绿，写回只动 backend / web-scanner / penetration-runner 三条键，`frontendImageTag` 未被动过。2026-12-17 完成。
+- [ ] **nightwatch-frontend dev → main（ADR-092 前端半）**：PR #64 已建（`deploy.yml` / `deploy-staging.yml` 改无参收敛 + `FRONTEND_IMAGE_TAG` 注入 digest + 通知转 plan/report + 诊断读 `deploy-events.jsonl`），该仓不在五仓自动合并范围，待用户合并后再跑一次前端 staging 发布取证。
 
 ### 本地开发编排（ADR-090 落地后遗留）
 
