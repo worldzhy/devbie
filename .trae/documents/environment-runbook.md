@@ -67,7 +67,7 @@ docker builder prune --filter until=168h
 
 ### 各项目容器清单
 
-容器名取**仓库名或服务名**，不加 `dev` / `node` 这类环境词：`nightwatch-backend`、`nightwatch-frontend`、`crewbie-control`、`crewbie-web`、`nightwatch-postgres`、`crewbie-postgres`。
+容器名由 compose 派生为 `<项目>-<服务名>-<序号>`（单实例时为 `-1`），镜像名与 ECR 仓库名为 `${APP_NAME}-<服务名>`。禁止手写 `container_name`（它会静默关闭 `--scale`），禁止在名字里加 `dev` / `node` 这类环境词；部署名也不得取自仓库名，仓的拆分与合并不影响部署名（ADR-091）。寻址一律用服务名：`docker compose exec <服务名>`。
 
 ### compose 项目 = 产品
 
@@ -81,7 +81,7 @@ docker builder prune --filter until=168h
 | 开发 | `<repo>/deploy/compose.override.dev.yml` | 宿主仓 | 只写"本机与实例的差异" |
 
 - 数据存储的定义只有一份（框架层 + 生成层），开发环境不另抄一套，因此不会漂移；仓库根目录不再有 `docker-compose.yml`。
-- 开发覆盖层只写四类差异：容器名（`nightwatch-postgres` 等）、宿主端口（nightwatch API 3000 / UI 3101，crewbie web 3200 / API 3202 / 数据库 3201）、源码挂载与 `devbie-node:24`（含 `<仓库>-node_modules` 卷）、仓库未入库的 env 文件（`postgres-env` / `clickhouse-env` / `mongodb-env` / `.env`）。镜像、健康检查、启动顺序、模块连线全部继承。
+- 开发覆盖层只写三类差异：宿主端口（nightwatch UI `3100 → 3001` / API `3101 → 3000`，crewbie web `3200 → 3001` / API `3201 → 3000` / 数据库 `127.0.0.1:3202 → 5432`）、源码挂载与 `devbie-node:24`（含 `<仓库>-node_modules` 卷）、仓库未入库的 env 文件（`postgres-env` / `clickhouse-env` / `mongodb-env` / `.env`）。镜像、健康检查、启动顺序、模块连线、容器名全部继承。
 - 部署链只显式传三层 `-f`（`start.sh` / `deploy.sh` / `backup.sh`），覆盖层永远不进部署链；文件名也不用 `compose.override.yml`，避免被 Docker 自动加载。
 - 入口把 `include` 的 `env_file:` 指向该仓未入库的 `.env`，它同时是三层的插值来源（实例上由 `render-env.sh` 渲染 `deploy/.env`，两者互为替代）。
 - 迁移与 seed 的 one-shot 服务在开发里改跑 `devbie-node:24` + 仓库挂载（`npx prisma migrate deploy`、`npm run migrate:clickhouse`、`npx prisma db seed`），顺序与生产一致，因此空库首次 `up` 会自动建库、迁移、seed。
@@ -92,11 +92,11 @@ docker builder prune --filter until=168h
 | 项目 | 常驻容器 | 说明 |
 | --- | --- | --- |
 | nightwatch | `nightwatch-shell` | 挂工作区根；卷 `nightwatch-backend-node_modules` / `nightwatch-frontend-node_modules` 与两个 compose 服务共用；`~/.aws` 只读；不发布端口 |
-| nightwatch | `nightwatch-*`（入口 `compose/nightwatch.yml`） | 前端 `3100 → 3001`、后端 `3101 → 3000`；数据存储经 compose 网络按服务名互连（`postgres`、`clickhouse`、`mongo`、`redis`），不发布宿主端口；`web-scanner` 与迁移/seed sidecar 同生产 |
+| nightwatch | `nightwatch-backend-1`、`nightwatch-frontend-1`、`nightwatch-postgres-1`、`nightwatch-redis-1`、`nightwatch-clickhouse-1`、`nightwatch-mongo-1`、`nightwatch-web-scanner-1`（入口 `compose/nightwatch.yml`） | 前端 `3100 → 3001`、后端 `3101 → 3000`；数据存储经 compose 网络按服务名互连（`postgres`、`clickhouse`、`mongo`、`redis`），不发布宿主端口；`web-scanner` 与迁移/seed sidecar 同生产 |
 | ledger | `ledger-shell` | 仓库挂 `/workspace`，卷 `ledger-node-modules`；Tauri 桌面应用，`vite` dev server 只服务本机 webview，不发布宿主端口 |
 | crewbie | `crewbie-shell` | 仓库根挂 `/workspace`，卷 `crewbie-pnpm-store` 挂 `/store`；`pnpm` 由 corepack 按 `packageManager` 字段装出 |
-| crewbie | `crewbie-postgres` / `crewbie-redis`（入口 `compose/crewbie.yml`） | 数据库宿主 `127.0.0.1:3202 → 5432`，是唯一给宿主侧工具直连的例外；redis 不发布端口 |
-| crewbie | `crewbie-control` / `crewbie-web`（入口 `compose/crewbie.yml`） | 控制面 API `npm run start:dev` 宿主 `3201 → 3000`；web `next dev` 宿主 `3200 → 3000`，依赖在卷 `crewbie-web-node_modules` 里 |
+| crewbie | `crewbie-postgres-1` / `crewbie-redis-1`（入口 `compose/crewbie.yml`） | 数据库宿主 `127.0.0.1:3202 → 5432`，是唯一给宿主侧工具直连的例外；redis 不发布端口 |
+| crewbie | `crewbie-backend-1` / `crewbie-frontend-1`（入口 `compose/crewbie.yml`） | 控制面 API `npm run start:dev` 宿主 `3201 → 3000`；web `next dev --port 3001` 宿主 `3200 → 3001`，依赖在卷 `crewbie-web-node_modules` 里 |
 
 ## Git 推送（三步 fallback 模板，跨仓通用）
 

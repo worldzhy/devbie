@@ -8,8 +8,8 @@
 # startup order as production instead of a hand-maintained copy.
 #
 # The backend repository's untracked .env supplies the values the layers
-# interpolate (an instance renders deploy/.env instead); container names,
-# published ports and source mounts come from the overlay.
+# interpolate (an instance renders deploy/.env instead); published ports and
+# source mounts come from the overlay, container names from compose itself.
 #
 # Run it from this directory: `docker compose -f compose/nightwatch.yml up -d`.
 # The toolchain container `nightwatch-shell` stays outside this project, so a
