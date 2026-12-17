@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { after, test } from "node:test";
-import { promisify } from "node:util";
+import { promisify, stripVTControlCharacters } from "node:util";
 
 import { applyModuleSelection, runApply } from "../src/commands/modules/apply";
 import { runUpdate } from "../src/commands/modules/update";
@@ -60,14 +60,20 @@ async function setup(): Promise<Fixture> {
   return { root, registry, project, target: path.join(project, TARGET) };
 }
 
-/** Capture stdout/stdout noise while running a command. */
+/**
+ * Capture stdout/stdout noise while running a command.
+ *
+ * Colours are stripped because colorette enables them whenever `CI` is set, so
+ * an assertion on a coloured line only holds on a developer machine while the
+ * same run fails in CI.
+ */
 async function quiet<T>(run: () => Promise<T>): Promise<{ result: T; output: string }> {
   const lines: string[] = [];
   const info = console.info;
   const write = process.stdout.write.bind(process.stdout);
-  console.info = (message?: unknown) => lines.push(String(message));
+  console.info = (message?: unknown) => lines.push(stripVTControlCharacters(String(message)));
   process.stdout.write = ((chunk: string) => {
-    lines.push(String(chunk));
+    lines.push(stripVTControlCharacters(String(chunk)));
     return true;
   }) as typeof process.stdout.write;
   try {
