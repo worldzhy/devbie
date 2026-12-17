@@ -4,7 +4,7 @@
 # container based on this image. Dependencies stay in each project's own
 # node_modules volume and are never baked into this image.
 
-FROM node:24-slim
+FROM node:24-bookworm-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0

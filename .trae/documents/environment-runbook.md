@@ -43,7 +43,7 @@ GitHub、npm registry 与容器出口全部经 Clash（`127.0.0.1:7897`，进程
 
 ### 镜像
 
-- 唯一 Node 工具链镜像是 `devbie-node:24`，定义在 `images/node/Dockerfile`（`node:24-slim` + git / curl / jq / ripgrep，`corepack enable`，353 MB），重建：`docker build -t devbie-node:24 images/node`。
+- 唯一 Node 工具链镜像是 `devbie-node:24`，定义在 `images/node/Dockerfile`（`node:24-bookworm-slim` + git / curl / jq / ripgrep，`corepack enable`，353 MB），重建：`docker build -t devbie-node:24 images/node`。
 - 项目依赖不进共享镜像，一律装在各项目自己的 `node_modules` 卷里。
 - 数据存储镜像按 nightwatch 生产口径固定：`postgres:16-alpine`、`clickhouse/clickhouse-server:26.8-alpine`、`mongo:8`、`redis:8-alpine`；禁止用 `:latest`。
 - 一次性命令行走官方镜像临时容器；需要 node 时用 `devbie-node:24`，不再用 `node:24-alpine` / `node:22-*` / `worldzhy/node` / `crewbie-node`。
