@@ -6,7 +6,8 @@ import { LoadedModule, readModuleFileContent, resolveInstallSet } from "../../re
 import { RegistryContext, resolveRegistryContext } from "../../registry/source";
 import { confirm } from "../../lib/confirm";
 import { CliError, readTextIfExists } from "@devbie/cli-kit";
-import { hashContent } from "../../lib/hashes";
+import { hashContent, sameContent } from "../../lib/hashes";
+import { isResolvedCommit } from "../../lib/git-commit";
 import { declaredDependencies, LOCKFILE_VERSION, Lockfile, readLockfile, writeLockfile } from "../../lib/lockfile";
 import { findStaleTargets } from "../../lib/stale-targets";
 import { readRegistryDeclaration, requireModulesFile } from "../../lib/modules-file";
@@ -45,6 +46,12 @@ interface DriftedFile {
   kind: DriftKind;
 }
 
+/** A file whose bytes already match the registry but whose lockfile baseline lags. */
+interface BaselineRefresh {
+  module: string;
+  target: string;
+}
+
 export async function runUpdate(options: ModulesUpdateOptions): Promise<void> {
   const projectRoot = path.resolve(options.cwd);
   await assertProjectRoot(projectRoot);
@@ -59,6 +66,7 @@ export async function runUpdate(options: ModulesUpdateOptions): Promise<void> {
   const lockfile = await readLockfile(projectRoot);
   const missing: string[] = [];
   const drifted: DriftedFile[] = [];
+  const staleBaselines: BaselineRefresh[] = [];
 
   for (const module of selected) {
     for (const file of module.files) {
@@ -69,7 +77,15 @@ export async function runUpdate(options: ModulesUpdateOptions): Promise<void> {
         continue;
       }
       const latest = await readModuleFileContent(file);
-      if (current === latest) continue;
+      if (sameContent(current, latest)) {
+        // The bytes already match the registry, so there is nothing to install.
+        // A lockfile that still records older bytes is not harmless: the next
+        // registry move would be classified as a conflict the host never made.
+        if (needsBaseline(lockfile, module.manifest.name, file.target, latest)) {
+          staleBaselines.push({ module: module.manifest.name, target: file.target });
+        }
+        continue;
+      }
       drifted.push({
         module: module.manifest.name,
         target: file.target,
@@ -90,6 +106,10 @@ export async function runUpdate(options: ModulesUpdateOptions): Promise<void> {
     lockfile,
     declared,
   );
+  // Matching bytes do not mean a matching record: a run under a local override
+  // writes `dev`, and a registry move that touches no installed file writes
+  // nothing at all, so the recorded revision can lag indefinitely.
+  const staleCommit = commitBaselineStale(lockfile, selected, context.commit);
 
   for (const file of pristine) {
     console.info(bold(`# ${file.module} → ${file.target} (${describe(file.kind)})`));
@@ -125,6 +145,8 @@ export async function runUpdate(options: ModulesUpdateOptions): Promise<void> {
     if (modified.length > 0) reasons.push(`${modified.length} file(s) were modified locally`);
     if (conflicts.length > 0) reasons.push(`${conflicts.length} file(s) conflict with local changes`);
     if (unlocked.length > 0) reasons.push(`${unlocked.length} file(s) have no lockfile baseline`);
+    if (staleBaselines.length > 0) reasons.push(`${staleBaselines.length} file(s) have a stale lockfile baseline`);
+    if (staleCommit) reasons.push("the lockfile records a different registry commit");
     const cleanable = stale.filter((file) => file.pristine).length;
     const staleModified = stale.length - cleanable;
     if (cleanable > 0) reasons.push(`${cleanable} obsolete file(s) are no longer shipped by their module`);
@@ -140,11 +162,27 @@ export async function runUpdate(options: ModulesUpdateOptions): Promise<void> {
   }
 
   if (drifted.length === 0 && stale.length === 0) {
-    // Files match the registry, but the lockfile may still miss the dependency
-    // declaration the host lint reads (ADR-079 D5). Refresh only that metadata
-    // so adopting the CLI does not require an unrelated file update.
-    if (lockfile !== null && selected.some((module) => dependenciesDiffer(module, lockfile))) {
-      await writeUpdatedLockfile(projectRoot, context, selected, [], lockfile);
+    // Files match the registry, but the lockfile may still lag behind: either
+    // the dependency declaration the host lint reads (ADR-079 D5), the file
+    // baseline itself, or the recorded revision. All three are metadata-only
+    // refreshes.
+    const refreshDependencies = lockfile !== null && selected.some((module) => dependenciesDiffer(module, lockfile));
+    if (refreshDependencies || staleBaselines.length > 0 || staleCommit) {
+      if (options.preview || options.dryRun) {
+        console.info(
+          `[preview] ${staleBaselines.length} baseline(s) to advance${staleCommit ? " and the recorded registry commit" : ""}`,
+        );
+      } else {
+        await writeUpdatedLockfile(
+          projectRoot,
+          context,
+          selected,
+          new Set(staleBaselines.map((entry) => baselineKey(entry))),
+          lockfile,
+        );
+        for (const entry of staleBaselines) console.info(`${green("refreshed")} ${entry.target} baseline`);
+        if (staleCommit) console.info(`${green("refreshed")} registry commit ${context.commit}`);
+      }
     }
     console.info(green(bold("✓ Declared module files are up to date.")));
     if (missing.length > 0) {
@@ -164,7 +202,15 @@ export async function runUpdate(options: ModulesUpdateOptions): Promise<void> {
   }
 
   const writable = [...pristine, ...(options.force ? [...modified, ...conflicts, ...unlocked] : [])];
+  const rebaselined = new Set([
+    ...writable.map((file) => baselineKey(file)),
+    ...staleBaselines.map((entry) => baselineKey(entry)),
+  ]);
   if (writable.length === 0 && obsolete.length === 0) {
+    if (staleBaselines.length > 0) {
+      await writeUpdatedLockfile(projectRoot, context, selected, rebaselined, lockfile);
+      for (const entry of staleBaselines) console.info(`${green("refreshed")} ${entry.target} baseline`);
+    }
     console.info(yellow("Nothing to write: every drifted file is host-owned or conflicting (use --force)."));
     return;
   }
@@ -188,8 +234,22 @@ export async function runUpdate(options: ModulesUpdateOptions): Promise<void> {
     await fs.rm(path.join(projectRoot, target), { force: true });
     console.info(`${green("removed")} ${target}`);
   }
-  await writeUpdatedLockfile(projectRoot, context, selected, writable, lockfile);
+  for (const entry of staleBaselines) console.info(`${green("refreshed")} ${entry.target} baseline`);
+  await writeUpdatedLockfile(projectRoot, context, selected, rebaselined, lockfile);
   console.info(green(bold(`\n✓ Updated ${writable.length} file(s). Review with git diff.`)));
+}
+
+/**
+ * True when the lockfile's recorded revision lags the revision this run
+ * resolved, including a per-module entry left behind by an earlier run.
+ *
+ * An unresolved commit is never treated as drift: a local override has no
+ * revision to record, so demanding one would fail every override run.
+ */
+function commitBaselineStale(lockfile: Lockfile | null, loaded: LoadedModule[], commit: string): boolean {
+  if (lockfile === null || !isResolvedCommit(commit)) return false;
+  if (lockfile.registry.commit !== commit) return true;
+  return loaded.some((module) => lockfile.modules[module.manifest.name]?.commit !== commit);
 }
 
 /** Three-way classification against the lockfile baseline (ADR-057 D4). */
@@ -227,30 +287,43 @@ function dependenciesDiffer(module: LoadedModule, lockfile: Lockfile): boolean {
   return declared.length !== recorded.length || declared.some((name) => !recorded.includes(name));
 }
 
-/** Refresh the lockfile baseline for every file this run wrote. */
+/**
+ * True when the lockfile does not record the bytes the host already has.
+ *
+ * Only meaningful once the file content matches the registry: then the
+ * installed bytes are unambiguous, so the baseline can be advanced to them.
+ * A missing lockfile keeps the 1.8 behavior and has no baseline to advance.
+ */
+function needsBaseline(lockfile: Lockfile | null, module: string, target: string, latest: string): boolean {
+  if (lockfile === null) return false;
+  return lockfile.modules[module]?.files[target] !== hashContent(latest);
+}
+
+function baselineKey(entry: { module: string; target: string }): string {
+  return `${entry.module}\u0000${entry.target}`;
+}
+
+/** Refresh the lockfile baseline for every file whose bytes this run adopted. */
 async function writeUpdatedLockfile(
   projectRoot: string,
   context: RegistryContext,
   loaded: LoadedModule[],
-  written: DriftedFile[],
+  rebaselined: ReadonlySet<string>,
   lockfile: Lockfile | null,
 ): Promise<void> {
   const declaration = await readRegistryDeclaration(projectRoot);
   const modules = { ...(lockfile?.modules ?? {}) };
   for (const module of loaded) {
-    const writtenTargets = new Set(
-      written.filter((file) => file.module === module.manifest.name).map((file) => file.target),
-    );
     const previousFiles = modules[module.manifest.name]?.files ?? {};
     // Rebuild the entry from the current manifest, so a target the registry
     // renamed or deleted does not linger in the baseline (R82-08).
     const files: Record<string, string> = {};
     for (const file of module.files) {
-      if (writtenTargets.has(file.target)) {
+      if (rebaselined.has(baselineKey({ module: module.manifest.name, target: file.target }))) {
         files[file.target] = hashContent(await readModuleFileContent(file));
         continue;
       }
-      // A file this run did not write keeps its installed baseline. Recording
+      // A file this run did not adopt keeps its installed baseline. Recording
       // the registry or on-disk bytes would turn a host edit into a false
       // `pristine` on the next check (R82-06).
       const recorded = previousFiles[file.target];

@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { execFile } from "node:child_process";
 import { after, test } from "node:test";
+import { promisify, stripVTControlCharacters } from "node:util";
 
-import { applyModuleSelection } from "../src/commands/modules/apply";
+import { applyModuleSelection, runApply } from "../src/commands/modules/apply";
 import { runUpdate } from "../src/commands/modules/update";
 import { hashContent } from "../src/lib/hashes";
-import { readLockfile } from "../src/lib/lockfile";
+import { LOCKFILE, readLockfile } from "../src/lib/lockfile";
+import { MODULES_FILE } from "../src/lib/modules-file";
 import { REGISTRY_MANIFEST_FILE } from "../src/registry/types";
 
 const TARGET = "src/fewbie/modules/fixture/features/fixture/index.ts";
@@ -57,14 +60,20 @@ async function setup(): Promise<Fixture> {
   return { root, registry, project, target: path.join(project, TARGET) };
 }
 
-/** Capture stdout/stdout noise while running a command. */
+/**
+ * Capture stdout/stdout noise while running a command.
+ *
+ * Colours are stripped because colorette enables them whenever `CI` is set, so
+ * an assertion on a coloured line only holds on a developer machine while the
+ * same run fails in CI.
+ */
 async function quiet<T>(run: () => Promise<T>): Promise<{ result: T; output: string }> {
   const lines: string[] = [];
   const info = console.info;
   const write = process.stdout.write.bind(process.stdout);
-  console.info = (message?: unknown) => lines.push(String(message));
+  console.info = (message?: unknown) => lines.push(stripVTControlCharacters(String(message)));
   process.stdout.write = ((chunk: string) => {
-    lines.push(String(chunk));
+    lines.push(stripVTControlCharacters(String(chunk)));
     return true;
   }) as typeof process.stdout.write;
   try {
@@ -238,6 +247,48 @@ test("update writes a pristine file and refreshes the lockfile baseline", async 
     assert.equal(await fs.readFile(fixture.target, "utf8"), latest);
     const lock = await readLockfile(fixture.project);
     assert.equal(lock?.modules.fixture.files[TARGET], hashContent(latest));
+  } finally {
+    await fs.rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+test("update advances a lockfile baseline that lags behind matching bytes", async () => {
+  const fixture = await setup();
+  try {
+    await quiet(() =>
+      applyModuleSelection({ projectRoot: fixture.project, current: [], next: ["fixture"], skipInstall: true }),
+    );
+    // The registry moved and the host already carries the same bytes, adopted
+    // outside the CLI, so only the lockfile is behind.
+    const adopted = "export const fixture = 8;\n";
+    await fs.writeFile(path.join(fixture.registry, "fixture", STORAGE_TARGET), adopted);
+    await fs.writeFile(fixture.target, adopted);
+    await assert.rejects(
+      quiet(() => runUpdate({ cwd: fixture.project, check: true })),
+      /stale lockfile baseline/,
+    );
+    const { output } = await quiet(() => runUpdate({ cwd: fixture.project, yes: true }));
+    assert.match(output, /refreshed/);
+    assert.equal(await fs.readFile(fixture.target, "utf8"), adopted);
+    const lock = await readLockfile(fixture.project);
+    assert.equal(lock?.modules.fixture.files[TARGET], hashContent(adopted));
+  } finally {
+    await fs.rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+test("update treats a CRLF checkout as the installed bytes (ADR-057 D4)", async () => {
+  const fixture = await setup();
+  try {
+    await quiet(() =>
+      applyModuleSelection({ projectRoot: fixture.project, current: [], next: ["fixture"], skipInstall: true }),
+    );
+    const crlf = ORIGINAL.replace(/\n/g, "\r\n");
+    await fs.writeFile(fixture.target, crlf);
+    const { output } = await quiet(() => runUpdate({ cwd: fixture.project, check: true }));
+    assert.match(output, /up to date/);
+    await quiet(() => runUpdate({ cwd: fixture.project, yes: true }));
+    assert.equal(await fs.readFile(fixture.target, "utf8"), crlf);
   } finally {
     await fs.rm(fixture.root, { recursive: true, force: true });
   }
@@ -433,6 +484,101 @@ test("removing a module deletes pristine files and keeps host-modified ones", as
     );
     assert.deepEqual(result.kept, [TARGET]);
     assert.equal(await fs.readFile(fixture.target, "utf8"), "export const fixture = 9;\n");
+  } finally {
+    await fs.rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+const execFileAsync = promisify(execFile);
+
+/** Commit with an explicit identity so CI machines without git config pass. */
+async function git(cwd: string, args: string[]): Promise<void> {
+  await execFileAsync(
+    "git",
+    ["-c", "user.email=test@example.com", "-c", "user.name=Fewbie Test", "-c", "commit.gpgsign=false", ...args],
+    { cwd },
+  );
+}
+
+/**
+ * The same one-module fixture as `setup`, but reached through a declared git
+ * registry instead of `FEWBIE_REGISTRY_PATH`, so resolution yields a real
+ * commit rather than the override's `dev` placeholder.
+ */
+async function setupGitRegistry(): Promise<Fixture> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "fewbie-git-lock-"));
+  const registry = path.join(root, "registry");
+  const project = path.join(root, "project");
+  const module = path.join(registry, "fixture");
+
+  await fs.mkdir(path.join(module, path.dirname(STORAGE_TARGET)), { recursive: true });
+  await fs.writeFile(
+    path.join(module, REGISTRY_MANIFEST_FILE),
+    JSON.stringify({
+      name: "fixture",
+      type: "registry:block",
+      title: "Fixture",
+      files: [TARGET],
+      contract: {
+        version: "1.2.3",
+        framework: "^1.9.0",
+        entry: TARGET,
+        labels: ["title"],
+        ports: ["save"],
+        ui: ["button"],
+        states: ["ready"],
+      },
+    }),
+  );
+  await fs.writeFile(path.join(module, STORAGE_TARGET), ORIGINAL);
+  await git(registry, ["init", "-q", "-b", "main"]);
+  await git(registry, ["add", "--", "."]);
+  await git(registry, ["commit", "-q", "-m", "add fixture"]);
+
+  await fs.mkdir(project, { recursive: true });
+  await fs.writeFile(path.join(project, "package.json"), "{}\n");
+  await fs.writeFile(
+    path.join(project, MODULES_FILE),
+    `${JSON.stringify({ modules: ["fixture"], registry: { url: `file://${registry}`, ref: "main" } }, null, 2)}\n`,
+  );
+
+  delete process.env.FEWBIE_REGISTRY_PATH;
+  process.env.FEWBIE_REGISTRY_CACHE_DIR = path.join(root, "cache");
+  return { root, registry, project, target: path.join(project, TARGET) };
+}
+
+test("update restores a resolved registry commit that a local override left as dev", async () => {
+  const fixture = await setupGitRegistry();
+  try {
+    await quiet(() => runApply({ cwd: fixture.project, skipInstall: true, yes: true }));
+    const applied = (await readLockfile(fixture.project))!;
+    const resolved = applied.registry.commit;
+    assert.match(resolved, /^[0-9a-f]{40}$/u);
+    assert.equal(applied.modules.fixture.commit, resolved);
+
+    // A run through the local override records `dev` for the revision and every
+    // module it loads, leaving a lockfile that cannot say which revision the
+    // installed bytes came from.
+    await fs.writeFile(
+      path.join(fixture.project, LOCKFILE),
+      JSON.stringify({
+        ...applied,
+        registry: { ...applied.registry, commit: "dev" },
+        modules: { fixture: { ...applied.modules.fixture, commit: "dev" } },
+      }),
+    );
+    await assert.rejects(
+      quiet(() => runUpdate({ cwd: fixture.project, check: true })),
+      /different registry commit/,
+    );
+
+    const { output } = await quiet(() => runUpdate({ cwd: fixture.project, yes: true }));
+    assert.match(output, /refreshed registry commit/);
+    const lock = (await readLockfile(fixture.project))!;
+    assert.equal(lock.registry.commit, resolved);
+    assert.equal(lock.modules.fixture.commit, resolved);
+    // Metadata only: the installed bytes are untouched.
+    assert.equal(await fs.readFile(fixture.target, "utf8"), ORIGINAL);
   } finally {
     await fs.rm(fixture.root, { recursive: true, force: true });
   }

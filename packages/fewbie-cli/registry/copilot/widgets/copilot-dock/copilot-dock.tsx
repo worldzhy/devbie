@@ -201,7 +201,7 @@ export function CopilotDock(props: CopilotDockProps) {
         </div>
 
         <div className="shrink-0 border-t border-border p-3">
-          <div className="relative flex items-end gap-2">
+          <div className="relative flex items-center gap-2">
             {prompts.length > 0 && !chat.running ? (
               <div
                 className="group/suggest relative shrink-0"

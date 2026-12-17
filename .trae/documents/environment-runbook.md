@@ -9,7 +9,114 @@
 ## Docker 与宿主机约束
 
 - **宿主机禁止安装任何工具（2026-10-05 用户明确）**：不在 macOS 本地安装任何新工具/依赖（brew、pip --user、官方安装包都不行）；缺的命令一律放 Docker 容器里跑——一次性 CLI 用官方镜像临时容器（如 `docker run --rm -v ~/.aws:/root/.aws amazon/aws-cli <cmd>`），项目内工具复用运行中的 node 容器。
-- 宿主机无 node（nvm 未在 PATH）；生成器/前端的 node 命令通过 `docker exec -w <容器内路径> <node容器ID> <cmd>` 在运行中的 node 容器（镜像 worldzhy/node）内执行，仓库以挂载方式映射（宿主 `/Users/worldzhy/src/<repo>` ↔ 容器 `/home/worldzhy/src/<repo>`）。
+- 宿主机无 node（nvm 未在 PATH）；生成器/前端的 node 命令通过 `docker exec -w <容器内路径> <node容器ID> <cmd>` 在运行中的项目工具链容器（镜像 `devbie-node:24`）内执行。工具链容器统一把宿主 `/Users/worldzhy/src` 整体挂到容器 `/workspace`，不按单仓/多仓分叉；各仓依赖装在自己的 `node_modules` 卷上，容器内仓库路径为 `/workspace/<repo>`。
+
+## 网络与代理（2026-12-17 定稿）
+
+GitHub、npm registry 与容器出口全部经 Clash（`127.0.0.1:7897`，进程 `verge-mihomo`）。**节点存活是前置条件**：节点死掉时三处同时异常，但症状互不相同——
+
+| 位置 | 症状 |
+| --- | --- |
+| 容器内 `curl` | HTTP 返回 `502`；HTTPS 报 TLS 握手失败（`SSL_ERROR_SYSCALL`）；DNS 正常 |
+| 宿主 `git push` | `SSL_ERROR_SYSCALL` / `Empty reply from server`（git 全局 `http.proxy` 指向 7897） |
+| npm / 测试 | `npm error network`，涉网用例单项超时约 85 秒 |
+
+诊断与修复（不要先怀疑代理配置，也不要删 `http.proxy`）：
+
+1. 找 controller socket：`lsof -p $(pgrep -f verge-mihomo) | grep mihomo.sock`；
+2. 列组与当前节点：`curl -s --unix-socket <sock> -H "Authorization: Bearer <secret>" http://localhost/proxies`（`secret` 见 `~/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev/clash-verge.yaml`）；
+3. 批量测延迟：`/proxies/<urlencoded 节点>/delay?timeout=3000&url=https://www.gstatic.com/generate_204`，取最小者；
+4. 切换规则实际命中的组（看 `/rules` 末条 `MATCH` 指向谁）：`PUT /proxies/<urlencoded 组>`，body `{"name":"<节点>"}`；
+5. 验证必须两处都通：宿主 `curl -x http://127.0.0.1:7897` 得 200，**且**容器内 `docker run --rm devbie-node:24 curl` 得 200——只验宿主会漏掉容器（容器经 Docker VM 走同一出口）。
+
+## 容器分层、命名与端口块（2026-12-16 定稿）
+
+本地容器按生命周期分三层，每层一条规则，禁止混用：
+
+| 层 | 定义 | 归属者 | 命名 | 生命周期 |
+| --- | --- | --- | --- | --- |
+| 产品面 | 产品交付或运行时自己拉起的容器 | 仓库内 `Dockerfile` / `deploy/compose.*.yml` | compose 项目名 = 产品名 | 由代码与部署流水线决定，不套用开发约定 |
+| 工具链面 | 每个项目一个长期驻留的开发容器 | 各仓 `environment-runbook.md` | `<project>-dev`，标签 `devbie.kind=toolchain` | 手工启停，空闲即停，不加 `--rm` |
+| 一次性面 | 检查、构建、一次性命令行、测试夹具 | 调起它的命令 | `--rm` + 标签 `devbie.kind=ephemeral`（测试夹具用 `fixture`） | 跑完即消失，不留容器记录 |
+
+产品面按项目各自的 ADR 执行，不在本约定内：nightwatch 生产三层编排（Caddy 80/443、ECR 镜像）、ledger 沙箱执行容器（每个 transform 节点一次容器，`--network none`、`--cap-drop ALL`、只读根文件系统）、crewbie 控制面编排。crewbie 运行时按设计（`crewbie-runtime/.trae/documents/design/00-overview.md`）第一版不建每 Run 容器。
+
+### 镜像
+
+- 唯一 Node 工具链镜像是 `devbie-node:24`，定义在 `images/node/Dockerfile`（`node:24-bookworm-slim` + git / curl / jq / ripgrep，`corepack enable`，353 MB），重建：`docker build -t devbie-node:24 images/node`。
+- 项目依赖不进共享镜像，一律装在各项目自己的 `node_modules` 卷里。
+- 数据存储镜像按 nightwatch 生产口径固定：`postgres:16-alpine`、`clickhouse/clickhouse-server:26.8-alpine`、`mongo:8`、`redis:8-alpine`；禁止用 `:latest`。
+- 一次性命令行走官方镜像临时容器；需要 node 时用 `devbie-node:24`，不再用 `node:24-alpine` / `node:22-*` / `worldzhy/node` / `crewbie-node`。
+
+### 端口块
+
+每个产品一个百位段，段内按"前端 X100、后端 X101、其余顺延"分配：
+
+| 项目 | 端口块 | 常驻用途 |
+| --- | --- | --- |
+| devbie | 2900-2999 | 框架仓自身命令 |
+| nightwatch | 3100-3199 | 前端 dev `3100 → 3001`、后端 dev `3101 → 3000` |
+| crewbie | 3200-3299 | web `3200 → 3000`、控制面 API `3201 → 3000`、数据库 `127.0.0.1:3202 → 5432` |
+| ledger | 3300-3399 | 前端 dev `127.0.0.1:3300 → 1420`（Tauri webview 连宿主 3300） |
+
+- 同一产品内编号只增不改：前端 `X100`、后端 `X101`，数据存储等其余服务从 `X102` 起顺延（是否发布见下一条）。
+- 数据存储默认不发布宿主端口（compose 内部网络可达即可，宿主机也没有 `psql`）；需要宿主直连时叠加 `compose.override.debug.yml` 覆盖文件，只发布到 `127.0.0.1:<本块内端口>`。当前唯一例外是 crewbie 数据库：仓库 `.env` 的 `PRISMA_DATABASE_URL` 指向 `host.docker.internal:3202`，容器与工具链 shell 共用同一个地址。
+- 一次性容器不发布端口；确有需要时用 `-p 127.0.0.1::<容器端口>` 让 Docker 随机分配。
+- 端口变化要同步三处：compose 的 dev 覆盖层、该仓未入库 `.env` 里的 URL / CORS 白名单（`ALLOWED_ORIGINS`）、本表。
+
+### 标签与清理
+
+容器统一带三个标签，compose 服务里写 `labels:`，一次性命令加 `--label`：
+
+```bash
+devbie.project=<devbie|nightwatch|ledger|crewbie>
+devbie.kind=<product|toolchain|ephemeral|fixture>
+devbie.purpose=<一句话用途>
+```
+
+清理只按标签与项目前缀做，禁止 `docker system prune -a`（会连带数据存储卷）：
+
+```bash
+docker container prune --filter label=devbie.kind=ephemeral
+docker builder prune --filter until=168h
+```
+
+无标签容器必须逐个查明归属后按名删除，不得批量清。
+
+### 各项目容器清单
+
+容器名由 compose 派生为 `<项目>-<服务名>-<序号>`（单实例时为 `-1`），镜像名与 ECR 仓库名为 `${APP_NAME}-<服务名>`。禁止手写 `container_name`（它会静默关闭 `--scale`），禁止在名字里加 `dev` / `node` 这类环境词；部署名也不得取自仓库名，仓的拆分与合并不影响部署名（ADR-091）。寻址一律用服务名：`docker compose exec <服务名>`。
+
+### compose 项目 = 产品
+
+一个产品一个 compose 项目，项目名就是产品名（`nightwatch`、`crewbie`、`ledger`）。入口只有一处：devbie 的 `compose/<product>.yml`。它不定义服务，只按顺序 `include` 产品宿主仓的部署层与开发覆盖层：
+
+| 层 | 文件 | 所有者 | 作用 |
+| --- | --- | --- | --- |
+| 框架 | `<repo>/deploy/compose.framework.yml` | 宿主仓（与 newbie 模板逐字节一致） | postgres、backend、caddy 等框架服务 |
+| 模块 | `<repo>/deploy/compose.modules.yml` | `newbie modules apply` 生成，禁手改 | 模块数据存储与 backend 依赖合流 |
+| 应用 | `<repo>/deploy/compose.application.yml` | 宿主仓 | seed、web-scanner、渗透执行面 |
+| 开发 | `<repo>/deploy/compose.override.dev.yml` | 宿主仓 | 只写"本机与实例的差异" |
+
+- 数据存储的定义只有一份（框架层 + 生成层），开发环境不另抄一套，因此不会漂移；仓库根目录不再有 `docker-compose.yml`。
+- 开发覆盖层只写三类差异：宿主端口（nightwatch UI `3100 → 3001` / API `3101 → 3000`，crewbie web `3200 → 3001` / API `3201 → 3000` / 数据库 `127.0.0.1:3202 → 5432`）、源码挂载与 `devbie-node:24`（含 `<仓库>-node_modules` 卷）、仓库未入库的 env 文件（`postgres-env` / `clickhouse-env` / `mongodb-env` / `.env`）。镜像、健康检查、启动顺序、模块连线、容器名全部继承。
+- 部署链只显式传三层 `-f`（`start.sh` / `deploy.sh` / `backup.sh`），覆盖层永远不进部署链；文件名也不用 `compose.override.yml`，避免被 Docker 自动加载。
+- 网络一律用 compose 默认网络（`<项目>_default`），任何层都不写 `networks:`；只有"必须被 compose 项目之外按名接入"的网络才显式声明（当前仅 `penetration-egress`，runner 通过 Docker API 按名 attach），且用完整语义名。
+- **结构性变更（网络 / 卷 / 服务拓扑）在实例上必须整栈 `up -d`**：部署流水线只重建 `backend` 与 `web-scanner`，其余容器会留在旧网络上。ADR-091 的网络切换就踩过两次，表现为 `/api/*` 返回 `502`（caddy 与 backend 分处两个网络）或 `service "web-scanner" refers to undefined network nwb`（实例私有的 application 区块仍写着旧网络）。稳妥顺序：① 删掉 `/opt/<app>/compose.application.yml` 私有区块里的旧网络引用（发布只刷新 `@@newbie-framework` 标记内的部分）；② 整栈 `docker compose -f framework -f modules -f application up -d`；③ 从 caddy 容器内验 `wget http://backend:3000/`，再从外部验 `/api/health/live`。
+- 入口把 `include` 的 `env_file:` 指向该仓未入库的 `.env`，它同时是三层的插值来源（实例上由 `render-env.sh` 渲染 `deploy/.env`，两者互为替代）。
+- 迁移与 seed 的 one-shot 服务在开发里改跑 `devbie-node:24` + 仓库挂载（`npx prisma migrate deploy`、`npm run migrate:clickhouse`、`npx prisma db seed`），顺序与生产一致，因此空库首次 `up` 会自动建库、迁移、seed。
+- 卷：数据卷沿用项目前缀（`nightwatch_postgres-data`、`crewbie-pgdata`），依赖卷用 `name:` 固定为 `<仓库>-node_modules`，与工具链 shell 共用；`<project>-shell` 不在 compose 项目内，`docker compose down` 不会带走工具链与依赖卷。
+
+每个项目一个工具链容器 `<project>-shell`，挂载 `/Users/worldzhy/src` → `/workspace`，并为该项目每个仓库接一个 Linux `node_modules` 卷（`ledger` 一个、`nightwatch` 两个、`crewbie` 三个）。因此 shell 能看到工作区所有仓库，但只保证本项目仓库的依赖可用。
+
+| 项目 | 常驻容器 | 说明 |
+| --- | --- | --- |
+| nightwatch | `nightwatch-shell` | 挂工作区根；卷 `nightwatch-backend-node_modules` / `nightwatch-frontend-node_modules` 与两个 compose 服务共用；`~/.aws` 只读；不发布端口 |
+| nightwatch | `nightwatch-backend-1`、`nightwatch-frontend-1`、`nightwatch-postgres-1`、`nightwatch-redis-1`、`nightwatch-clickhouse-1`、`nightwatch-mongo-1`、`nightwatch-web-scanner-1`（入口 `compose/nightwatch.yml`） | 前端 `3100 → 3001`、后端 `3101 → 3000`；数据存储经 compose 网络按服务名互连（`postgres`、`clickhouse`、`mongo`、`redis`），不发布宿主端口；`web-scanner` 与迁移/seed sidecar 同生产 |
+| ledger | `ledger-shell` | 仓库挂 `/workspace`，卷 `ledger-node-modules`；Tauri 桌面应用，`vite` dev server 只服务本机 webview，不发布宿主端口 |
+| crewbie | `crewbie-shell` | 仓库根挂 `/workspace`，卷 `crewbie-pnpm-store` 挂 `/store`；`pnpm` 由 corepack 按 `packageManager` 字段装出 |
+| crewbie | `crewbie-postgres-1` / `crewbie-redis-1`（入口 `compose/crewbie.yml`） | 数据库宿主 `127.0.0.1:3202 → 5432`，是唯一给宿主侧工具直连的例外；redis 不发布端口 |
+| crewbie | `crewbie-backend-1` / `crewbie-frontend-1`（入口 `compose/crewbie.yml`） | 控制面 API `npm run start:dev` 宿主 `3201 → 3000`；web `next dev --port 3001` 宿主 `3200 → 3001`，依赖在卷 `crewbie-web-node_modules` 里 |
 
 ## Git 推送（三步 fallback 模板，跨仓通用）
 
@@ -39,7 +146,7 @@ LOCAL_HASH=$(git rev-parse HEAD)
 
 ## GitHub PAT 与宿主 git 工具链
 
-GitHub fine-grained PAT 在 `/Users/worldzhy/src/credentials/github`，2026-11-09 起文件为两行——L1 是追加的 netrc 格式 classic PAT（`https://11963092:gho_xxx@github.com`），**L2 才是 fine-grained PAT**（`github_pat_` 前缀）。旧 `head -c 93` 会截到前两行混合体，现在必须 `tail -1`。
+GitHub PAT 在 `/Users/worldzhy/src/credentials/github`，两行均有效：L1 是 netrc 格式 classic PAT（`https://<uid>:gho_xxx@github.com`，git push 与 `check-runs` 都用它，取法 `head -1 /Users/worldzhy/src/credentials/github | cut -d: -f3 | cut -d@ -f1`）；L2 是 fine-grained PAT（`github_pat_` 前缀，2026-12-06 轮换，2027-01-05 到期，取法 `tail -1`，repo/actions/pulls 可读，但未含 Checks，`check-runs` 会 403）。错误取法仍会失败：`head -c 93` 截到两行混合体、`cat` 把整行当密码、把 L1 整行 URL 直接当密码。
 
 `/usr/bin/git` 已是可用的 Apple Git 2.39.5（CLT 已装），本地 add/commit 与带 `-c credential.helper` 的 ls-remote/push 均直接可用，无需任何 PATH/GIT_EXEC_PATH 前导；错误的 GIT_EXEC_PATH（指到不存在目录）反而会导致 `remote-https is not a git command`。GUI 客户端自带发行版作为备选保留：
 
@@ -51,7 +158,7 @@ GitHub fine-grained PAT 在 `/Users/worldzhy/src/credentials/github`，2026-11-0
 GIT_BIN="/Applications/GitHub Desktop.app/Contents/Resources/app/git/bin/git"
 export PATH="$GIT_BIN:$PATH"
 export GIT_EXEC_PATH="$(dirname "$(dirname "$GIT_BIN")")/libexec/git-core"
-CRED='!f() { echo "username=worldzhy"; echo "password=$(tail -1 /Users/worldzhy/src/credentials/github)"; }; f'
+CRED='!f() { echo "username=worldzhy"; echo "password=$(head -1 /Users/worldzhy/src/credentials/github | cut -d: -f3 | cut -d@ -f1)"; }; f'
 ```
 
 **commit 与 push 的门槛不同**：本地 `git add` / `git commit` 只需 PATH 前置——仓钩子内部会再调裸 `git`，不前置会落到 xcode 桩；`fetch` / `push` 走 https 时缺 `GIT_EXEC_PATH` 会报 `remote-https` helper 缺失，必须一并导出。认证无 credential.helper / gh / ssh 通道（keychain 里 github.com 条目密码为空），私有仓 fetch/push 用 `-c "credential.helper=$CRED"` 内联运行时读文件，token 不进 argv。
@@ -86,6 +193,35 @@ git commit -m "..."
 - 发布后 npm 侧有 "being processed" 延迟（分钟级），`npm view` 可能仍报旧版本；以 `curl -s https://registry.npmjs.org/-/package/@devbie%2F<name>/dist-tags` 为准再判断成功与否。
 - 刚发布后立刻在容器内 `npm install` 可能报 `No matching version found`——容器 npm 命中了过期的 packument 缓存。加 `--prefer-online --no-audit --no-fund` 重试，不要误判为发布失败。
 - 改 workspace 包版本后同步 `package-lock.json` 时，禁止用 `npm install --package-lock-only`（会引入大量 peer 标记噪音）；手改 lock 里该包的 `version` 字段。
+
+## crewbie-runtime-orca 验证环境（2026-12-16 取证）
+
+该仓是 pnpm 仓库，宿主机不装 node，全部检查在容器内跑：
+
+```bash
+docker run -d --name crewnode-check \
+  -v /Users/worldzhy/src:/work -v /tmp/pnpm-store:/store \
+  -w /work/crewbie-runtime-orca crewbie-node:24 \
+  sh -lc "while true; do sleep 3600; done"
+docker exec -w /work/crewbie-runtime-orca crewnode-check sh -lc "corepack enable && pnpm -v"
+```
+
+- 镜像用 `crewbie-node:24`（node 24.23.0）；`corepack enable` 按 `packageManager` 字段装出 pnpm `12.18.0`，后续脚本内的裸 `pnpm` 调用才能解析。
+- `node_modules` 由 `pnpm install --ignore-scripts` 装出，Bun 只剩 JS 启动器，`pnpm check:changed` 会报 `Bun 1.4.4 from devDependencies is missing`。执行 `pnpm rebuild bun` 触发 `pnpm-workspace.yaml` 里 `allowBuilds: bun: true` 放行的 postinstall，`node_modules/.bin/bun --version` 应输出 `1.4.4`。
+- `mobile/` 有独立 lockfile，不在 workspace 内；`check:changed` 的 Mobile Vitest 分支要求先 `pnpm --dir mobile install --frozen-lockfile`，否则报 `Mobile Vitest is missing`。
+- 门禁为 `pnpm check:changed`（当前 59 项检查，约 6 分钟），在后台跑并轮询日志：`docker exec -d ... "pnpm check:changed > /tmp/check-changed.log 2>&1"`。
+
+## AWS CLI 调用方式（2026-12-05 取证）
+
+宿主机没有 `aws` 命令。统一走容器：`docker run --rm -v ~/.aws:/root/.aws:ro -e AWS_DEFAULT_REGION=us-east-1 -e AWS_PROFILE=nw-deployer -e AWS_PAGER= amazon/aws-cli <命令>`。默认 profile 无凭证，必须显式 `AWS_PROFILE=nw-deployer`（`~/.aws/credentials` 里有该段；`nightwatch-dev` 是 SSO，token 过期后需 `aws sso login`）。需要读仓内模板时额外挂 `-v /Users/worldzhy/src:/w`，用 `file:///w/<path>`。
+
+## nightwatch 环境重建后的主机引导（2026-12-05 取证）
+
+- `UserData` 改动在 CloudFormation 里是**原地更新**（不替换实例），所以 `UPDATE_COMPLETE` 之后新脚本并不在盘上，也不会因为重启而执行：cloud-init 的 per-instance user-data 只按 instance-id 跑一次。
+- 触发方式：SSM 重放实例自己的 user-data，等价于重跑引导且幂等——
+  `TOKEN=$(curl -sf -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 300'); curl -sf -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/user-data | bash`
+- 该端点返回的是**已解码**的脚本（不是 base64），可直接 `| bash`。
+- 全新环境没有镜像时，`/opt/nightwatch/bootstrap.sh` 会打印 WARNING 并以 0 退出；此时盘上只有 `deploy.config.json`、`env.config.json`、`bootstrap.sh`。等 CI 推完镜像后，部署工作流发现 `scripts/deploy.sh` 不存在会自动调 `bootstrap.sh` 完成首启，不需要人工 SSM。
 
 ## 其他路径与常量
 

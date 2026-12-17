@@ -1,9 +1,0 @@
-{
-  "name": "data-table",
-  "title": "Data table",
-  "description": "Generic data table with client-side sorting and pagination, built on shadcn/ui table primitives.",
-  "type": "registry:component",
-  "dependencies": [],
-  "registryDependencies": [],
-  "files": ["src/fewbie/modules/data-table/components/data-table.tsx"]
-}

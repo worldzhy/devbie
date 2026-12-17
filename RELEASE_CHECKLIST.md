@@ -155,3 +155,17 @@ backfill that the new runtime code depends on, the backfill runs against the
   the lint-toolchain entry: `files = dist`, no runtime dependencies), and the
   only remediation npm offers is a semver-major toolchain bump the
   dependency-major policy defers. Waived until that milestone.
+
+- `@devbie/newbie-cli` glob chain — re-verified 2026-12-05 while releasing
+  `@devbie/newbie-cli@1.23.0`: `npm audit fix` cleared the `cross-spawn`
+  critical (command injection on Windows, indirect), leaving 3 findings —
+  `glob` moderate (absolute `ignore` pattern silently bypassed when `root`/`cwd`
+  contains braces), `minimatch` low (proto key in the shared matcher cache), and
+  `dot-object` moderate (resolves `glob`). All three are reached only by the
+  CLI's template-file scanning, whose patterns and roots are repository-relative
+  paths the CLI owns, never attacker input. The only remediation npm reports is
+  a semver-major `glob` bump that the dependency-major policy defers. Waived
+  until that milestone. Re-verified 2026-12-17 while releasing
+  `@devbie/fewbie-cli@1.22.1`: 2 moderate remain (`glob@7.2.3` under
+  `dot-object@2.1.5`, whose range is `^7.1.6` and whose 7.x line is final, plus
+  the `dot-object` edge that owns it); the `minimatch` low is gone.

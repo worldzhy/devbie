@@ -21,7 +21,6 @@
 
 > 本节 6 条已于 2026-11-23 全部关闭，取证见 `findings.md` 的「发布收尾债清零」节。要点：nightwatch-frontend 与 crewbie-console-frontend 已把框架文件拉齐到模板（cf 走 `--adopt` 建基线，随后按 R2/R3/R4/R7 改造宿主代码）；crewbie-console-backend 把两处只存在于宿主的模块改动（task 详情交付事实、`Task.heartbeatAt` 列）回灌 newbie-modules main `1acf07c` 后完成 ADR-041 锁迁移；四个宿主的 dev→main PR（nb #70、nwf #51、cf #3、cb #3）均已合并；fewbie-modules dev 已快进到 main；nightwatch-world 升 `@devbie/style-guide@^1.8.0`。顺带修复 newbie-starter CI 顺序缺陷（`prisma generate` 必须早于 lint，否则类型感知 DTO 规则误报），证据 newbie-starter #70。
 
-- [ ] **nightwatch-world dev→main 未建 PR**：dev 领先 main 4 个提交（staging 部署 workflow、独立域名栈、backlog 记录、style-guide 1.8.0），领先内容涉及部署语义，未擅自建 PR；确认可发布后再同步 main。
 - [ ] **crewbie-console-backend `modules adapters --check` 不可用**：newbie 栈没有 `adapters` 子命令（该门禁只存在于 fewbie 栈），CI 未引用，无需处理；若后续加模块 i18n 门禁需另设计。
 
 > 本轮 11 条已于 2026-10-30 全部关闭，证据为 dev 分支提交 `6c85bbee`（newbie）、`8ada5196`/`4aba8d19`（newbie-cli）、`1daf36df`（worklog）、`6109cc5f`（web-monitor-sdk）、`cf8bee5c`（aws-secrets-cli）。其中 documentdb 一项改为「默认用运行时信任库、可用 `DOCUMENTDB_CA_FILE` 指向自备 CA 包」，未把 CA PEM 直接入库。
@@ -59,6 +58,8 @@
 - [ ] `[2026-11-05 设计讨论，未拍板]` **infra runner 契约（挂起，随 newbie-modules 同日期条目共进）**：为 feature 模块的声明式 AWS 资源提供框架 runner——`newbie infra apply/status/destroy`，基于 ADR-047 aws-cloudformation + aws-identity 执行，栈名 `<app>-<module>-<stage>`；outputs 生成 env 文件经 render-env 合并、doctor 校验栈状态与 prerequisites；部署链在 compose up 前跑一次 infra-apply（沿用 ADR-008 one-shot 模式）。已拍板：不开新仓，runner 落 devbie，模板随模块落 newbie-modules，编排契约落 newbie-starter；外部运行时（Lambda/ECS）另立 service 产物。落地前先出 ADR（本仓写 runner/部署链契约，与 registry 仓 manifest 契约互相引用）。
 
 ## 其他
+
+- [ ] `[2026-12-09]` **精简代码注释**：代码注释容易过时而误导 Agent；清理冗余或失效注释，仅保留解释非显然约束、设计原因与意图的注释。
 
 - （已完成）外部 registry 验证：`@devbie/fewbie-cli` 1.12.0 已发布，nwf 升级后 `modules apply/update/adapters --check` 全绿并挂进 CI（`1d5978c` + `8584cbc`）。crewbie 不在工作区，其 pin 升级仍由下文条目跟踪。
 
@@ -105,13 +106,13 @@
 
 ## ADR-056 M2 遗留（2026-11-21）
 
-- [x] **api-client 测试回填模板（2026-11-22，R83-19）**：原决定因 vitest + axios-mock-adapter 与模板 node:test 双 runner 而搁置；改为直接用 node:test 写在 `src/framework/api-client/*.test.ts`（protocol / failure / session-store / refresh-exchange，axios 走 adapter 注入替身），与 `npm test` 同栈；放在 `src/framework/**` 是为了避开宿主对 `src/lib/api-client/*.test.ts` 的 vitest 扫描。
+- [x] **api-client 测试回填模板（2026-11-22，R83-19）**：原决定因 vitest + axios-mock-adapter 与模板 node:test 双 runner 而搁置；改为直接用 node:test 写在 `src/framework/api-client/*.test.ts`（protocol / failure / session-store / refresh-exchange，axios 走 adapter 注入替身），与 `npm test` 同栈；放在 `src/framework/**` 是为了避开宿主对 `src/lib/api-client/*.test.ts` 的 vitest 扫描。（2026-11-26：该规避性做法由 ADR-081 推翻，运行器统一为 vitest；迁移见「ADR-081 落地交付项」。）
 - [ ] **`text-[13px]` 类任意字号门禁（R83-15 残留）**：R3 已拦任意色值与未定义 palette、R6 已拦任意 radius；nightwatch 仍有约 40 处亚刻度字号（`text-[10px]` / `text-[0.8125rem]` 等）依赖，需先在 framework theme 增补 micro-typography token（如 `text-2xs`）并迁移宿主，才能把 `text-\[` 纳入 OFF_SCALE。
 - [ ] **`use-session-bootstrap` / `use-sign-out` 未落框架**：两者依赖宿主的登录路径、登出接口与响应字段，随 `auth` registry 项在宿主实现；框架只保留 `src/lib/api-client/**` 的通用会话能力。
 
 ## ADR-056 M3 遗留（2026-11-21）
 
-- [ ] **`.github/**` 仍为 host 所有权**：R12 的 ADR 门禁与结构检查步骤只加在 fewbie-starter 自身 CI；宿主（含 nightwatch-frontend）不会通过 `template update` 获得。nwf 已手工补 `doctor` 与三条 modules 门禁（`1d5978c`、`8584cbc`），但 `check:structure` / `check:framework-adr` 仍未进宿主 CI。需决定是重分类 `.github/**`（需 ADR，属跨宿主契约）还是让各宿主手工加步骤。
+- [x] **`.github/**` 仍为 host 所有权**：R12 的 ADR 门禁与结构检查步骤只加在 fewbie-starter 自身 CI；宿主（含 nightwatch-frontend）不会通过 `template update` 获得。**（2026-11-26 已落地）** 结构门禁已由两宿手工接入（nightwatch `0e7a3fde`、crewbie `6da7247`，含 crewbie 的类型与模块门禁）；`check:framework-adr` 仍只在 fewbie-starter 运行——框架文件由模板下发、不得在宿主手改，ADR 属于 starter 仓，宿主无需该门禁。
 - [ ] **R12 的「版本号/changelog」未自动化**：当前只校验框架路径变更必须带 `.trae/documents/decisions/` 下的 ADR；版本递增仍靠发布清单人工执行。
 - [ ] **宿主 `package.json` 不会拿到 npm script 别名**：`scripts/**` 随模板下发（nwf 已有 6 个 mjs），但 `package.json` 是 host 所有权；M4 迁移已完成，`check:structure` / `check:framework-adr` 别名仍未补入宿主脚本，因此宿主 CI 实际不跑这两个门禁。
 
@@ -161,3 +162,66 @@
 - [x] **监控页日界限仍是设备时区（D5 残余）**（2026-11-24 完成，nightwatch-frontend `d5e1a2c`）：11 个文件（`requests` / `requests/detail` / `errors` / `errors/detail` / `pages/list` / `pages/visit` / `resources` / `resources/detail` / `user-traces` / `user-traces/detail` / `user-traces/components/analysis-detail`）改用 `zonedStartOfDay/zonedEndOfDay(..., dt.timeZone)`。CH 端点（`ajax` / `error` / 相邻记录窗口）继续发送 epoch **秒**，Mongo 端点（`analysis` / `pages` / `resource`）发送 ISO-Z；`user-traces` 详情边界先经 `fromServerTime` + `toInstant` 把 CH 墙钟串还原为瞬时。`overview` 及 `top` / `province-chart` 是 `quickHours` 任意瞬时选窗，不涉日历日，保持原样。验证：容器内 `tsc --noEmit` / `npm run lint` / `prettier --check` / `fewbie modules update --check` 全绿。ADR-077 勘误已同步。
   - **2026-11-24 分钟粒度修正（nightwatch-frontend `cf94d82`，round105 收口）**：选时精确到分钟的页面（`errors` / `errors/detail` / `pages/list` / `pages/visit` / `resources` / `resources/detail` / `user-traces`）改用 `zonedWallClockToInstant`，不再被截成日界；`requests` / `requests/detail` / `pages/page` 保持整日。`zonedEndOfDay` 补 999ms。新增 `toIsoBound` / `toEpochSeconds` / `formatWallClock`，页面间交接改存展示时区墙钟串。
   - **2026-11-24 round106 修正（nightwatch-frontend `bbeb343`）**：`custom` 的 picker 是日期粒度（无 `withTime`），上一条把它列进分钟级是误判——按分钟换算会让 `endTime` 落在结束日 00:00，后端 `$lte` 排除整天。已回到整日语义。日界 helper 改为读浏览器本地 parts（`zonedWallClockDayStart/DayEnd`），修掉"浏览器时区在展示时区以东时整日页选错日"；`toInstant` → `parseInstant`、`formatWallClock` → `toDisplayWallClock`。`datetime.test.ts` 的 3 条 `.000` 断言同步为 `.999` 并补跨时区/DST 用例——此前 `npm test` 是红的，而上一条的"验证全绿"未包含单测。验证：`tsc --noEmit` / `npm run lint` / `prettier --check` / `npm test`（201 passed）/ `fewbie modules update --check` 全绿。
+
+## ADR-081 落地交付项（2026-11-26）
+
+> 决策正文见 `.trae/documents/decisions/ADR-081-test-runner-unification-vitest.md`。全生态统一 vitest；推翻 R83-19 的规避性做法。
+
+- [ ] **fewbie-starter 迁移**：新增 `vitest.config.mts`（`environment: "jsdom"`，include 覆盖 `src/**/*.test.{ts,tsx}` 与 `scripts/**/*.test.mjs`）；13 个测试文件 `node:test` → `vitest`；`mock.module` → `vi.mock`；删 `src/fewbie/framework/__tests__/dom.ts`；`npm test` 改 `vitest run`；`tsx` 评估退场。
+- [ ] **nightwatch-frontend 跟随**：删 `vitest.config.mts` 的 `exclude: ["src/fewbie/framework/**"]`；把宿主层 `src/lib/api-client/*.test.ts`（1016 行）搬入框架层 `src/fewbie/framework/api-client/` 并删宿主副本；`fewbie template update` 后全量回归。
+- [ ] **crewbie-console-frontend 跟随**：删 `exclude` 与模板残留 `src/smoke.test.ts`（或改写为有效用例）；补 `vitest` 进 devDependencies 与 `npm test` 脚本。
+- [ ] **回归门禁**（迁移完成判据）：逐仓迁移前后用例数与断言数一致（命令取证）；四仓 `npm test` / `lint` / `build` 全绿；`fewbie template update --check` 在 nightwatch-frontend 与 crewbie-console-frontend 通过；阴性对照——框架测试改错一个断言，两个宿主 `npm test` 必须同时变红。
+
+## Round 108 修复计划（2026-11-26，评审报告 round108）
+
+> 报告：`.trae/documents/reviews/expert-review-2026-11-26-round108-frontend-reuse.md`；台账：`findings.md` Round 108。
+
+### 组一：门禁（方向已定：先修违规再接门禁）
+
+> 2026-11-26 全部完成。执行中修正了两处前提，见每条括注。
+
+- [x] **R108-17**（前置）：`check-primitives.mjs` 跳过 barrel 再导出，只统计声明；两宿从 5 行误报降到 0，并做阴性对照。fewbie-starter `d0befc8`，自测含「barrel 不报 + 真重复仍报红」。
+- [x] **R108-04**（先于 R108-03）：三个 account-level 布局换 `SidebarShell`（projects / aws-accounts / jdy）。nightwatch `0e7a3fde`；框架侧补 `min-w-0` 防宽表格顶开整页（fewbie-starter ADR-016、`c427cb3`）。
+- [x] **R108-03**：页面契约修复。**实际口径修正**：原报告的 31 行输出含 6 个误报（子组件在上、页面在下的合规页面），同时漏报 6 个页面根为裸元素的真实违规；页面门禁改为按默认导出 body 判定（fewbie-starter ADR-017、`4f58aaf`/`6fe504d`）。修正后 nightwatch 26 个页面、crewbie 8 个页面全部通过（`0e7a3fde`、`6da7247`）；登录 / 回调 / brand 走「路由薄委托 + 视图组件」。
+- [x] **R108-01**：两宿 `package.json` 增加 `check:structure`，`ci.yml` 增加步骤；crewbie 另补 `next typegen` + `tsc --noEmit` + `modules apply/update/adapters --check`。nightwatch `0e7a3fde`、crewbie `6da7247`。
+
+### 组二：止血与清扫（方向已定）
+
+> 2026-11-26 全部完成（9/9 条），commit 见各仓 dev 分支。
+
+- [x] **R108-02** — fixed（crewbie `836c951`）：request.ts 改为再导出框架 `apits.ts`，宿主钩子保留，行为零变更。
+- [x] **R108-08** — fixed（fewbie-modules `6280c94`）：三份 `Math.max(0, Math.trunc(page ?? 0))` 抽到 console-kit `lib/pagination.ts` → `clampPage()`，两消费模块（audit-query / iam-query）已依赖 console-kit。
+- [x] **R108-12** — fixed（fewbie-starter `1b73df3`）：SheetPanel 两行中文注释改英文。
+- [x] **R108-13** — fixed（crewbie `836c951`）：`query-keys/admin.ts` → `console.ts`，内容本就是 `consoleKeys`。
+- [x] **R108-14** — fixed（crewbie `e8d786a` + 无 commit）：① smoke.test.ts 标题 `fewbie-basic-template` → `crewbie-console smoke`；② 两宿 untracked 空目录 `password-checklist/` 已清理；③ CI 镜像标签实际全用 `@v7` 无 sha256 pin 残留（报告误报，skip）。
+- [x] **R108-15** — fixed（nightwatch `0bf7b977`）：12 个组件 `from "cn"` → `from "@/lib/utils"`。
+- [x] **R108-16** — fixed（nightwatch `0bf7b977` + `c4211e65`）：① 15 个 `from "cn"` 同 R108-15 已合批；② `cn` 依赖 `^0.5.0` → `^0.5.2`，对齐另外两宿。
+- [x] **R108-18** — fixed（fewbie-modules `6280c94`）：4 个模块 `contract.framework` 从 `^1.7.0`/`^1.15.0` → `^1.20.0`（与 fewbie-starter cli 版本对齐）；`account-access` 的 `contract.version: 2.3.0` 是真升级，不强制对齐。
+
+### 组三：能力上收（待拍板，需 ADR）
+- [ ] **StateSurface 上收**：抽出布局原语（居中/卡片/撑满高度 + 图标与操作位），`EmptyState` / `ErrorState` / `LoadingState` 成为其预设；`actionPending` 由组合解决。拍板后先出 ADR 再动代码。
+- [ ] **R108-05**：`TableShell` 与空状态原语替换宿主手写块（依赖上一条）。
+- [ ] **R108-06**：provider-free 相对时间组件上收到框架（模块 `RelativeTime` 依赖 `NotificationPresentationProvider`，不能直接换 import）。
+- [ ] **R108-09**：copilot「pathname → route」纯函数形态与未知路由语义写入模块契约（需 ADR）。
+- [ ] **R108-07**：`console-iam-host` 端口适配器跨宿主分叉收敛（宿主内抽 mapper 与模块提供端口工厂二选一，后者需 ADR）。
+
+### ADR-092 落地（收敛式部署）
+
+- [ ] **`deploy.sh` 改为整栈收敛**：无参 = 三层 `up -d`；新增 `--only <service>` 并在 runbook 标"仅限单服务热修"；流水线默认调用去服务列表。
+- [ ] **plan / report 两步**：发布前 `docker compose --dry-run up -d` 输出"将重建的服务"，发布后对比 `ps --format json` 输出"实际重建清单"，两者都进飞书通知。
+- [ ] **镜像改 digest 固定**：`deploy.config.json` 的 `backendImageTag` / `frontendImageTag` 存 `<sha>@sha256:...`；`render-env.sh` 对非 digest 值告警。先确认 staging 的 `frontendImageTag=staging` 是有意为之还是历史遗留。
+- [ ] **runbook 去重**：`environment-runbook.md` 的「结构性变更」一节改为指向 ADR-092，操作步骤只留一处。
+
+### 本地开发编排（ADR-090 落地后遗留）
+
+- [ ] **crewbie 迁移基线**：`crewbie-control` 未提交 `prisma/migrations/**`，开发覆盖层的 `postgres-migrate` 暂用 `prisma db push`（ADR-036 仅限本地）；基线落地后切回 `migrate deploy`。
+- [ ] **crewbie-shell 依赖卷**：`crewbie-control-node_modules` 由 compose 的 API 容器使用，`crewbie-shell` 未挂同一卷，shell 内的依赖操作与容器不一致；重建 shell 时补挂。
+- [ ] **crewbie-web 的 API 指针**：`NEXT_PUBLIC_BASE_URL` 本地已改 `3201`，`apits.config.ts` 默认仍是 `127.0.0.1:3000/api-json`，待统一到 dev API 端口（nightwatch 同款默认还在）。
+- [ ] **crewbie 数据卷命名**：`crewbie-pgdata` 的显式 `name:` 在 ADR-091 下应去掉（派生为 `crewbie_postgres-data`），需先拷数据到新卷再删旧卷，避免丢本地库。
+- [ ] **孤儿卷清理**：`crewbie-web_crewbie-web-node_modules`（早前以 compose 项目名 `crewbie-web` 创建）已无归属，与 `crewbie-web-node_modules` 重复。
+
+### ADR-091 / newbie-cli 1.24.0 收尾
+
+- [ ] **生产网络切换窗口**：两宿主开发栈已迁到 compose 默认网络；生产仍是 `<APP_NAME>_nwb`。下次部署时 `up -d` 会新建 `<APP_NAME>_default` 并重建全部容器，属计划内重启，需指定窗口。
+- [ ] **审计豁免登记**：`npm audit --omit=dev` 在 `@devbie/newbie` 上留 2 个 moderate（`dot-object` → 旧版 `glob`，绝对 ignore 模式在路径含大括号时被绕过）。修复只能把 `dot-object` 降到 0.8.1（major 降级、API 不同），按"依赖 major 默认不做"豁免；该包用于对象路径展开而非文件遍历，不受此缺陷影响。
+- [x] **宿主 git 全局代理**：`http.proxy=127.0.0.1:7897` 保留——GitHub 通路依赖 Clash，节点存活是前置条件，不是可移除的负担。故障时按 runbook「网络与代理」一节的顺序诊断（先测节点，不要先怀疑代理配置）。
