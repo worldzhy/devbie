@@ -211,9 +211,10 @@
 
 - [x] **框架（newbie-starter）**：`deploy.sh` 删除位置参数、无参整栈、plan/report、调用写回；`lib.sh` 新增 `write_image_tags` 与 digest 校验；`render-env.sh` 改注完整引用；两份 compose 改 `${BACKEND_IMAGE}` 等四条变量；`deploy/test/` 扩四条键、digest、写回原子性。已落地 2026-12-17（`deploy/test` 两套 bash 用例全绿）。
 - [x] **渲染器（devbie）**：`newbie assemble` 的 `compose.modules.yml` 渲染器改用完整引用变量。已落地 2026-12-17（deploy-compose / deploy-plan 用例全绿）。
-- [x] **宿主（两仓）**：`environment.yml` 首启种子写四条完整引用；四处 SSM 调用点去服务列表；build-push 补 `id` 取 `outputs.digest` 注入 `<SERVICE>_IMAGE`；通知转 plan/report，诊断读 `deploy-events.jsonl`。已落地 2026-12-17（`deploy-assets.test.ts` 的 wiring 用例改为断言 digest 注入与无参调用）。
+- [x] **宿主（两仓）**：`environment.yml` 首启种子写四条完整引用；四处 SSM 调用点去服务列表；build-push 补 `id` 取 `outputs.digest` 注入 `<SERVICE>_IMAGE_TAG`（值为 `<repo>@sha256:…`，变量名沿 ADR-080 保留）；通知转 plan/report，诊断读 `deploy-events.jsonl`。已落地 2026-12-17（`deploy-assets.test.ts` 的 wiring 用例改为断言 digest 注入与无参调用）。
 - [x] **runbook 去重**：`environment-runbook.md` 的「结构性变更」一节改为指向 ADR-092，操作步骤只留一处。已落地 2026-12-17。
-- [ ] **宿主 CLI 升版（发布顺序约束）**：`compose.modules.yml` 的旧插值（`${ECR_REPOSITORY_PREFIX}/${APP_NAME}-backend:${BACKEND_IMAGE_TAG}`）只能由渲染器新版本产出。宿主现装的 `@devbie/newbie-cli` 仍是旧渲染器，发布 devbie 后两宿主须先升 pin，再跑 `newbie modules apply`；在那之前宿主仓的 `compose.modules.yml` 是手工同步到 `${BACKEND_IMAGE}` 的，一次旧的 `modules apply` 会把它改回去并让 `deploy.sh` 收敛到无效镜像引用。
+- [x] **宿主 CLI 升版（发布顺序约束）**：`@devbie/newbie-cli` 1.25.0 已发布（渲染器产出 `${BACKEND_IMAGE}`），两宿主 pin 升到 `^1.25.0` 并重装；nightwatch-backend 用新 CLI 跑 `newbie modules apply`（`NEWBIE_MODULES_REF=origin/dev`）后工作树只剩 pin 改动，`compose.modules.yml` 与手工同步版本逐字节一致，`newbie doctor` 0 error。2026-12-17 完成。
+- [ ] **newbie-starter dev → main**：模板漂移门读 main，PR 合并后宿主 CI 才跟新模板（PR #85）。
 
 ### 本地开发编排（ADR-090 落地后遗留）
 
