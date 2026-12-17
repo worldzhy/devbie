@@ -97,3 +97,15 @@ newbie-starter 提供的 `deploy/scripts/deploy.sh` 与 `deploy/compose.framewor
 - nightwatch-backend 与 nightwatch-frontend 的工作流需要改用各自的服务变量；frontend 侧须同时修掉 `NIGHTWATCH_IMAGE_TAG` 这个不存在的变量名。
 - 现有宿主的 `deploy.config.json` 需要从 `imageTag` 迁移为两个服务键；框架未发布到外部消费方，迁移只需改模板与工作区内的宿主。
 - 未改动 `IMAGE_TAG` 用于一次性任务的场景（如迁移作业）需要显式决定跟随哪个服务的标签，不能默认继承。
+
+## 补记（2026-12-17）：写回翼的契约
+
+本 ADR 的接口包含两半：读（按服务键解析镜像引用）与写（把本次发布用的引用写回配置）。落地只实现了读——`deploy/scripts` 内没有任何写 `deploy.config.json` 的代码路径，主机上因此不存在"当前部署的是哪个镜像"的记录（Round 112 R112-02、R112-04）。本补记把写的语义写清，不改变决策正文：
+
+- **写入方唯一**：`deploy.sh` 在 install 目录锁（`flock`）内写；`start.sh`、`render-env.sh`、`provision.sh`、`backup.sh` 一律只读。
+- **写入时机**：解析出最终值之后、调用 `render-env.sh` 之前；写入的是解析后的最终引用（环境变量覆盖生效后的值），不是调用方传入的原始字符串。
+- **写入范围**：只写本次发布所属那一侧，其余键逐字节保持。键对应 compose 服务，横杠服务名转 camelCase：`backendImageTag`、`webScannerImageTag`、`penetrationRunnerImageTag`、`frontendImageTag`；环境变量 `BACKEND_IMAGE_TAG`、`WEB_SCANNER_IMAGE_TAG`、`PENETRATION_RUNNER_IMAGE_TAG`、`FRONTEND_IMAGE_TAG`。sidecar 各自成键，是因为它们今天共用 backend 标签只是插值巧合，不是同一个镜像。
+- **原子性**：同目录临时文件 + `mv` 替换；失败不留下半写文件；写入前后打印旧值与新值。
+- **值形态**：发布流水线注入带 digest 的完整引用（`<repo>@sha256:…`），`deploy.sh` 校验形状不匹配即 fail-closed；整栈收敛读到标签形态时告警并继续（只可能出现在新机首启到第一次真实发布之间）。
+- **与 ADR-006 的关系**：ADR-006 的"永不被覆盖"约束模板同步通道，不禁止部署脚本回写自己那一侧的键，澄清见 ADR-006 同日补记。
+- **与 ADR-092 的关系**：ADR-092 的整栈收敛以本补记为前置——没有写回，就没有期望状态。

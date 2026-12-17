@@ -205,11 +205,13 @@
 - [ ] **R108-09**：copilot「pathname → route」纯函数形态与未知路由语义写入模块契约（需 ADR）。
 - [ ] **R108-07**：`console-iam-host` 端口适配器跨宿主分叉收敛（宿主内抽 mapper 与模块提供端口工厂二选一，后者需 ADR）。
 
-### ADR-092 落地（收敛式部署）
+### ADR-092 落地（收敛式部署，方案 A 已定稿）
 
-- [ ] **`deploy.sh` 改为整栈收敛**：无参 = 三层 `up -d`；新增 `--only <service>` 并在 runbook 标"仅限单服务热修"；流水线默认调用去服务列表。
-- [ ] **plan / report 两步**：发布前 `docker compose --dry-run up -d` 输出"将重建的服务"，发布后对比 `ps --format json` 输出"实际重建清单"，两者都进飞书通知。
-- [ ] **镜像改 digest 固定**：`deploy.config.json` 的 `backendImageTag` / `frontendImageTag` 存 `<sha>@sha256:...`；`render-env.sh` 对非 digest 值告警。先确认 staging 的 `frontendImageTag=staging` 是有意为之还是历史遗留。
+> 契约阶段已完成（2026-12-17）：ADR-092 改写 D1/D2/D3 与引用并转为「已采纳」；ADR-080 补记写回翼、ADR-006 补记宿主所有的边界、ADR-008 补记完整引用变量。Round 112 的 R112-01/03/05 由 ADR 修订关闭，R112-02/04 转为代码落地项。完整步骤见 ADR-092「落地步骤」，按下列顺序执行。
+
+- [ ] **框架（newbie-starter）**：`deploy.sh` 删除位置参数、无参整栈、plan/report、调用写回；`lib.sh` 新增 `write_image_tags` 与 digest 校验；`render-env.sh` 改注完整引用；两份 compose 改 `${BACKEND_IMAGE}` 等四条变量；`deploy/test/` 扩四条键、digest、写回原子性。
+- [ ] **渲染器（devbie）**：`newbie assemble` 的 `compose.modules.yml` 渲染器改用完整引用变量。
+- [ ] **宿主（两仓）**：`environment.yml` 首启种子写四条完整引用；四处 SSM 调用点去服务列表；build-push 补 `id` 取 `outputs.digest` 注入 `<SERVICE>_IMAGE`；通知转 plan/report，诊断读 `deploy-events.jsonl`。
 - [ ] **runbook 去重**：`environment-runbook.md` 的「结构性变更」一节改为指向 ADR-092，操作步骤只留一处。
 
 ### 本地开发编排（ADR-090 落地后遗留）

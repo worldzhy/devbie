@@ -1180,3 +1180,29 @@ carry-over 重验（round36）：R34-13（`/iam/scopes` 权限错配）命令复
 - R108-10 修复方向修正（2026-11-26，用户拍板，ADR-081）：原方向「测试搬层、框架维持 node:test」作废。改为「全生态测试运行器统一为 vitest」——框架侧从 node:test 迁移，nightwatch 的 1016 行 api-client 套件搬到框架层时不再需要改写测试 API。finding 本体（同一模块的测试强度分裂在宿主层）不变，处置方式改变。ADR-081 同时推翻 backlog 中 R83-19 的规避性做法。
 - 组一执行结果（2026-11-26）：R108-17 / R108-04 / R108-03 / R108-01 已关闭。执行中发现页面门禁的旧判定是「整文件第一个 `return <Tag>`」，既误报 6 个已合规页面、又漏报 6 个裸元素页面；门禁改为按默认导出 body 判定（嵌套函数不透明、控制流块透明），并顺带修掉解构参数被当成函数体的问题（fewbie-starter ADR-017，`4f58aaf` → `6fe504d`）。修正后实际违规为 nightwatch 26 页、crewbie 8 页（原报告「30 + 4」口径作废）。nightwatch 本地 `npm run build` 无法取证：node_modules 只装了 `@parcel/watcher-linux-*`，macOS 上加载 `next.config.ts` 即失败（环境限制，与本次改动无关），以 `next typegen` + `tsc --noEmit` + `lint:error` + 四门禁 + `doctor` 作为替代证据。
 
+## Round 112（2026-12-17，scope=`plan`，devbie ADR-092 收敛式部署）
+
+报告：`.trae/documents/reviews/expert-review-2026-12-17-round112-adr092-convergent-deploy.md`。
+
+| ID      | 仓              | 标题                                                                                          | 严重度 | 暴露面        | 可达性                     | 状态 |
+| ------- | --------------- | --------------------------------------------------------------------------------------------- | ------ | ------------- | -------------------------- | ---- |
+| R112-01 | devbie          | ADR-092 裸引 `ADR-012` / `ADR-082` 在本仓号段指向无关 ADR（fewbie 并仓、空态组件），5 条引用中 2 条不可解析 | P1     | docs          | 实施本 ADR 的开发者 / agent | fixed（2026-12-17 ADR 修订）：背景与「不做」的引用改为带仓名 |
+| R112-02 | devbie          | D3 要求配置存 digest，但无任何写入方：ADR-080 的写回翼从未实现，脚本只读，首启后不再更新             | P1     | source / docs | 实施者                     | fixed 契约侧（ADR-080 补记）。代码待落地，见 backlog「框架」项 |
+| R112-03 | devbie          | D1 同时主张"唯一发布动词"与 `--only` 例外；落地步骤只加 `--only` 未删位置参数，唯一动词不可达        | P1     | docs / template | 实施者                   | fixed（2026-12-17 ADR 修订）：删除 `--only` 与位置参数 |
+| R112-04 | nightwatch 两仓 | 无参整栈收敛缺 pin 前提：另一侧引用取自首启写入的 `prod`，任一仓发布都会跨仓换镜像并重跑迁移 one-shot | P1     | live          | 任一仓发布流水线            | fixed 因果（D3 写回提供期望状态）。待代码落地后复核执行面 |
+| R112-05 | devbie          | 落地步骤 3 把镜像引用存放位置重新列为待拍板，重开 ADR-080 已否决的 `release.json` 方案               | P1     | docs          | 实施者                     | fixed（2026-12-17 ADR 修订）：沿用 ADR-080 否决结论，只保留按服务键 |
+| R112-06 | devbie          | 迁移触发第 4 条「第二次手工修改实例状态导致的事故」无可操作定义                                     | P2     | docs          | 决策者                     | fixed（ADR 修订）：给出可操作定义与计数位置 |
+| R112-07 | devbie          | "这套形态本身是声明式的"过度陈述：部署链含五处命令式步骤（资产抽取、env/Caddyfile 重写、reload、私有区块、逐次传入的镜像引用） | P2 | docs | 读者 | fixed（ADR 修订）：背景改为"只覆盖服务定义，不覆盖发布"，并列出命令式步骤 |
+| R112-08 | devbie          | D2 的 plan 输出为人类可读文本，未定义如何提取"将重建的服务"进入日志与飞书                           | P2     | docs          | 实施者                     | fixed（ADR 修订）：要求输出结构化行（服务名 + 旧引用 + 新引用） |
+| R112-09 | devbie          | D2 的 report 用 `ps --format json` 未加 `-a`，已退出的 one-shot 迁移容器不可见                       | P2     | docs          | 实施者                     | fixed（ADR 修订）：明确 `-a` 与理由 |
+| R112-10 | devbie          | D2 的"跨仓可观察"未定义共享读面：report 只进本仓通知，另一仓仍不可见                                | P2     | docs          | 决策者                     | fixed（ADR 修订）：定义 `/opt/<app>/deploy-events.jsonl` 为共享读面 |
+| R112-11 | devbie          | ADR 状态「提议中」但正文用定论式「决策」且已登记 backlog 待办，存在被当作已采纳直接实施的风险         | P2     | docs          | 决策者 / agent             | fixed（2026-12-17 用户拍板 A，状态转为已采纳） |
+| R112-12 | devbie          | 落地步骤 2 未写明 plan/report 落在主机侧（SSM 命令内）还是 runner 步骤                             | P2     | docs          | 实施者                     | fixed（ADR 修订）：D2 明确两步在主机侧执行 |
+
+#### Round 112 备注
+
+- 锚点：devbie `4dc842a0`（dirty 2：ADR-092 本身与 backlog）、nightwatch-backend `a45fe698`、nightwatch-frontend `2fe08b63`、newbie-starter `8dffeae`，后三仓干净。
+- 被审文档为 dirty 版本：D1–D3 等决策正文与 HEAD 逐字相同，落地步骤与核查表结论标记 provisional。
+- 反驳轮撤销 2 条初判：D2「plan/report 写到 runner 必失败」降为表述项（R112-12）；「ADR-006 与 ADR-080 写权限矛盾」撤销，仅保留 R112-02。
+- 本轮全部证据为 static 与命令计数，未连接实例取证；实例 `/opt/<app>` 私有区块与容器运行态未审。
+

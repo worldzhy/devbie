@@ -82,3 +82,11 @@ v1 全删已拍板（宿主未正式使用，无 legacy 负担）：Caddyfile `/
 - 主机工具链：SSM `which node` 空；jq/aws/docker 在位
 - Dockerfile.prod：`COPY --from=build /nwb/deploy /deploy`；镜像分发链 deploy.sh pull → docker create → docker cp
 - 现有 Caddyfile 无 /heartbeat、/health、/backend-monitor、/module-hub handle——collector 实例上报走容器内 URL 自洽；外部 reporter（如 fewbie SSR → nightwatch）经域名是否可达待取证
+
+## 补记（2026-12-17）：宿主所有的边界
+
+决策表的「同步：永不被覆盖」约束的是**模板同步通道**（`update-template`），不表示部署脚本不得修改宿主文件。补记澄清边界：
+
+- 宿主所有 = 框架不得通过模板同步写入或覆盖；文件内容、键名与初始值由宿主掌握。
+- 部署脚本回写自己那一侧的镜像键（见 ADR-080 同日补记）是运行时发布态的记录，不构成"覆盖宿主配置"：它只改 `<service>ImageTag` 的值，不触碰其余键，写入方唯一且在 install 目录锁内。
+- 其余宿主层文件（`env.config.json`、`aws/stack.yml`、`clickhouse/config.d/memory.xml`、宿主 compose overlay）保持只读，本澄清不外延。
