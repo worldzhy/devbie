@@ -11,6 +11,24 @@
 - **宿主机禁止安装任何工具（2026-10-05 用户明确）**：不在 macOS 本地安装任何新工具/依赖（brew、pip --user、官方安装包都不行）；缺的命令一律放 Docker 容器里跑——一次性 CLI 用官方镜像临时容器（如 `docker run --rm -v ~/.aws:/root/.aws amazon/aws-cli <cmd>`），项目内工具复用运行中的 node 容器。
 - 宿主机无 node（nvm 未在 PATH）；生成器/前端的 node 命令通过 `docker exec -w <容器内路径> <node容器ID> <cmd>` 在运行中的项目工具链容器（镜像 `devbie-node:24`）内执行。工具链容器统一把宿主 `/Users/worldzhy/src` 整体挂到容器 `/workspace`，不按单仓/多仓分叉；各仓依赖装在自己的 `node_modules` 卷上，容器内仓库路径为 `/workspace/<repo>`。
 
+## 网络与代理（2026-12-17 定稿）
+
+GitHub、npm registry 与容器出口全部经 Clash（`127.0.0.1:7897`，进程 `verge-mihomo`）。**节点存活是前置条件**：节点死掉时三处同时异常，但症状互不相同——
+
+| 位置 | 症状 |
+| --- | --- |
+| 容器内 `curl` | HTTP 返回 `502`；HTTPS 报 TLS 握手失败（`SSL_ERROR_SYSCALL`）；DNS 正常 |
+| 宿主 `git push` | `SSL_ERROR_SYSCALL` / `Empty reply from server`（git 全局 `http.proxy` 指向 7897） |
+| npm / 测试 | `npm error network`，涉网用例单项超时约 85 秒 |
+
+诊断与修复（不要先怀疑代理配置，也不要删 `http.proxy`）：
+
+1. 找 controller socket：`lsof -p $(pgrep -f verge-mihomo) | grep mihomo.sock`；
+2. 列组与当前节点：`curl -s --unix-socket <sock> -H "Authorization: Bearer <secret>" http://localhost/proxies`（`secret` 见 `~/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev/clash-verge.yaml`）；
+3. 批量测延迟：`/proxies/<urlencoded 节点>/delay?timeout=3000&url=https://www.gstatic.com/generate_204`，取最小者；
+4. 切换规则实际命中的组（看 `/rules` 末条 `MATCH` 指向谁）：`PUT /proxies/<urlencoded 组>`，body `{"name":"<节点>"}`；
+5. 验证必须两处都通：宿主 `curl -x http://127.0.0.1:7897` 得 200，**且**容器内 `docker run --rm devbie-node:24 curl` 得 200——只验宿主会漏掉容器（容器经 Docker VM 走同一出口）。
+
 ## 容器分层、命名与端口块（2026-12-16 定稿）
 
 本地容器按生命周期分三层，每层一条规则，禁止混用：

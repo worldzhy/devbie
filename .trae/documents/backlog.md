@@ -217,4 +217,4 @@
 
 - [ ] **生产网络切换窗口**：两宿主开发栈已迁到 compose 默认网络；生产仍是 `<APP_NAME>_nwb`。下次部署时 `up -d` 会新建 `<APP_NAME>_default` 并重建全部容器，属计划内重启，需指定窗口。
 - [ ] **审计豁免登记**：`npm audit --omit=dev` 在 `@devbie/newbie` 上留 2 个 moderate（`dot-object` → 旧版 `glob`，绝对 ignore 模式在路径含大括号时被绕过）。修复只能把 `dot-object` 降到 0.8.1（major 降级、API 不同），按"依赖 major 默认不做"豁免；该包用于对象路径展开而非文件遍历，不受此缺陷影响。
-- [ ] **宿主 git 全局代理**：`git config --global http.proxy = http://127.0.0.1:7897` 依赖 Clash 节点存活，节点故障时 `push` 报 `SSL_ERROR_SYSCALL`；本次以 `-c http.proxy=` 绕过。是否移除该全局设置待定。
+- [x] **宿主 git 全局代理**：`http.proxy=127.0.0.1:7897` 保留——GitHub 通路依赖 Clash，节点存活是前置条件，不是可移除的负担。故障时按 runbook「网络与代理」一节的顺序诊断（先测节点，不要先怀疑代理配置）。
