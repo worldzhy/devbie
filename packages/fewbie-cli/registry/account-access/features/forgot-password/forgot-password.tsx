@@ -1,97 +1,16 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { Check, Eye, EyeOff, LoaderCircle, X } from "lucide-react";
 
 import { Button } from "@/fewbie/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/fewbie/ui/card";
 import { Input } from "@/fewbie/ui/input";
 import { Label } from "@/fewbie/ui/label";
-import { checkPasswordPolicy, isStrongPassword } from "@/fewbie/modules/account-access/lib/password-policy";
+import { DEFAULT_RESEND_SECONDS, isEmail, VERIFICATION_CODE_LENGTH } from "../../lib/credential-form";
+import { checkPasswordPolicy, isStrongPassword } from "../../lib/password-policy";
+import { useResendCountdown } from "../../lib/resend-countdown";
 import type { ForgotPasswordLabels, ForgotPasswordProps } from "./types";
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const CODE_LENGTH = 6;
-const DEFAULT_RESEND_SECONDS = 60;
-
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"
-    />
-  );
-}
-
-function ClearIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      className="h-4 w-4"
-    >
-      <path d="M18 6 6 18M6 6l12 12" />
-    </svg>
-  );
-}
-
-function EyeIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-4 w-4"
-    >
-      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  );
-}
-
-function EyeOffIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-4 w-4"
-    >
-      <path d="M3 3l18 18" />
-      <path d="M10.6 10.6a3 3 0 0 0 4.2 4.2" />
-      <path d="M9.9 5.2A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1" />
-      <path d="M6.2 6.2A17.4 17.4 0 0 0 2 12s3.5 7 10 7a10.6 10.6 0 0 0 4.2-.9" />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-3.5 w-3.5"
-    >
-      <path d="M20 6 9 17l-5-5" />
-    </svg>
-  );
-}
 
 function PasswordChecklist({ password, labels }: { password: string; labels: ForgotPasswordLabels }) {
   // Show nothing until the user starts typing, to keep the form calm.
@@ -99,21 +18,21 @@ function PasswordChecklist({ password, labels }: { password: string; labels: For
 
   const checks = checkPasswordPolicy(password);
   const rules = [
-    { key: "length", label: labels.passwordRuleLength, met: checks.length },
-    { key: "lowercase", label: labels.passwordRuleLowercase, met: checks.lowercase },
-    { key: "uppercase", label: labels.passwordRuleUppercase, met: checks.uppercase },
-    { key: "number", label: labels.passwordRuleNumber, met: checks.number },
-    { key: "symbol", label: labels.passwordRuleSymbol, met: checks.symbol },
+    { key: "length", label: labels.forgotPasswordRuleLength, met: checks.length },
+    { key: "lowercase", label: labels.forgotPasswordRuleLowercase, met: checks.lowercase },
+    { key: "uppercase", label: labels.forgotPasswordRuleUppercase, met: checks.uppercase },
+    { key: "number", label: labels.forgotPasswordRuleNumber, met: checks.number },
+    { key: "symbol", label: labels.forgotPasswordRuleSymbol, met: checks.symbol },
   ];
 
   return (
-    <ul className="space-y-1.5 rounded-md border bg-muted/40 p-3" aria-label={labels.passwordRequirements}>
+    <ul className="space-y-1.5 rounded-md border bg-muted/40 p-3" aria-label={labels.forgotPasswordRequirements}>
       {rules.map((rule) => (
         <li
           key={rule.key}
           className={`flex items-center gap-2 text-xs ${rule.met ? "text-success" : "text-muted-foreground"}`}
         >
-          {rule.met ? <CheckIcon /> : <ClearIcon />}
+          {rule.met ? <Check className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />}
           {rule.label}
         </li>
       ))}
@@ -134,30 +53,28 @@ export function ForgotPasswordPage({
   onCodeSent,
   onReset,
   onBack,
+  onError,
 }: ForgotPasswordProps) {
   const [email, setEmail] = useState(initialEmail);
   const [code, setCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  // Seconds left before the user can request another verification code.
-  const [secondsLeft, setSecondsLeft] = useState(0);
+  const { secondsLeft, startCooldown } = useResendCountdown();
   const [sendPending, setSendPending] = useState(false);
   const [resetPending, setResetPending] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; code?: string; newPassword?: string }>({});
   const [error, setError] = useState<string | null>(null);
 
-  const isCountingDown = secondsLeft > 0;
-
-  // Countdown timer for resending the verification code.
-  useEffect(() => {
-    if (!isCountingDown) return;
-    const timer = setInterval(() => setSecondsLeft((prev) => Math.max(0, prev - 1)), 1000);
-    return () => clearInterval(timer);
-  }, [isCountingDown]);
+  // A host that renders its own feedback owns the error; otherwise the page
+  // keeps an inline paragraph so a bare install still reports failures.
+  function reportError(message: string): void {
+    if (onError) onError(message);
+    else setError(message);
+  }
 
   function validateEmail(value: string): string | undefined {
     if (!value.trim()) return labels.forgotEmailRequired;
-    if (!EMAIL_PATTERN.test(value)) return labels.forgotInvalidEmail;
+    if (!isEmail(value)) return labels.forgotInvalidEmail;
     return undefined;
   }
 
@@ -170,12 +87,12 @@ export function ForgotPasswordPage({
     setSendPending(true);
     setError(null);
     try {
-      const result = await port.sendResetCode(email);
+      const result = await port.sendVerificationCode(email);
       // Follow the resend cooldown returned by the backend.
-      setSecondsLeft(result.secondsOfCountdown ?? DEFAULT_RESEND_SECONDS);
+      startCooldown(result.secondsOfCountdown ?? DEFAULT_RESEND_SECONDS);
       onCodeSent?.();
     } catch {
-      setError(labels.requestFailed);
+      reportError(labels.forgotRequestFailed);
     } finally {
       setSendPending(false);
     }
@@ -187,12 +104,16 @@ export function ForgotPasswordPage({
 
     const nextErrors = {
       email: validateEmail(email),
-      code: !code ? labels.forgotCodeRequired : code.length !== CODE_LENGTH ? labels.forgotCodeDigits : undefined,
+      code: !code
+        ? labels.forgotCodeRequired
+        : code.length !== VERIFICATION_CODE_LENGTH
+          ? labels.forgotCodeDigits
+          : undefined,
       newPassword: !newPassword
         ? labels.forgotPasswordRequired
         : isStrongPassword(newPassword)
           ? undefined
-          : labels.passwordRule,
+          : labels.forgotPasswordRule,
     };
     setErrors(nextErrors);
     if (nextErrors.email || nextErrors.code || nextErrors.newPassword) return;
@@ -203,7 +124,7 @@ export function ForgotPasswordPage({
       await port.resetPassword({ email, verificationCode: code, newPassword });
       onReset?.();
     } catch {
-      setError(labels.resetFailed);
+      reportError(labels.forgotResetFailed);
     } finally {
       setResetPending(false);
     }
@@ -222,7 +143,7 @@ export function ForgotPasswordPage({
             serializing the new password into the query string. */}
         <form method="post" onSubmit={(event) => void handleSubmit(event)} noValidate className="space-y-5">
           <div className="space-y-2">
-            <Label htmlFor="forgot-password-email">{labels.emailLabel}</Label>
+            <Label htmlFor="forgot-password-email">{labels.forgotEmailLabel}</Label>
             <div className="relative">
               <Input
                 id="forgot-password-email"
@@ -238,22 +159,26 @@ export function ForgotPasswordPage({
                   className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                   aria-label={labels.forgotClearEmail}
                 >
-                  <ClearIcon />
+                  <X className="h-4 w-4" />
                 </button>
               )}
             </div>
-            {errors.email && <p className="text-sm text-destructive">{errors.email}</p>}
+            {errors.email && (
+              <p role="alert" className="text-sm text-destructive">
+                {errors.email}
+              </p>
+            )}
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="forgot-password-code">{labels.codeLabel}</Label>
+            <Label htmlFor="forgot-password-code">{labels.forgotCodeLabel}</Label>
             <div className="relative">
               <Input
                 id="forgot-password-code"
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 value={code}
-                onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, CODE_LENGTH))}
+                onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, VERIFICATION_CODE_LENGTH))}
                 className="pr-32"
               />
               <div className="absolute top-1/2 right-2 flex -translate-y-1/2 items-center gap-2">
@@ -264,7 +189,7 @@ export function ForgotPasswordPage({
                     className="text-muted-foreground hover:text-foreground"
                     aria-label={labels.forgotClearCode}
                   >
-                    <ClearIcon />
+                    <X className="h-4 w-4" />
                   </button>
                 )}
                 <Button
@@ -277,15 +202,25 @@ export function ForgotPasswordPage({
                   aria-busy={sendPending}
                   aria-label={labels.forgotGetCode}
                 >
-                  {sendPending ? <Spinner /> : secondsLeft > 0 ? `${secondsLeft}s` : labels.forgotGetCode}
+                  {sendPending ? (
+                    <LoaderCircle className="h-4 w-4 animate-spin" />
+                  ) : secondsLeft > 0 ? (
+                    `${secondsLeft}s`
+                  ) : (
+                    labels.forgotGetCode
+                  )}
                 </Button>
               </div>
             </div>
-            {errors.code && <p className="text-sm text-destructive">{errors.code}</p>}
+            {errors.code && (
+              <p role="alert" className="text-sm text-destructive">
+                {errors.code}
+              </p>
+            )}
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="forgot-password-new-password">{labels.newPasswordLabel}</Label>
+            <Label htmlFor="forgot-password-new-password">{labels.forgotNewPasswordLabel}</Label>
             <div className="relative">
               <Input
                 id="forgot-password-new-password"
@@ -303,7 +238,7 @@ export function ForgotPasswordPage({
                     className="text-muted-foreground hover:text-foreground"
                     aria-label={labels.forgotClearPassword}
                   >
-                    <ClearIcon />
+                    <X className="h-4 w-4" />
                   </button>
                 )}
                 <button
@@ -312,15 +247,23 @@ export function ForgotPasswordPage({
                   className="text-muted-foreground hover:text-foreground"
                   aria-label={showPassword ? labels.forgotHidePassword : labels.forgotShowPassword}
                 >
-                  {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
             </div>
             <PasswordChecklist password={newPassword} labels={labels} />
-            {errors.newPassword && <p className="text-sm text-destructive">{errors.newPassword}</p>}
+            {errors.newPassword && (
+              <p role="alert" className="text-sm text-destructive">
+                {errors.newPassword}
+              </p>
+            )}
           </div>
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
 
           {onBack && (
             <div className="flex justify-end">
@@ -341,9 +284,9 @@ export function ForgotPasswordPage({
             className="w-full"
             disabled={resetPending}
             aria-busy={resetPending}
-            aria-label={labels.resetButton}
+            aria-label={labels.forgotResetButton}
           >
-            {resetPending ? <Spinner /> : labels.resetButton}
+            {resetPending ? <LoaderCircle className="h-5 w-5 animate-spin" /> : labels.forgotResetButton}
           </Button>
         </form>
       </CardContent>

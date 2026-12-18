@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 /**
  * Design tokens the sign-in surface cascades to its subtree.
  *
- * The defaults are the night palette the account flow ships with. Because the
+ * The defaults are the palette the account flow ships with. Because the
  * tokens only apply inside the shell, the rest of the host keeps its own design
  * system; a host overrides the keys it needs through `palette` and every
  * unspecified key keeps the module look.
@@ -32,7 +32,7 @@ export type LoginPalette = CSSProperties & {
   "--radius": string;
 };
 
-const NIGHT_PALETTE: LoginPalette = {
+const DEFAULT_PALETTE: LoginPalette = {
   "--login-backdrop": "#070c17",
   "--background": "#0d1117",
   "--foreground": "#e6ecf7",
@@ -74,7 +74,7 @@ export interface LoginShellProps {
 export function LoginShell({ children, brand, footer, palette }: LoginShellProps) {
   return (
     <div
-      style={{ ...NIGHT_PALETTE, ...palette }}
+      style={{ ...DEFAULT_PALETTE, ...palette }}
       className="relative flex min-h-screen flex-col items-center overflow-hidden bg-[var(--login-backdrop)] text-foreground"
     >
       <div

@@ -108,7 +108,7 @@ export function IamPermissionGroupsPage(props: IamPermissionGroupsProps) {
 
   return (
     <PageShell title={labels.groupTitle} subtitle={labels.groupSubtitle}>
-      {tabs && tabs.length > 0 ? <SectionTabs items={tabs} className="mb-4" /> : null}
+      {tabs && tabs.length > 0 ? <SectionTabs items={tabs} /> : null}
 
       <div className="mb-4 flex justify-end">
         <Button size="sm" onClick={() => setCreating(true)}>

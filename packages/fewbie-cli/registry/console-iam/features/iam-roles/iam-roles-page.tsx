@@ -92,7 +92,7 @@ export function IamRolesPage(props: IamRolesProps) {
 
   return (
     <PageShell title={labels.rolesTitle} subtitle={labels.rolesSubtitle}>
-      {tabs && tabs.length > 0 ? <SectionTabs items={tabs} className="mb-4" /> : null}
+      {tabs && tabs.length > 0 ? <SectionTabs items={tabs} /> : null}
 
       <div className="mb-4 flex justify-end">
         <Button size="sm" onClick={() => setCreating(true)}>

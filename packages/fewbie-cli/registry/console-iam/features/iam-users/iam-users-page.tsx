@@ -179,7 +179,7 @@ export function IamUsersPage(props: IamUsersProps) {
 
   return (
     <PageShell title={labels.usersTitle} subtitle={labels.usersSubtitle}>
-      {tabs && tabs.length > 0 ? <SectionTabs items={tabs} className="mb-4" /> : null}
+      {tabs && tabs.length > 0 ? <SectionTabs items={tabs} /> : null}
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Input
