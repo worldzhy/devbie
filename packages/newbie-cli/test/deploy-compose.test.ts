@@ -53,7 +53,7 @@ const FULL_GOLDEN = `${HEADER}services:
       clickhouse:
         condition: "service_healthy"
   clickhouse-migrate:
-    image: "\${ECR_REPOSITORY_PREFIX}/\${APP_NAME}-backend:\${BACKEND_IMAGE_TAG}"
+    image: "\${BACKEND_IMAGE}"
     restart: "no"
     command: ["node", "dist/src/modules/clickhouse/migration/migrate-cli.js", "deploy"]
     env_file:

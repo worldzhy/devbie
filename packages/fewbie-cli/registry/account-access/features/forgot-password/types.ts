@@ -1,5 +1,9 @@
 import type { ReactNode } from "react";
 
+import type { SendCodeResult } from "../../lib/credential-form";
+
+export type { SendCodeResult };
+
 /**
  * Every string the page renders. The host supplies translated copy; the module
  * owns no user-facing text of its own.
@@ -7,11 +11,11 @@ import type { ReactNode } from "react";
 export interface ForgotPasswordLabels {
   forgotTitle: string;
   forgotDescription: string;
-  emailLabel: string;
-  codeLabel: string;
-  newPasswordLabel: string;
+  forgotEmailLabel: string;
+  forgotCodeLabel: string;
+  forgotNewPasswordLabel: string;
   forgotGetCode: string;
-  resetButton: string;
+  forgotResetButton: string;
   forgotBack: string;
   forgotClearEmail: string;
   forgotClearCode: string;
@@ -22,37 +26,33 @@ export interface ForgotPasswordLabels {
   forgotEmailRequired: string;
   forgotCodeDigits: string;
   forgotCodeRequired: string;
-  passwordRule: string;
+  forgotPasswordRule: string;
   forgotPasswordRequired: string;
-  requestFailed: string;
-  resetFailed: string;
-  passwordRequirements: string;
-  passwordRuleLength: string;
-  passwordRuleLowercase: string;
-  passwordRuleUppercase: string;
-  passwordRuleNumber: string;
-  passwordRuleSymbol: string;
+  forgotRequestFailed: string;
+  forgotResetFailed: string;
+  forgotPasswordRequirements: string;
+  forgotPasswordRuleLength: string;
+  forgotPasswordRuleLowercase: string;
+  forgotPasswordRuleUppercase: string;
+  forgotPasswordRuleNumber: string;
+  forgotPasswordRuleSymbol: string;
 }
 
-export interface ResetPasswordInput {
+export interface ForgotPasswordInput {
   email: string;
   verificationCode: string;
   newPassword: string;
 }
 
-export interface SendResetCodeResult {
-  /** Resend cooldown reported by the backend; defaults to 60 seconds. */
-  secondsOfCountdown?: number;
-}
-
 /**
  * Host-owned transport. The module never calls fetch, a router or a toast
  * library: the host decides how to reach its backend and what to do after a
- * successful reset.
+ * successful reset. Failures throw, so the page and its host share one error
+ * channel.
  */
 export interface ForgotPasswordPort {
-  sendResetCode(email: string): Promise<SendResetCodeResult>;
-  resetPassword(input: ResetPasswordInput): Promise<void>;
+  sendVerificationCode(email: string): Promise<SendCodeResult>;
+  resetPassword(input: ForgotPasswordInput): Promise<void>;
 }
 
 export interface ForgotPasswordProps {
@@ -68,4 +68,6 @@ export interface ForgotPasswordProps {
   onReset?: () => void;
   /** Renders the back link when provided; the host navigates. */
   onBack?: () => void;
+  /** Hands failed requests to the host instead of rendering the inline error. */
+  onError?: (message: string) => void;
 }

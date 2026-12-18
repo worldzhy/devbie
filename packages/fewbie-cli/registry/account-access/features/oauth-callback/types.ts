@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 export interface OAuthCallbackLabels {
   oauthBack: string;
   oauthLoginFailed: string;
-  loginSuccess: string;
+  oauthLoginSuccess: string;
   mfaMissing: string;
   oauthMissingToken: string;
   oauthProofMismatch: string;

@@ -1,8 +1,8 @@
 export { ForgotPasswordPage } from "./forgot-password";
 export type {
+  ForgotPasswordInput,
   ForgotPasswordLabels,
   ForgotPasswordPort,
   ForgotPasswordProps,
-  ResetPasswordInput,
-  SendResetCodeResult,
+  SendCodeResult,
 } from "./types";

@@ -110,7 +110,7 @@ export function IamPermissionsPage(props: IamPermissionsProps) {
 
   return (
     <PageShell title={labels.permTitle} subtitle={labels.permSubtitle}>
-      {tabs && tabs.length > 0 ? <SectionTabs items={tabs} className="mb-4" /> : null}
+      {tabs && tabs.length > 0 ? <SectionTabs items={tabs} /> : null}
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Select

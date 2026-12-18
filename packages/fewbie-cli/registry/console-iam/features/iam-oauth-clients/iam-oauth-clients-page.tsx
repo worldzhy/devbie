@@ -153,7 +153,7 @@ export function IamOAuthClientsPage(props: IamOAuthClientsProps) {
 
   return (
     <>
-      {tabs ? <SectionTabs items={tabs} className="mb-4" /> : null}
+      {tabs ? <SectionTabs items={tabs} /> : null}
 
       {revealedSecret ? (
         <OAuthClientSecretBanner

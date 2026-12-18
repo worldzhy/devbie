@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { LoadingState } from "@/fewbie/framework/states/loading-state";
 import { Button } from "@/fewbie/ui/button";
 import { clearOAuthProofCookie, parseOAuthCallback } from "../../lib/oauth-callback";
-import { TotpChallenge } from "../login-page/totp-challenge";
+import { TotpChallenge } from "../../components/totp-challenge";
 import type { OAuthCallbackProps } from "./types";
 
 function subscribeToHashChange(onStoreChange: () => void): () => void {
@@ -56,10 +56,10 @@ export function OAuthCallback({
     (redirectUrl: string) => {
       onSessionEstablished?.();
       clearOAuthProofCookie();
-      notice.success(labels.loginSuccess);
+      notice.success(labels.oauthLoginSuccess);
       navigation.replace(redirectUrl);
     },
-    [labels.loginSuccess, navigation, notice, onSessionEstablished],
+    [labels.oauthLoginSuccess, navigation, notice, onSessionEstablished],
   );
 
   useEffect(() => {
@@ -113,7 +113,7 @@ export function OAuthCallback({
       <div className="rounded-lg border bg-card p-6">
         <TotpChallenge
           onSubmit={(code) => void submitTotp(code)}
-          isPending={pending}
+          pending={pending}
           labels={{
             totpLabel: labels.oauthTotpLabel,
             totpHint: labels.oauthTotpHint,

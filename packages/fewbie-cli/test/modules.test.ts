@@ -72,7 +72,7 @@ describe("fewbie modules", () => {
     await runAdd({ cwd: root, names: ["account-access"], yes: true, skipInstall: true });
 
     assert.deepEqual(await readModulesFile(root), ["account-access"]);
-    assert.ok(await exists(root, "src/fewbie/modules/account-access/lib/auth.ts"));
+    assert.ok(await exists(root, "src/fewbie/modules/account-access/lib/credential-form.ts"));
     assert.ok(await exists(root, "src/fewbie/modules/account-access/features/login-page/login-page.tsx"));
   });
 

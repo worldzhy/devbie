@@ -82,7 +82,7 @@ export function FilterBar({ labels, value, onApply, onReset }: FilterBarProps) {
 
   return (
     <form className="flex flex-wrap items-end gap-3" onSubmit={submit}>
-      <div className="space-y-1.5">
+      <div className="flex flex-col gap-1.5">
         <Label htmlFor="audit-keyword">{labels.filterKeyword}</Label>
         <Input
           id="audit-keyword"
@@ -92,7 +92,7 @@ export function FilterBar({ labels, value, onApply, onReset }: FilterBarProps) {
           onChange={(event) => setField("keyword", event.target.value)}
         />
       </div>
-      <div className="space-y-1.5">
+      <div className="flex flex-col gap-1.5">
         <Label htmlFor="audit-event">{labels.filterEvent}</Label>
         <Input
           id="audit-event"
@@ -102,7 +102,7 @@ export function FilterBar({ labels, value, onApply, onReset }: FilterBarProps) {
           onChange={(event) => setField("event", event.target.value)}
         />
       </div>
-      <div className="space-y-1.5">
+      <div className="flex flex-col gap-1.5">
         <Label htmlFor="audit-action">{labels.filterAction}</Label>
         <Input
           id="audit-action"
@@ -112,7 +112,7 @@ export function FilterBar({ labels, value, onApply, onReset }: FilterBarProps) {
           onChange={(event) => setField("action", event.target.value)}
         />
       </div>
-      <div className="space-y-1.5">
+      <div className="flex flex-col gap-1.5">
         <Label htmlFor="audit-resource-type">{labels.filterResourceType}</Label>
         <Input
           id="audit-resource-type"
@@ -122,7 +122,7 @@ export function FilterBar({ labels, value, onApply, onReset }: FilterBarProps) {
           onChange={(event) => setField("resourceType", event.target.value)}
         />
       </div>
-      <div className="space-y-1.5">
+      <div className="flex flex-col gap-1.5">
         <Label htmlFor="audit-resource-id">{labels.filterResourceId}</Label>
         <Input
           id="audit-resource-id"
@@ -132,7 +132,7 @@ export function FilterBar({ labels, value, onApply, onReset }: FilterBarProps) {
           onChange={(event) => setField("resourceId", event.target.value)}
         />
       </div>
-      <div className="space-y-1.5">
+      <div className="flex flex-col gap-1.5">
         <Label htmlFor="audit-actor-id">{labels.filterActorId}</Label>
         <Input
           id="audit-actor-id"
@@ -142,11 +142,11 @@ export function FilterBar({ labels, value, onApply, onReset }: FilterBarProps) {
           onChange={(event) => setField("actorId", event.target.value)}
         />
       </div>
-      <div className="space-y-1.5">
+      <div className="flex flex-col gap-1.5">
         <Label htmlFor="audit-result">{labels.filterResult}</Label>
         <Select value={draft.result} onValueChange={(next) => setField("result", next as ResultFilter)}>
           <SelectTrigger id="audit-result" className="w-32">
-            <SelectValue />
+            <SelectValue placeholder={labels.resultAll} />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="">{labels.resultAll}</SelectItem>
@@ -155,7 +155,7 @@ export function FilterBar({ labels, value, onApply, onReset }: FilterBarProps) {
           </SelectContent>
         </Select>
       </div>
-      <div className="space-y-1.5">
+      <div className="flex flex-col gap-1.5">
         <Label htmlFor="audit-start-time">{labels.filterStartTime}</Label>
         <Input
           id="audit-start-time"
@@ -165,7 +165,7 @@ export function FilterBar({ labels, value, onApply, onReset }: FilterBarProps) {
           onChange={(event) => setField("startTime", event.target.value)}
         />
       </div>
-      <div className="space-y-1.5">
+      <div className="flex flex-col gap-1.5">
         <Label htmlFor="audit-end-time">{labels.filterEndTime}</Label>
         <Input
           id="audit-end-time"

@@ -205,12 +205,19 @@
 - [ ] **R108-09**：copilot「pathname → route」纯函数形态与未知路由语义写入模块契约（需 ADR）。
 - [ ] **R108-07**：`console-iam-host` 端口适配器跨宿主分叉收敛（宿主内抽 mapper 与模块提供端口工厂二选一，后者需 ADR）。
 
-### ADR-092 落地（收敛式部署）
+### ADR-092 落地（收敛式部署，方案 A 已定稿）
 
-- [ ] **`deploy.sh` 改为整栈收敛**：无参 = 三层 `up -d`；新增 `--only <service>` 并在 runbook 标"仅限单服务热修"；流水线默认调用去服务列表。
-- [ ] **plan / report 两步**：发布前 `docker compose --dry-run up -d` 输出"将重建的服务"，发布后对比 `ps --format json` 输出"实际重建清单"，两者都进飞书通知。
-- [ ] **镜像改 digest 固定**：`deploy.config.json` 的 `backendImageTag` / `frontendImageTag` 存 `<sha>@sha256:...`；`render-env.sh` 对非 digest 值告警。先确认 staging 的 `frontendImageTag=staging` 是有意为之还是历史遗留。
-- [ ] **runbook 去重**：`environment-runbook.md` 的「结构性变更」一节改为指向 ADR-092，操作步骤只留一处。
+> 契约阶段已完成（2026-12-17）：ADR-092 改写 D1/D2/D3 与引用并转为「已采纳」；ADR-080 补记写回翼、ADR-006 补记宿主所有的边界、ADR-008 补记完整引用变量。Round 112 的 R112-01/03/05 由 ADR 修订关闭，R112-02/04 转为代码落地项。完整步骤见 ADR-092「落地步骤」，按下列顺序执行。
+
+- [x] **框架（newbie-starter）**：`deploy.sh` 删除位置参数、无参整栈、plan/report、调用写回；`lib.sh` 新增 `write_image_tags` 与 digest 校验；`render-env.sh` 改注完整引用；两份 compose 改 `${BACKEND_IMAGE}` 等四条变量；`deploy/test/` 扩四条键、digest、写回原子性。已落地 2026-12-17（`deploy/test` 两套 bash 用例全绿）。
+- [x] **渲染器（devbie）**：`newbie assemble` 的 `compose.modules.yml` 渲染器改用完整引用变量。已落地 2026-12-17（deploy-compose / deploy-plan 用例全绿）。
+- [x] **宿主（两仓）**：`environment.yml` 首启种子写四条完整引用；四处 SSM 调用点去服务列表；build-push 补 `id` 取 `outputs.digest` 注入 `<SERVICE>_IMAGE_TAG`（值为 `<repo>@sha256:…`，变量名沿 ADR-080 保留）；通知转 plan/report，诊断读 `deploy-events.jsonl`。已落地 2026-12-17（`deploy-assets.test.ts` 的 wiring 用例改为断言 digest 注入与无参调用）。
+- [x] **runbook 去重**：`environment-runbook.md` 的「结构性变更」一节改为指向 ADR-092，操作步骤只留一处。已落地 2026-12-17。
+- [x] **宿主 CLI 升版（发布顺序约束）**：`@devbie/newbie-cli` 1.25.0 已发布（渲染器产出 `${BACKEND_IMAGE}`），两宿主 pin 升到 `^1.25.0` 并重装；nightwatch-backend 用新 CLI 跑 `newbie modules apply`（`NEWBIE_MODULES_REF=origin/dev`）后工作树只剩 pin 改动，`compose.modules.yml` 与手工同步版本逐字节一致，`newbie doctor` 0 error。2026-12-17 完成。
+- [x] **newbie-starter dev → main**：模板漂移门读 main，PR #85 已合并（main `8177b5bf`），宿主 CI 的 `template update --check` 随之为绿。2026-12-17 完成。
+- [x] **staging 代际迁移演练**：按 ADR-092 补记的六步在 staging 完成——旧代 `deploy.sh` 直接发第一次失败于 `invalid reference format`（`deploy.sh:57`），升级脚本与资产、修正私有区两条镜像引用后，以四条 digest 跑无参 `deploy.sh` 收敛成功（写回四条键、plan/report/`deploy-events.jsonl` 齐全、退出码 0），再模拟前端侧单键注入得到 `no service changes`。2026-12-17 完成。
+- [x] **prod 代际迁移**：按 ADR-092 补记六步在 prod（`i-04efc5d5a3bcd2fe1`）完成。合并 PR #84（main `99f19e81`）后第一次 `Deploy main` 在 `deploy.sh:57` 失败于 `invalid reference format`（旧代插值 + 完整引用，容器未变）；备份 `/root/pre-adr092-20261217T164320Z`、升脚本、抽资产、修私有区两条镜像引用后，四条 digest 无参收敛退出码 0（写回四键、plan/report/`deploy-events.jsonl` 齐全，`/api/health/live` 200）；再 dispatch `Deploy main` 全绿，写回只动 backend / web-scanner / penetration-runner 三条键，`frontendImageTag` 未被动过。2026-12-17 完成。
+- [ ] **nightwatch-frontend dev → main（ADR-092 前端半）**：PR #64 已建（`deploy.yml` / `deploy-staging.yml` 改无参收敛 + `FRONTEND_IMAGE_TAG` 注入 digest + 通知转 plan/report + 诊断读 `deploy-events.jsonl`），该仓不在五仓自动合并范围，待用户合并后再跑一次前端 staging 发布取证。
 
 ### 本地开发编排（ADR-090 落地后遗留）
 

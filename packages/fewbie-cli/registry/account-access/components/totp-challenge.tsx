@@ -6,17 +6,20 @@ import { LoaderCircle } from "lucide-react";
 import { Button } from "@/fewbie/ui/button";
 import { Input } from "@/fewbie/ui/input";
 import { Label } from "@/fewbie/ui/label";
-import type { LoginLabels } from "./types";
-
-const CODE_LENGTH = 6;
+import { VERIFICATION_CODE_LENGTH } from "../lib/credential-form";
 
 /** The four dictionary entries the challenge renders; a host passes only these. */
-export type TotpChallengeLabels = Pick<LoginLabels, "totpLabel" | "totpHint" | "totpSubmit" | "back">;
+export interface TotpChallengeLabels {
+  totpLabel: string;
+  totpHint: string;
+  totpSubmit: string;
+  back: string;
+}
 
 export interface TotpChallengeProps {
   labels: TotpChallengeLabels;
   /** True while the host's verify call is in flight. */
-  isPending: boolean;
+  pending: boolean;
   onSubmit: (code: string) => void;
   /** Where the escape hatch under the submit button goes; the host decides. */
   onBack: () => void;
@@ -26,11 +29,11 @@ export interface TotpChallengeProps {
  * Second factor for a sign-in the backend already accepted.
  *
  * Every entry that pauses on TOTP uses this form — the password page, the
- * verification-code tab and the OAuth landing pages — so the field, the
+ * verification-code method and the OAuth landing pages — so the field, the
  * six-digit guard and the pending state have one implementation, while the
- * host keeps the verify transport and the "back" destination (R107-04).
+ * host keeps the verify transport and the "back" destination.
  */
-export function TotpChallenge({ labels, isPending, onSubmit, onBack }: TotpChallengeProps) {
+export function TotpChallenge({ labels, pending, onSubmit, onBack }: TotpChallengeProps) {
   const [totpCode, setTotpCode] = useState("");
 
   return (
@@ -38,7 +41,7 @@ export function TotpChallenge({ labels, isPending, onSubmit, onBack }: TotpChall
       method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (totpCode.length === CODE_LENGTH) onSubmit(totpCode);
+        if (totpCode.length === VERIFICATION_CODE_LENGTH) onSubmit(totpCode);
       }}
       noValidate
       className="space-y-5"
@@ -50,8 +53,7 @@ export function TotpChallenge({ labels, isPending, onSubmit, onBack }: TotpChall
           inputMode="numeric"
           autoComplete="one-time-code"
           value={totpCode}
-          onChange={(event) => setTotpCode(event.target.value.replace(/\D/g, "").slice(0, CODE_LENGTH))}
-          placeholder="123456"
+          onChange={(event) => setTotpCode(event.target.value.replace(/\D/g, "").slice(0, VERIFICATION_CODE_LENGTH))}
           autoFocus
         />
         <p className="text-xs text-muted-foreground">{labels.totpHint}</p>
@@ -60,11 +62,11 @@ export function TotpChallenge({ labels, isPending, onSubmit, onBack }: TotpChall
       <Button
         type="submit"
         className="w-full"
-        disabled={isPending || totpCode.length !== CODE_LENGTH}
-        aria-busy={isPending}
+        disabled={pending || totpCode.length !== VERIFICATION_CODE_LENGTH}
+        aria-busy={pending}
         aria-label={labels.totpSubmit}
       >
-        {isPending ? <LoaderCircle className="h-5 w-5 animate-spin" /> : labels.totpSubmit}
+        {pending ? <LoaderCircle className="h-5 w-5 animate-spin" /> : labels.totpSubmit}
       </Button>
       <Button type="button" variant="link" size="sm" className="w-full" onClick={onBack}>
         {labels.back}

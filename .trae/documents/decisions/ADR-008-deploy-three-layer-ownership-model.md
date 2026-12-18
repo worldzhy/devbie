@@ -125,3 +125,11 @@ compose 中 datastore 服务携带 label `newbie.backup-engine: <engine>`；back
 1. ~~生产 compose 插件版本取证（里程碑 1）~~ **✅ 完成（2026-10-21，见取证索引）**；
 2. security/audit 是否上移 capability：实施期按 moduleDependencies 图逐模块判定，不在本 ADR；
 3. datastore→datastore 同层边如未来出现实例，评估是否加定向 lint。
+
+## 补记（2026-12-17）：镜像引用以完整引用表达
+
+D1 的 `compose.framework.yml` 补记前用 `${ECR_REPOSITORY_PREFIX}/${APP_NAME}-<服务名>:${<SERVICE>_IMAGE_TAG}` 三段插值。ADR-080 的按服务键只解决了"用哪个标签"，没有解决"引用如何表达"：标签是可变字符串，digest 是内容寻址，两者挤在同一段插值里只能合法但别扭地拼成 `<repo>:<tag>@sha256:…`。
+
+补记：带镜像的服务一律使用一条完整引用变量——`${BACKEND_IMAGE}`、`${WEB_SCANNER_IMAGE}`、`${PENETRATION_RUNNER_IMAGE}`、`${FRONTEND_IMAGE}`；前缀、应用名与标签不再在 compose 里拼装。变量值由 `render-env.sh` 从 `deploy.config.json` 原样复制：标签与 digest 对 compose 是同一类东西，一个不透明引用。
+
+影响面（均属框架层，宿主禁止直改）：`deploy/compose.framework.yml`、`deploy/compose.application.yml` 随 newbie-starter 下发给两个宿主与 crewbie-control；`deploy/compose.modules.yml` 由 devbie 内 `newbie assemble` 的渲染器产出，渲染器同步改。本补记不改变 D1 的文件所有权划分。

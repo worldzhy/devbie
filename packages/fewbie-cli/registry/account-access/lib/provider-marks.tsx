@@ -1,12 +1,16 @@
 /**
- * Third-party sign-in marks, kept inline so every host renders the same
- * provider assets without copying the SVG paths. Pass them through
- * `oauthProviders[].icon`; a host that prefers its own asset can override the
- * icon per provider.
+ * Sign-in marks, kept inline so every host renders the same provider assets
+ * without copying the SVG paths. `login-providers.ts` pairs each mark with its
+ * brand name; hosts pick providers by id and never pass an asset of their own.
  */
 
+/** Props every mark accepts; the size comes from the host's icon slot. */
+export interface ProviderMarkProps {
+  className?: string;
+}
+
 /** Google "G" mark. */
-export function GoogleMark({ className }: { className?: string }) {
+export function GoogleMark({ className }: ProviderMarkProps) {
   return (
     <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" className={className}>
       <path
@@ -33,10 +37,19 @@ export function GoogleMark({ className }: { className?: string }) {
  * Lark brand mark. Lark does not publish an SVG asset (the official site only
  * ships PNG/AVIF), so the mark is kept inline as a vector in the official brand
  * colours (#00d6b9 / #3370ff / #133c9a), matching how the Google mark is used.
+ *
+ * The canvas is inset to a square that leaves the glyph at 22/24 of the icon
+ * box on its wide axis — the share the Google G fills of its own canvas — so a
+ * host that puts both marks in the same slot renders them at one optical size.
  */
-export function LarkMark({ className }: { className?: string }) {
+export function LarkMark({ className }: ProviderMarkProps) {
   return (
-    <svg viewBox="62.16 94.5 407.87 324.19" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" className={className}>
+    <svg
+      viewBox="43.64 34.12 444.95 444.95"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={className}
+    >
       <path
         d="M274.18 264.785q.515-.517 1.03-1.027c.685-.688 1.372-1.258 2.056-1.945l1.37-1.372 4.118-4.113 5.598-5.601 4.8-4.797 4.575-4.457 4.796-4.688 4.344-4.344 6.059-6.054c1.14-1.145 2.285-2.29 3.543-3.317 2.168-2.054 4.457-4 6.855-5.828 2.172-1.715 4.344-3.312 6.516-4.914 3.082-2.172 6.398-4.344 9.71-6.285 3.204-1.941 6.63-3.656 10.06-5.371 3.199-1.602 6.515-2.973 9.827-4.23 1.829-.684 3.774-1.372 5.602-2.055.914-.344 1.941-.688 2.856-.914-8.57-33.715-24.227-64.575-45.258-90.86-4.114-5.14-10.399-8.113-17.028-8.113H130.754c-3.203 0-4.457 4-1.945 5.941 59.543 43.66 109.144 99.887 145.03 164.801 0-.226.227-.34.34-.457m0 0"
         fill="#00d6b9"
@@ -53,6 +66,31 @@ export function LarkMark({ className }: { className?: string }) {
         d="M470.035 201.121c-18.285-9.031-38.86-14.059-60.687-14.059-12.914 0-25.485 1.829-37.371 5.141-1.372.344-2.743.8-4.114 1.258-.914.344-1.941.574-2.855.914-1.945.688-3.774 1.375-5.602 2.059-3.316 1.257-6.629 2.742-9.828 4.23-3.43 1.598-6.742 3.426-10.058 5.371a128 128 0 0 0-9.715 6.285c-2.285 1.602-4.457 3.2-6.512 4.914a154 154 0 0 0-6.86 5.828c-1.14 1.141-2.398 2.172-3.542 3.313l-6.055 6.059-4.344 4.343-4.8 4.684-4.57 4.46-4.802 4.798-11.086 11.086c-.687.687-1.37 1.37-2.058 1.945l-1.028 1.027c-.457.457-1.027 1.028-1.601 1.485-.57.57-1.14 1.031-1.711 1.601a244.4 244.4 0 0 1-49.828 35.313c1.027.457 2.168 1.027 3.199 1.488.8.34 1.715.797 2.512 1.14.8.344 1.715.801 2.515 1.145.801.344 1.602.684 2.516 1.14.914.345 1.828.802 2.742 1.145l3.086 1.371c1.027.457 1.942.801 2.969 1.258 1.258.57 2.629 1.028 3.887 1.598 1.03.46 2.058.8 3.086 1.258 1.601.687 3.199 1.258 4.8 1.945 1.485.57 3.086 1.14 4.57 1.828 1.145.457 2.286.914 3.43 1.258 1.946.684 4 1.484 5.946 2.172a81 81 0 0 1 2.968 1.027c1.371.457 2.856 1.028 4.23 1.485 1.141.343 2.286.8 3.544 1.14q2.567.86 5.14 1.719c1.829.57 3.657 1.14 5.372 1.71 2.171.688 4.457 1.376 6.628 2.06 1.489.457 2.973.914 4.457 1.257 2.973.914 5.942 1.715 9.032 2.512 1.027.344 2.168.574 3.199.8 2.055.458 4.113.915 6.172 1.259 2.398.457 4.683.8 7.082 1.03 3.203.34 6.402.571 9.488.571 2.856 0 5.715 0 8.457-.23 2.63-.227 5.371-.457 8-.914 3.656-.57 7.2-1.371 10.742-2.286 2.399-.683 4.688-1.37 6.973-2.285 2.172-.8 4.227-1.601 6.285-2.515 2.399-1.028 4.684-2.285 6.973-3.543 1.14-.57 2.168-1.258 3.312-1.942 1.028-.687 2.059-1.257 3.086-1.945 1.602-1.027 3.2-2.168 4.684-3.426a52 52 0 0 0 3.887-3.203c2.289-1.941 4.457-4 6.628-6.168 1.032-1.031 2.06-2.172 3.086-3.316 1.258-1.485 2.516-2.969 3.657-4.457.918-1.258 1.828-2.512 2.742-3.77 2.515-3.543 4.8-7.316 6.86-11.199l2.284-4.688 21.145-42.171v.113c6.742-14.742 16.226-28.113 27.656-39.426m0 0"
         fill="#133c9a"
       />
+    </svg>
+  );
+}
+
+/**
+ * NightWatch mark: the shield-crescent-beacon glyph, filled in the brand blue
+ * with the signal cyan point. Colours are fixed brand values (like the Google
+ * G) rather than host theme tokens, so the button matches on every host.
+ *
+ * The canvas is inset the same way as `LarkMark`: the shield spans 23x27 of a
+ * 32-unit drawing, and the inset square leaves it filling ~92% of the icon box
+ * on its tall axis, the share the Google G fills of its own canvas.
+ */
+export function NightWatchMark({ className }: ProviderMarkProps) {
+  return (
+    <svg
+      viewBox="1.28 1.28 29.45 29.45"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M16 2.5 4.5 6.8v8.4c0 7 4.9 12.4 11.5 14.3 6.6-1.9 11.5-7.3 11.5-14.3V6.8L16 2.5Z" fill="#1d4ed8" />
+      <path d="M18.6 9.2a6.6 6.6 0 1 0 4.2 10.9 5.4 5.4 0 1 1-4.2-10.9Z" fill="#ffffff" />
+      <circle cx="20.9" cy="13.1" r="2" fill="#22d3ee" />
     </svg>
   );
 }
