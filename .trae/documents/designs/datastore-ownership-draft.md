@@ -24,6 +24,7 @@
 - **P1 配置传染（已取证，见 §4）**：服务读取整份参数表，于是"别的服务换镜像"会让它被判为配置变化而重建，即使它自己的定义一个字没动。
 - **P2 生命周期与装配语义纠缠**：mongo / clickhouse 的服务存在性由模块清单推出，`modules remove` 同时停掉服务；数据卷留在磁盘但无归属。postgres 无此问题（它不从模块推出），因此同类资源在不同机制下有不同的"卸载后果"。
 - **P3 动作无法分别表达**：重建容器与删除数据卷是两件事。此前草案用 `resources remove --purge-data` 把两者压在一个动词里，已于 2026-12-19 撤销——不是需要护栏，而是需要两个动作各自可表达。
+- **P4 代码侧同一类不一致（已取证，见 §6.9）**：postgres 的 Service 由框架提供（`PrismaService`，不在 `src/modules/`），redis / mongo / clickhouse 由 registry 模块提供并装配到 `src/modules/<key>/`。同一个概念两种载体；mongo 只有 model registry、没有 Service，导出形态也不齐。
 
 ## 3. 判据与临时基线
 
@@ -45,6 +46,7 @@
 - **B7**〔确认〕模块只声明依赖 key；`layer: datastore` 退化为 lint 标签；装配不产生服务，`compose.modules.yml` 退场。
 - **B8**〔确认〕compose 三个文件、两类所有权：`framework`（模板同步：backend / frontend / caddy）、`datastores`（宿主所有：四个数据库 + 两个 migrate）、`application`（宿主所有：业务与安全服务 + `db-seed`）。
 - **B10**〔裁决，2026-12-19〕删数据不设护栏，但必须能被单独表达。
+- **B12**〔确认，2026-12-19〕数据存储适配器只有一个来源（框架 npm 包），宿主按需依赖、按 `resources[]` 启用；`src/modules/` 只承载业务模块。
 
 ## 4. 取证（2026-12-19，prod `i-04efc5d5a3bcd2fe1`，只读）
 
@@ -172,6 +174,60 @@ docker compose -f compose.framework.yml -f compose.datastores.yml -f compose.app
 
 转 ADR-093：supersede ADR-008 的 D1（分层依据）与 D3（注册表即渲染真源）；保留 D2（层名与 rank）与 D5（label 备份分发）；ADR-092 加补记指向，D1/D2/D3 全部保留。
 
+### 6.9 代码侧：数据存储适配器归框架（2026-12-19 确认）
+
+与部署侧对偶：部署侧"数据库服务定义只有一个文件"，代码侧"数据库适配器只有一个来源"。
+
+**现状（取证）**
+
+| 数据库 | Service 代码 | 装配位置 | schema / 迁移 |
+| --- | --- | --- | --- |
+| postgres | 框架注入 `PrismaService` | 不在 `src/modules/` | `prisma/schema.prisma`（模型留宿主）、`prisma/migrations/` |
+| redis | registry `packages/modules/redis` | `src/modules/redis` | 无 |
+| mongo | registry `packages/modules/mongo` | `src/modules/mongo` | 模型由业务侧注册，无迁移 |
+| clickhouse | registry `packages/modules/clickhouse` | `src/modules/clickhouse` | 模块内 `clickhouse.model.ts`、`migration/`、`cli/` |
+
+**包边界**
+
+| 包 | 内容 | 宿主是否必装 |
+| --- | --- | --- |
+| `@devbie/newbie` | 主包 + Prisma 适配器（默认栈），`prisma/` 约定留宿主 | 是 |
+| `@devbie/newbie-redis` | `RedisService`、health、关闭钩子 | 按需 |
+| `@devbie/newbie-mongo` | `MongoService`、model registry、health | 按需 |
+| `@devbie/newbie-clickhouse` | `ClickhouseService`、model、migration、cli | 按需 |
+
+命名口径：`<生态>-<引擎>`，不带技术栈前缀、不重复 `datastore` 限定；导出统一为 `<Engine>Service`。mongo 现有代码只有 model registry，本次补齐 Service，否则只是把不一致挪了位置。
+
+**统一契约（四个都实现）**
+
+| 成员 | 内容 |
+| --- | --- |
+| token | `DATASTORE_<ENGINE>` 注入 token |
+| Service | `<Engine>Service`（Prisma / Redis / Mongo / Clickhouse） |
+| 生命周期 | `onModuleInit` 建连、`onModuleDestroy` 优雅关闭 |
+| health | `health(): Promise<{ ok: boolean; detail?: string }>` |
+| migrate | `migrate(): Promise<void>`；无迁移显式声明 `none`（redis / mongo） |
+
+**装配与配置**
+
+- 宿主 `resources[]` 声明启用哪个数据库，框架据此生成 config 绑定，不再向 `src/modules/` 复制代码；
+- `layer: datastore` 与 `newbie modules add redis|mongo|clickhouse` 退场；
+- 业务 import 从 `@/modules/<engine>` 改为包名（一次性 codemod）。
+
+**校验**
+
+- `doctor`：`resources[]` 与 `package.json` 依赖必须一致（声明未装、装未声明都报错）；
+- `doctor`：`src/modules/` 下不得出现数据存储模块；
+- 类型级测试：四个 Service 必须实现统一契约。
+
+**代价（事实，不作反对理由）**
+
+- 三个包各自发版，需要与 `@devbie/newbie` 的兼容矩阵（peerDependency）；
+- registry 不再承载数据库代码，其定位收敛为业务与集成能力；
+- `modules apply --check` 覆盖缩小，datastore 一致性改由 npm 版本 + `doctor` 保证。
+
+**可证伪点**：若某个引擎的适配器开始需要宿主专属知识（例如必须读取宿主的 schema 目录才能工作），说明它不适合独立包，应退回主包并在契约里显式列出该依赖。
+
 ## 7. 不做
 
 - 不引入 k8s / Argo CD / Flux（ADR-092 迁移触发条款未成立）。
@@ -183,3 +239,4 @@ docker compose -f compose.framework.yml -f compose.datastores.yml -f compose.app
 
 - 2026-12-19：建档；固化 P1–P3、B1–B11、prod 取证；撤销 `resources remove` 与防误删护栏两项草案。
 - 2026-12-19：方案方向确认——B5–B8 由"候选"改为"确认"；§6 由"未决问题"改写为完整方案（文件落点、四段同构、调用参数、操作路径、校验、迁移顺序、可证伪点、与 ADR 的关系）。
+- 2026-12-19：确认代码侧方案（§6.9）与包名 `@devbie/newbie-<engine>`；新增 P4（代码侧不一致）与 B12；registry 的三个数据存储模块迁入 devbie packages，`layer: datastore` 与 `modules add <engine>` 退场。
