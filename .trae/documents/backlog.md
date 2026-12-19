@@ -245,3 +245,7 @@
 - [ ] **生产网络切换窗口**：两宿主开发栈已迁到 compose 默认网络；生产仍是 `<APP_NAME>_nwb`。下次部署时 `up -d` 会新建 `<APP_NAME>_default` 并重建全部容器，属计划内重启，需指定窗口。
 - [ ] **审计豁免登记**：`npm audit --omit=dev` 在 `@devbie/newbie` 上留 2 个 moderate（`dot-object` → 旧版 `glob`，绝对 ignore 模式在路径含大括号时被绕过）。修复只能把 `dot-object` 降到 0.8.1（major 降级、API 不同），按"依赖 major 默认不做"豁免；该包用于对象路径展开而非文件遍历，不受此缺陷影响。
 - [x] **宿主 git 全局代理**：`http.proxy=127.0.0.1:7897` 保留——GitHub 通路依赖 Clash，节点存活是前置条件，不是可移除的负担。故障时按 runbook「网络与代理」一节的顺序诊断（先测节点，不要先怀疑代理配置）。
+
+## @devbie/newbie-mongo 的 mongoose 驱动 CVE（2026-12-19 入账）
+
+- [ ] **mongoose 7 → 9**：`npm audit --omit=dev --workspaces` 报 `mongodb`（`>=3.3.3 <7.8.0`）与 `mongoose`（`5.7.6 - 9.11.4`）两条 critical，属 SRV 校验缺陷（可把数据库流量重定向到域名外）。当前 `@devbie/newbie-mongo` 装 `mongoose@7.8.17`（`mongodb@5.9.2`）。发 `@devbie/newbie-cli@1.27.0` 时按"依赖 major 默认不做"豁免（宿主 `MONGO_URL` 是栈内直连、无 SRV），条目已登记在 `RELEASE_CHECKLIST.md`。修复动作：bump mongoose 到 >= 9.11.5 并核对 `@nestjs/mongoose@12` 支持范围（或评估改用原生 `mongodb` 驱动），落地后撤掉该豁免条目。
