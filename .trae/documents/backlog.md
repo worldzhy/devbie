@@ -219,6 +219,16 @@
 - [x] **prod 代际迁移**：按 ADR-092 补记六步在 prod（`i-04efc5d5a3bcd2fe1`）完成。合并 PR #84（main `99f19e81`）后第一次 `Deploy main` 在 `deploy.sh:57` 失败于 `invalid reference format`（旧代插值 + 完整引用，容器未变）；备份 `/root/pre-adr092-20261217T164320Z`、升脚本、抽资产、修私有区两条镜像引用后，四条 digest 无参收敛退出码 0（写回四键、plan/report/`deploy-events.jsonl` 齐全，`/api/health/live` 200）；再 dispatch `Deploy main` 全绿，写回只动 backend / web-scanner / penetration-runner 三条键，`frontendImageTag` 未被动过。2026-12-17 完成。
 - [ ] **nightwatch-frontend dev → main（ADR-092 前端半）**：PR #64 已建（`deploy.yml` / `deploy-staging.yml` 改无参收敛 + `FRONTEND_IMAGE_TAG` 注入 digest + 通知转 plan/report + 诊断读 `deploy-events.jsonl`），该仓不在五仓自动合并范围，待用户合并后再跑一次前端 staging 发布取证。
 
+### ADR-093 落地（数据存储归资源，2026-12-19 定稿）
+
+> 方案已定稿并转为 ADR-093（草稿 `designs/datastore-ownership-draft.md` 已删除）。两侧并行：部署侧一个文件、四段同构；代码侧一个来源、一套契约。按 ADR-093「落地步骤」执行。
+
+- [ ] **框架（newbie-starter）**：新增 `deploy/compose.datastores.yml.example`（四段 + 七项说明）；`compose.framework.yml` 移除 postgres 与 postgres-migrate；`render-env.sh` 输出拆 `.env` / `.env.deploy`；`start.sh` / `deploy.sh` / `backup.sh` 改三个 `-f` 与两个 `--env-file`。
+- [ ] **CLI 与包（devbie）**：新建 `packages/newbie-redis` / `newbie-mongo` / `newbie-clickhouse` 并实现统一契约（token / Service / 生命周期 / health / migrate）；`newbie-cli` 移除 `compose.modules.yml` 渲染、按 `resources[]` 生成 config 绑定、`doctor` 加五条校验；发布并记录与主包的兼容矩阵。
+- [ ] **Registry（newbie-modules）**：删除 mongo / redis / clickhouse 三个模块目录；`layer: datastore` 与 `modules add <engine>` 退场。
+- [ ] **宿主（nightwatch-backend 等）**：scaffold `compose.datastores.yml`（卷路径逐字保留）；`db-seed` 迁入 `compose.application.yml`；按需增加三个包依赖并执行 import codemod，删除 `src/modules/{redis,mongo,clickhouse}`；升级 CLI pin，跑 `doctor` 与 `assemble --check`。
+- [ ] **验证**：staging 两次发布（一次后端、一次改 mongo `image`），`deploy-events.jsonl` 留证；prod 维护窗口内一次全量重建，随后按普通发布取证"只重建变化服务"。
+
 ### 本地开发编排（ADR-090 落地后遗留）
 
 - [ ] **crewbie 迁移基线**：`crewbie-control` 未提交 `prisma/migrations/**`，开发覆盖层的 `postgres-migrate` 暂用 `prisma db push`（ADR-036 仅限本地）；基线落地后切回 `migrate deploy`。

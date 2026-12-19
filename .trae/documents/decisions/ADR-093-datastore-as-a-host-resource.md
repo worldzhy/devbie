@@ -70,7 +70,7 @@
 - **保留 ADR-008 D2** 的 rank 机制（`datastore < infrastructure < capability < feature`）；`datastore` 层名此后没有实例，但 rank 对剩余三层继续生效。
 - **保留 ADR-008 D5**（backup.sh 按 label 发现引擎）：label 改由宿主清单静态写在服务上，机制不变。
 - **ADR-092 D1/D2/D3 全部保留**；其"后果"节中"只有网络、卷、服务拓扑变化时才会重建全部容器"的判断被本次取证修正——env 面同样会触发重建，由 D4 消除。
-- **ADR-015** 的资源上限（WiredTiger 2G、clickhouse `memory.xml`）值迁到宿主清单，约束本身由 D5 校验保证。
+- **资源上限**（WiredTiger 2G、clickhouse `memory.xml`）沿用现有注册表与框架 compose 的取值，随定义迁到宿主清单，由 D5 校验保证其存在。这些取值原先的注释标为 `ADR-015`，但本仓 ADR-015 是 apits 合并，属历史错引，本 ADR 不继承该引用。
 
 ## 不做
 
@@ -137,7 +137,7 @@
 
 **文档**
 
-13. ADR-008 加状态行与补记（D1/D3 被取代、D2/D5 保留）；ADR-092 加补记指向；ADR-015 加一行指向；
+13. ADR-008 加状态行与补记（D1/D3 被取代、D2/D5 保留）；ADR-092 加补记指向；
 14. `environment-runbook.md` 的「容器分层、命名与端口块」「结构性变更」两节改写；`backlog.md` 登记落地项。
 
 ## 取证（2026-12-19）

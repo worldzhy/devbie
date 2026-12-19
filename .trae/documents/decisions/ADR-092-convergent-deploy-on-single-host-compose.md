@@ -164,3 +164,11 @@ D1–D3 描述的是收敛**后**的稳态。落地步骤从"流水线注入 dig
 一处操作教训（序列第 4 步）：旧插值字面是 `${ECR_REPOSITORY_PREFIX}/${APP_NAME}-web-scanner:${BACKEND_IMAGE_TAG}`，**不含** `nightwatch-web-scanner` 字样，按服务全名 grep/sed 会静默不命中；按 `-web-scanner:` / `-penetration-runner:` 匹配才可靠。首次执行正是因此空转，随后 `grep` 在 `set -e` 下返回 1 被判失败——这是预期内的失败，重跑修正即通过。
 
 **与迁移触发条款的关系**：本条是一次性迁移，不是新增发布动词。两个环境均已迁移完成，该节不再有执行场景，保留为历史与故障对照。
+
+## 补记（2026-12-19）：爆炸半径的成因与消除
+
+「后果」节第二条判断——"整栈收敛在网络、卷、服务拓扑变化时会重建全部容器"——不完整。2026-12-19 在生产取证：一次普通发布中，frontend、mongo、postgres 的镜像 `from == to`（`c721d55c…` / `mongo:8` / `postgres:16-alpine`）却全部 `Recreate`；三个容器的环境变量里各有 7 个部署管道键（`BACKEND_IMAGE`、`FRONTEND_IMAGE`、`WEB_SCANNER_IMAGE`、`PENETRATION_RUNNER_IMAGE`、`ECR_REPOSITORY_PREFIX`、`APP_NAME`、`AWS_REGION`），而 `.env` 只有 96 个键；同一次发布里 clickhouse（10 个键）与 redis（2 个键）只读自己需要的键，未被重建。
+
+成因不是拓扑，而是**服务读取整份参数表**：任一镜像引用变化都会让所有 `env_file: ./.env` 的服务被判为配置变化。
+
+ADR-093 D4 消除该成因：`.env` 只放应用键，部署管道键移到 `.env.deploy` 且只做插值，每个服务显式列举 `environment`。此后 D1 的"只重建发生变化的服务"才真正成立。D1/D2/D3 本身不变。
