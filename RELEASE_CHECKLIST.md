@@ -1,6 +1,6 @@
 # Release Checklist
 
-Run through every step below before publishing any package in this repo (packages/newbie, packages/newbie-cli, packages/cli-kit, packages/modules-state, packages/heartbeat-sdk, packages/health-sdk, packages/frontend-monitor-sdk, packages/backend-monitor-sdk, packages/aws-secrets-cli, packages/module-hub-cli, packages/fewbie-cli, packages/apits, packages/worklog, packages/style-guide). Do not skip steps for "trivial" patches.
+Run through every step below before publishing any package in this repo (packages/newbie, packages/newbie-cli, packages/newbie-redis, packages/newbie-mongo, packages/newbie-clickhouse, packages/cli-kit, packages/modules-state, packages/heartbeat-sdk, packages/health-sdk, packages/frontend-monitor-sdk, packages/backend-monitor-sdk, packages/aws-secrets-cli, packages/module-hub-cli, packages/fewbie-cli, packages/apits, packages/worklog, packages/style-guide). Do not skip steps for "trivial" patches.
 
 1. `git status` — working tree is clean, all intended changes are committed.
 2. Clean build: remove `dist/` and `*.tsbuildinfo` for the package(s) being released, then rebuild. Never publish from a stale `dist/`.
@@ -50,6 +50,8 @@ Run through every step below before publishing any package in this repo (package
     ```
 
     Reading only `dist-tags` and the version list hides stale deprecation messages, which then surface one round later as a wrong migration instruction.
+
+12. Record the release in the compatibility matrix (`.trae/documents/references/dependency-compatibility.md`): the package version, its declared peer ranges, and every combination actually exercised. The matrix is what consumers check before upgrading, so a release that leaves it stale is incomplete.
 
 ## Post-release registry hygiene
 

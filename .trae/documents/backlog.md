@@ -229,7 +229,6 @@
 - [x] **宿主（nightwatch-backend）**：`compose.datastores.yml` 四段、`src/modules/{redis,mongo,clickhouse}` 删除、三包依赖与 import codemod、CLI pin 升级完成。
 - [x] **D5 校验与 D4 收窄**（2026-12-19，ADR-093 补记）：`doctor` 的 env 白名单相等校验（含拒绝 `env_file`）、`deploy.sh` 就绪门后的部署管道键断言、`deploy/test/compose-env.test.sh`；postgres / postgres-migrate / clickhouse-migrate / clickhouse-backup / penetration-runner / frontend 收窄为显式键，前端运行时键改由宿主 framework 块声明。
 - [ ] **发布落地顺序**：本批改动要按 starter main → 宿主 `newbie template update` → devbie 发 CLI → 宿主升 pin 的顺序才到实例；届时那次发布会把 postgres、postgres-migrate、clickhouse-migrate、clickhouse-backup 与 frontend 各重建一次（env 面变化），属预期。
-- [ ] **兼容矩阵**：落地步骤 6 要求记录三个引擎包与主包的兼容矩阵，仓内尚无该文档，`RELEASE_CHECKLIST.md` 也未列三个新包。
 - [ ] **验证取证**：staging「改一次 mongo `image` 只重建 mongo」与切换后「普通发布只重建变化服务」两条没有单独留证（首次切换证据只覆盖 redis 未重建、其余各重建一次）。
 
 ### 本地开发编排（ADR-090 落地后遗留）
