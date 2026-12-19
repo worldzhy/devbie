@@ -114,9 +114,9 @@
 ## 补记 C（2026-12-20）：方案的模型按重渲染后的 `.env` 计算
 
 - **问题**：D5 把"容器重建范围"定义为 compose 模型比较，而模型当时以实例上**上一代**渲染的 `.env` 为输入。`--apply` 自己会先从 secret 重渲染 `.env`，于是"批准时 `services` 为空、执行时重建 5 个容器"这种偏差只能到 `report` 才看见（发现 2）。批准依据与执行内容因此可以不一致。
-- **决定**：`.env` 是 secret 的渲染缓存，不是事实来源。`--plan` 与 `--apply` 在计算模型前都先按 secret 重渲染 `.env`（`lib.sh:render_env_file`，与 `render-env.sh` 共用同一处 transform，secret 每次运行只读一次），再比较 `compose config --hash`。由此：
-  - `services[]` 已包含 env 键或值变化引起的重建，方案与 `report` 对齐；
-  - 批准之后 secret 再发生变化，会以"状态漂移"被 `--apply` 拒绝，而不是静默执行；
-  - 计划与执行看到的是同一份模型，`--plan` 与 `--apply` 不再各自用不同代际的 `.env`。
-- **边界**：`--plan` 因此会重写 `.env` 这一个派生文件（权限 600，内容只来自 secret），但仍不拉取新镜像之外不改动任何容器、镜像、数据库或事件日志；被拒绝的 `--apply`（过期、篡改、重放、无审批）在渲染之前退出，不触碰 `.env`。无参收敛不变：它本就在重渲染之后计算方案。
-- **取证**：`deploy/test/release-plan.test.sh` 断言 render 的形态（KEY=VALUE、换行转义、600、umask 还原）；`compose-env.test.sh` 已断言"只改 backend 读的 app key 只让 backend 的解析模型变化"，即本补记依赖的 compose 行为。
+- **决定**：`.env` 是 secret 的渲染缓存，不是事实来源。`--plan` 与 `--apply` 在计算模型前都先按 secret 重渲染 `.env`（`lib.sh:render_env_file`，与 `render-env.sh` 共用同一处 transform，secret 每次运行只读一次），再比较服务哈希。由此：
+  - 计划与执行看到的是同一份模型，`--plan` 与 `--apply` 不再各自用不同代际的 `.env`；
+  - 方案里的 `services[]` 与 `report` 对齐（机理见下面的更正）。
+- **边界**：`--plan` 因此会重写 `.env` 这一个派生文件（权限 600，内容只来自 secret，`mktemp` + `mv` 原子替换，渲染失败时旧文件不变），但仍不拉取新镜像之外不改动任何容器、镜像、数据库或事件日志；被拒绝的 `--apply`（过期、篡改、重放、无审批）在渲染之前退出，不触碰 `.env`。无参收敛不变：它本就在重渲染之后计算方案。
+- **更正（2026-12-20，评审 R113-02/R113-04）**：本补记初版声称"渲染后 `compose config --hash` 就会反映 env 变化"，实测不成立——`config --hash` 哈希的是 **env_file 解析之前**的定义，而容器 label `com.docker.compose.config-hash` 携带解析后的值，二者对 `env_file: ./.env` 的服务恒不相等（compose 2.40 实测：`model=2ff46bcd…` vs `label=b9a1de…`）。初版的后果是方案对这类服务**恒报 `recreate`**（与 secret 内容无关），而"仅 secret 值变化"仍检测不到。更正后的口径：哈希在**内联了解析后 `environment` 的模型**上计算（`lib.sh:env_normalized_overlay`：`env_file: !reset []` + 显式 `environment`，`!reset` 需 compose ≥ 2.24，与 profile 门同底），使模型哈希与容器 label 成为同一个事实。实测：未变时两者相等；只改 `.env` 值时，读该文件的服务哈希变化、不读的服务不变。因此 env 键/值变化都会落入 `services[]`，批准后发生变化也会以漂移被拒。
+- **取证**：`deploy/test/release-plan.test.sh` 断言 render 的形态（KEY=VALUE、换行转义、600、umask 还原）、overlay 的形态（每个服务 `env_file: !reset []`、只对有 env 的服务内联、值经 `@json` 做 YAML 安全引用），以及"secret 读取失败即中止、`.env` 字节不变"；`env_normalized_overlay` 的等价性由 2026-12-20 的 compose 2.40 对拍（模型哈希 vs 容器 label）取证，`compose-env.test.sh` 覆盖"只改 backend 读的 app key 只让 backend 的解析模型变化"这一前提。

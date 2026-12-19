@@ -90,7 +90,7 @@ after:  0 bytes
 - 成因：`die` 在 `$(env_secret_json)` 子 shell 里执行，父 shell 只拿到空字符串；`render_env_file "" "$dest"` 的 `jq` 对空输入返回 0 并以 `>` 截断目标文件，`if ! printf … | jq …` 守卫因此不生效。改动前这条渲染是独立进程 `scripts/render-env.sh`（`set -e` + `umask 077` + 先写临时文件），失败即中止，`.env` 不受损。
 - 影响：`--plan` 失败后宿主 `.env` 为 0 字节（下一次成功发布才会重写）；`--apply` 同样先把 `.env` 清空再在下一步报错。期间任何 `docker compose up`（人工排障、主机重启恢复）都会以空 env 拉起整栈。
 - 复现：`PATH=<stub aws 返回非 0>:... bash -c 'source lib.sh; render_env_file "$(env_secret_json)" /tmp/x/.env'`。
-- 关联（既有模式，非本批引入）：[deploy.sh:203](file:///Users/worldzhy/src/newbie-starter/deploy/scripts/deploy.sh#L203)、[deploy.sh:204](file:///Users/worldzhy/src/newbie-starter/deploy/scripts/deploy.sh#L204) 的 `PLAN_FILE="$(validate_release_plan …)"`、`APPROVAL_JSON="$(release_plan_approval …)"` 同样把 `die` 放在命令替换里，拒绝原因靠下游"空参数"再报一次错才暴露。修 R113-01 时应把这三处一起改成"先赋值、显式判空/判码"。
+- 关联（既有模式，非本批引入）：[deploy.sh:203](file:///Users/worldzhy/src/newbie-starter/deploy/scripts/deploy.sh#L203)、[deploy.sh:204](file:///Users/worldzhy/src/newbie-starter/deploy/scripts/deploy.sh#L204) 的 `PLAN_FILE="$(validate_release_plan …)"`、`APPROVAL_JSON="$(release_plan_approval …)"` 同样把 `die` 放在命令替换里。**（2026-12-20 更正）** 这两处是赋值位置，子 shell 的非零码会让赋值本身失败并触发 `set -e`，因而是立即中止；真正被吞掉的只有本批新加的"渲染参数位置"那一处。修 R113-01 时只需改渲染调用点，无需重写 203/204。
 - 修复方向：`env_secret_json` 的调用不要放进命令替换（先赋值再判空，或让它失败即在父 shell 生效）；`render_env_file` 对空输入直接 `die`，并按 `mktemp` + `mv` 原子落盘；补一条"secret 读取失败时 `.env` 字节不变"的测试。
 
 ### R113-02【P1】补记 C 的模型前提不成立：`config --hash` 不解析 `env_file`

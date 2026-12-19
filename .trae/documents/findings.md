@@ -1212,12 +1212,12 @@ carry-over 重验（round36）：R34-13（`/iam/scopes` 权限错配）命令复
 
 | ID      | 仓              | 标题                                                                                                     | 严重度 | 暴露面        | 可达性                       | 状态 |
 | ------- | --------------- | -------------------------------------------------------------------------------------------------------- | ------ | ------------- | ---------------------------- | ---- |
-| R113-01 | newbie-starter  | secret 读取失败时 `.env` 被截断为 0 字节且流程继续：`die` 在 `$(env_secret_json)` 子 shell 里，退出码被丢弃，`render_env_file` 对空输入 jq 成功退出 | P1     | template      | 系统级（AWS 限流/网络/凭证过期） | open |
-| R113-02 | newbie-starter  | 补记 C 的模型前提不成立：`config --hash` 不解析 `env_file`，容器 label 包含它，二者对 env_file 服务恒不相等 → 方案恒报 `recreate`，与 secret 内容无关 | P1     | template / ops | 任一发布操作者               | open |
-| R113-03 | newbie-starter  | "每次运行只读一次 secret"不成立：`ENV_SECRET_FETCHED` 设在命令替换的子 shell，实测一次运行 2 次 `get-secret-value` | P2     | template      | 任一次 `--plan` / `--apply`  | open |
-| R113-04 | newbie-starter  | 漂移检测对"仅 secret 值变化"不敏感（`env` 只比键集、`services` 恒为常量 `recreate`），与补记 C 承诺相反 | P2     | template / ops | 发布操作者                  | open |
-| R113-05 | newbie-starter  | `clickhouse-migrate` / `db-seed` 失败无任何恢复提示；`failure-report.test.sh` 未隔离 `TMPDIR`，标记文件落 `/tmp` 不清理 | P3     | template      | 排障者                       | open |
-| R113-06 | newbie-starter  | `release_plan_env_json` 的错误消息丢了 secret id（诊断信息退化）                                          | P3     | template      | 排障者                       | open |
+| R113-01 | newbie-starter  | secret 读取失败时 `.env` 被截断为 0 字节且流程继续：`die` 在 `$(env_secret_json)` 子 shell 里，退出码被丢弃，`render_env_file` 对空输入 jq 成功退出 | P1     | template      | 系统级（AWS 限流/网络/凭证过期） | fixed（newbie-starter `60f02b6`）：`load_env_secret` 在父 shell 读并缓存、空 body 直接 `die`、`mktemp`+`mv` 原子替换；测试 `release-plan.test.sh` 第 16 组 |
+| R113-02 | newbie-starter  | 补记 C 的模型前提不成立：`config --hash` 不解析 `env_file`，容器 label 包含它，二者对 env_file 服务恒不相等 → 方案恒报 `recreate`，与 secret 内容无关 | P1     | template / ops | 任一发布操作者               | fixed（`60f02b6`）：`env_normalized_overlay` 内联解析后 `environment` 并 `env_file: !reset []`，模型哈希与 label 同一事实（compose 2.40 对拍相等）；ADR-094 补记 C 加更正 |
+| R113-03 | newbie-starter  | "每次运行只读一次 secret"不成立：`ENV_SECRET_FETCHED` 设在命令替换的子 shell，实测一次运行 2 次 `get-secret-value` | P2     | template      | 任一次 `--plan` / `--apply`  | fixed（`60f02b6`）：缓存改由 `load_env_secret` 在父 shell 建立，实测恢复一次读 |
+| R113-04 | newbie-starter  | 漂移检测对"仅 secret 值变化"不敏感（`env` 只比键集、`services` 恒为常量 `recreate`），与补记 C 承诺相反 | P2     | template / ops | 发布操作者                  | fixed（`60f02b6`，随 R113-02）：env 值变化进入 `services[]`，漂移检查同口径 |
+| R113-05 | newbie-starter  | `clickhouse-migrate` / `db-seed` 失败无任何恢复提示；`failure-report.test.sh` 未隔离 `TMPDIR`，标记文件落 `/tmp` 不清理 | P3     | template      | 排障者                       | fixed（`60f02b6`）：clickhouse-migrate 独立恢复步骤；测试导出 `TMPDIR` |
+| R113-06 | newbie-starter  | `release_plan_env_json` 的错误消息丢了 secret id（诊断信息退化）                                          | P3     | template      | 排障者                       | fixed（`60f02b6`）：消息恢复 `secret <id> is not a JSON object` |
 
 #### Round 113 备注
 
