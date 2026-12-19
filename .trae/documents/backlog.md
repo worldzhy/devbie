@@ -247,3 +247,10 @@
 ## @devbie/newbie-mongo 的 mongoose 驱动 CVE（2026-12-19 入账）
 
 - [ ] **mongoose 7 → 9**：`npm audit --omit=dev --workspaces` 报 `mongodb`（`>=3.3.3 <7.8.0`）与 `mongoose`（`5.7.6 - 9.11.4`）两条 critical，属 SRV 校验缺陷（可把数据库流量重定向到域名外）。当前 `@devbie/newbie-mongo` 装 `mongoose@7.8.17`（`mongodb@5.9.2`）。发 `@devbie/newbie-cli@1.27.0` 时按"依赖 major 默认不做"豁免（宿主 `MONGO_URL` 是栈内直连、无 SRV），条目已登记在 `RELEASE_CHECKLIST.md`。修复动作：bump mongoose 到 >= 9.11.5 并核对 `@nestjs/mongoose@12` 支持范围（或评估改用原生 `mongodb` 驱动），落地后撤掉该豁免条目。
+
+## ADR-094 发布方案契约（2026-12-19 staging 取证后遗留）
+
+- [ ] **prod secret 删除孤儿键**：`nightwatch/prod/env` 仍含 `APP_NAME` / `AWS_REGION`，`render-env.sh` 会把它们写进 `.env` 并由 `env_file` 服务带进容器；新脚本的就绪门按 ADR-093 D4 拒绝发布。下一次 prod 发布前删除（staging 已删，91 → 89 键）。两者只由入口脚本从 `deploy.config.json` export 供 compose 插值，`src/` 零引用。
+- [ ] **失败陷阱按失败类型提示**：审批拒绝、方案过期/篡改/漂移也会打印 Prisma 迁移恢复四步，且 `lib.sh` 与 `deploy.sh` 两个 trap 各触发一次、整屏重复；改为仅迁移类失败打印并只打印一次。
+- [ ] **漂移错误去掉字段引号**：`changed: "services"` 应为 `changed: services`（jq 缺 `-r`）。
+- [ ] **方案是否预告"重新渲染 `.env` 引起的重建"**：staging 实测中 `services` 未列出 env 变化导致的 5 个容器重建，只在 `report` 可见；如需预告，要在 `--plan` 内先按 secret 预渲染再比模型，评估后再定是否在 ADR-094 D5 补边界说明。

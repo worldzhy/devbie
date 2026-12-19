@@ -136,6 +136,7 @@ DEPLOY_APPROVED_BY=<approver> DEPLOY_APPROVAL_REF=<ticket-or-run-url> \
 - **`--apply` 的拒绝条件**（任一不满足即非零退出，且不写事件日志）：方案文件不存在；内容与 `planId` 不符；已过期（默认 1 小时，`DEPLOY_PLAN_TTL_SECONDS` 可调）；该 `planId` 已出现在 `deploy-events.jsonl`；当前 `deploy.config.json`、compose 模型、待应用迁移或 env 面与生成方案时不一致。
 - **审批是外部信号**：`env.config.json` 的 `approvalRequired` 决定 `--apply` 是否必须携带 `DEPLOY_APPROVED_BY` 与 `DEPLOY_APPROVAL_REF`（staging 显式 `false`、prod `true`；缺省 `true`，未声明即要求审批，代码里没有环境名分支）。执行记录写入 `deploy-events.jsonl` 的 `approval: {by, at, ref}`；无该字段表示该环境显式声明了不需要审批。
 - 无参 `deploy.sh` 仍是唯一发布动词；`--plan` / `--apply` 是同一收敛逻辑之上的"带方案"入口，不新增局部发布能力。栈停机（如数据库未起）时无参收敛仍可执行，此时事件日志中的迁移事实为空并告警；`--plan` / `--apply` 不会降级。
+- **secret 不得携带部署管道键**（staging 2026-12-19 实测）：`render-env.sh` 只把 secret 的键写进 `.env`，而 `env_file: ./.env` 的服务会原样继承；secret 里的 `APP_NAME`、`AWS_REGION` 之类孤儿键因此会进容器，就绪门按 ADR-093 D4 直接拒绝发布（`deployment plumbing reached the container env`）。这些键由入口脚本从 `deploy.config.json` export 供 compose 插值，不需要也不允许进 secret。
 
 ## Git 推送（三步 fallback 模板，跨仓通用）
 

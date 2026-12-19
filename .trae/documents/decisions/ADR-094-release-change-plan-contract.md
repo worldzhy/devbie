@@ -76,3 +76,30 @@
 - 拍板项：`env.config.json:approvalRequired` 缺省 `true`（fail closed，未声明即要求审批；无需审批的宿主必须显式写 `false`，staging 如此，prod 保持 `true`）；方案有效期默认 1 小时，`DEPLOY_PLAN_TTL_SECONDS` 可调；staging 与 prod 走同一命令，是否由流水线调用属宿主编排。
 - 平台阶段未启动：卡片回调网关与 `workflow_dispatch` 的桥接不在模板内；服务账号调用 `workflow_dispatch` 的权限仍待实测。
 - 无参收敛仍可自愈：它的 plan 只写事件日志，数据库未运行时迁移事实记为空并告警，不让"读不到"阻塞恢复；`--plan` / `--apply` 保持严格失败，因为那份方案会被当作批准依据。
+
+## 取证（2026-12-19，staging `i-056eaa2ebfd32f8d1`）
+
+链路：`newbie-starter` dev → main（PR #89，main `1a4f3bb`）→ `nightwatch-backend` dev 同步模板脚本 `8f22df79` + framework 块空行修正 `40d00fcd`（CI `verify` 绿）→ `Deploy (staging)` run 50512612703（sha `40d00fcd`）成功，主机 `scripts/` 由镜像 `extract_deploy_assets` 刷新为 `deploy.sh` sha256 `b5499e8e…`（含 `--plan` / `--apply`）。
+
+前置修正（staging 侧，均与 ADR-094 实现无关）：secret 补 chat-binding 声明却缺失的 `SLACK_API_URL`（空值）与 `CHAT_ACCOUNT_CREDENTIAL_KEY`（随机 hex 48 位）；再从 secret 删除孤儿键 `APP_NAME`、`AWS_REGION`（见下"发现 1"）。
+
+| 步骤 | 触发 | 结果 |
+| --- | --- | --- |
+| 方案 | `scripts/deploy.sh --plan` | `planId 0b64d98a…`（expires +1h）；文件字节 sha256 == `planId` == `jq -S -c` 复算值；`images` 空、`services` 仅 3 个 one-shot `run`、`migrations` 空、`env` 91 键且无"无服务读取"的键 |
+| 缺省审批 | `--apply 0b64d98a…`（`env.config.json` 未声明 `approvalRequired`，未带凭据） | rc=1，`ERROR: this environment requires approval: set DEPLOY_APPROVED_BY and DEPLOY_APPROVAL_REF for --apply`；`deploy-events.jsonl` 无该 `planId`；容器 `CreatedAt` 不变 |
+| 规范化边界 | 同文件尾追加空格后再 apply | 仍视为同一方案（`planId` 哈希的是规范化内容），落到审批门；说明"内容寻址"防的是内容改动，不是字节改动 |
+| 篡改 | `jq '.env[0].services = []'` 改写后 apply | rc=1，`does not match id …; the file was modified after approval`；0 条事件 |
+| 过期 | `DEPLOY_PLAN_TTL_SECONDS=1` 生成 `ddba5643…`（+1s），3 秒后 apply | rc=1，`expired at 2026-12-19T16:53:30Z`；0 条事件 |
+| 审批通过 | `DEPLOY_APPROVED_BY=worldzhy DEPLOY_APPROVAL_REF=<run 50512612703>` 执行 `503340f8…` | rc=0；事件 `planId=503340f8…`、`approval:{by:"worldzhy",at:"2026-12-19T17:00:04Z",ref:…}`、`report` 5 项（backend / clickhouse-migrate / db-seed / postgres / postgres-migrate 重建，来源是 secret 清理后的 `.env` 变化），就绪门通过 |
+| 免审批环境 | `env.config.json` 写 `"approvalRequired": false` 后执行 `1113be48…` | rc=0；事件无 `approval` 字段，`report` 为空（`no service changes`） |
+| 重放 | 再次 apply `1113be48…` | rc=1，`was already executed; generate a new plan with --plan`；事件数不变 |
+| 状态漂移 | 生成 `052eba42…` 后 `docker stop nightwatch-web-scanner-1` 再 apply | rc=1，`no longer matches the current deploy state (changed: "services" )`；0 条事件 |
+| 漂移恢复 | `docker start` 后同一 `052eba42…` | rc=0，`no service changes`——拒绝只针对"批的不是现在"，恢复静态后方案仍有效 |
+| 收口 | — | `https://staging.nw.inceptionpad.com/api/health/live` 200；`deploy-events.jsonl` 12 行；`release-notes/` 5 份方案；`env.config.json:approvalRequired=false` 落盘 |
+
+发现与处置：
+
+1. **部署管道键从 secret 漏进容器（阻塞级，已修 staging）**：第一次带审批的 apply 在就绪门失败——`deployment plumbing reached the container env (ADR-093 D4): backend:APP_NAME backend:AWS_REGION … postgres:APP_NAME …`。成因不是 `--apply`：`render-env.sh` 只把 **secret 的键**写进 `.env`，而 staging secret 里长期带着孤儿键 `APP_NAME`、`AWS_REGION`，`env_file: ./.env` 的服务（backend、postgres、三个 one-shot）随即把它们带进容器。删掉这两个键（91 → 89 键）后同一方案链通过。**prod `nightwatch/prod/env` 同样带这两个键（89 键）**：新脚本就位后第一次 prod 发布会卡在同一道门，属发布前置而非本契约缺陷。
+2. **方案的服务面以实例当前 `.env` 为模型**：`503340f8…` 生成时 `.env` 还是上一代渲染（91 键），故 `services` 未预告 env 引起的重建；apply 内重新渲染 `.env` 后实际重建 5 个服务并写进 `report`。方案对 secret 键集是准的（89 键），"重新渲染会改哪些容器"要到 `report` 才可见——这是 D5「容器重建范围 = compose 模型比较」的既有边界，未改契约。
+3. **失败陷阱的恢复提示与失败原因无关（待修）**：审批拒绝、方案过期、篡改、漂移都会打印 Prisma 迁移恢复四步，并因两个 trap（`lib.sh` 与 `deploy.sh`）各触发一次而重复整屏，排障时误导。属可读性缺陷，不影响判定。
+4. **漂移错误里的字段名带引号（待修）**：`changed: "services"`，原因是 jq 未加 `-r`。
