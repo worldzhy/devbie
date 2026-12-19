@@ -168,4 +168,6 @@
 
 **E. 顺序约束。** 四仓的 dev 提交可任意顺序合并；宿主运行态切换必须在四仓就绪后进行。切换前宿主不得把模板 pin 升到含本补记的提交，因为旧 CLI 仍会渲染一份不参与组合的 `compose.modules.yml`（无害，但会让诊断信息与终态不一致）。
 
+**G. 切换首个发布需要一次脚本刷新。** `deploy.sh` 的资产解包在它自己运行之后，执行的是宿主机上的旧脚本，因此第一次按三层组合发布时，旧 `deploy.sh`/`lib.sh` 仍用 `compose.modules.yml` 组合，新 `compose.framework.yml`（已无 postgres）配旧模块层会报 `depends on undefined service "postgres"`。2026-12-19 实测：staging 与 prod 各手工执行一次「从新镜像解包 scripts + compose.framework.yml + Caddyfile.tmpl、删除 compose.modules.yml」后，`deploy.sh` 重启即成功（staging 与 prod 均通过就绪门，redis 未被重建、其余存储各重建一次）。此后发布不再需要该步骤；操作步骤记录在 nightwatch-backend 的 production-runbook「一次性脚本刷新」节。
+
 **F. 与前面补记的关系。** 本补记取代 ADR-008 镜像引用补记中"复制到 env 文件"的表述，以及本 ADR 落地步骤 1–3 的实现口径；D1–D3、D5 与迁移触发条款不变。
