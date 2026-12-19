@@ -1,6 +1,6 @@
 # ADR-094: 发布变更方案契约与 plan / approve / apply 三个动作
 
-状态：提议中
+状态：已采纳（2026-12-19 用户拍板落地；newbie-starter 已实现 `--plan` / `--apply` 与 release-notes 契约）
 日期：2026-12-19
 
 ## 背景
@@ -69,3 +69,10 @@
 - `newbie-starter`：`deploy.sh` 增 `--plan` / `--apply`；方案计算从 dry-run 文本解析改为 compose 模型比较且失败即失败；新增 `release-notes/` 与 schema 说明；`deploy/test` 增三条行为测试（计划生成、拒绝过期、拒绝状态漂移）。
 - 宿主：`env.config.json` 增 `approvalRequired`；runbook 增"如何看方案、如何执行 apply"一节。
 - 未定/待落地：卡片回调网关（平台阶段）；服务账号调用 `workflow_dispatch` 的权限需实测；staging 是否也出方案（建议出、不阻塞）需拍板；`approvalRequired` 的默认值需拍板。
+
+## 落地记录（2026-12-19）
+
+- `newbie-starter`：`deploy/scripts/lib.sh` 新增方案计算（compose 模型哈希比较、镜像内迁移 vs 库内历史、secret 键 × 各服务 env 面）、`planId` 内容寻址、过期/重放/状态漂移/审批校验；`deploy.sh` 新增 `--plan` / `--apply <planId>`，无参整栈收敛保持；`deploy/test/release-plan.test.sh` 覆盖计划生成、过期拒绝、状态漂移、重放与审批。
+- 拍板项：`env.config.json:approvalRequired` 缺省 `true`（fail closed，未声明即要求审批；无需审批的宿主必须显式写 `false`，staging 如此，prod 保持 `true`）；方案有效期默认 1 小时，`DEPLOY_PLAN_TTL_SECONDS` 可调；staging 与 prod 走同一命令，是否由流水线调用属宿主编排。
+- 平台阶段未启动：卡片回调网关与 `workflow_dispatch` 的桥接不在模板内；服务账号调用 `workflow_dispatch` 的权限仍待实测。
+- 无参收敛仍可自愈：它的 plan 只写事件日志，数据库未运行时迁移事实记为空并告警，不让"读不到"阻塞恢复；`--plan` / `--apply` 保持严格失败，因为那份方案会被当作批准依据。

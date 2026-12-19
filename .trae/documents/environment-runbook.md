@@ -119,6 +119,24 @@ docker builder prune --filter until=168h
 | crewbie | `crewbie-postgres-1` / `crewbie-redis-1`（入口 `compose/crewbie.yml`） | 数据库宿主 `127.0.0.1:3202 → 5432`，是唯一给宿主侧工具直连的例外；redis 不发布端口 |
 | crewbie | `crewbie-backend-1` / `crewbie-frontend-1`（入口 `compose/crewbie.yml`） | 控制面 API `npm run start:dev` 宿主 `3201 → 3000`；web `next dev --port 3001` 宿主 `3200 → 3001`，依赖在卷 `crewbie-web-node_modules` 里 |
 
+## 发布变更方案：plan / approve / apply（ADR-094）
+
+需要"发布前先看这次会动到什么"时，走 `deploy.sh` 的方案契约，不另写脚本、不在 CI 侧复算：
+
+```bash
+cd /opt/<app>
+scripts/deploy.sh --plan        # 只算不执行；写 release-notes/<planId>.json 并输出 planId
+DEPLOY_APPROVED_BY=<approver> DEPLOY_APPROVAL_REF=<ticket-or-run-url> \
+  scripts/deploy.sh --apply <planId>
+```
+
+- **方案即契约**：`planId = sha256(canonical JSON)`（键排序、无空白、无尾部换行），文件在 `release-notes/<planId>.json`；任何一方都能重算校验，批准的与执行的不可能是两份内容。
+- **四组事实**：`images`（服务 + `from`/`to` 完整引用）、`services`（compose 模型比较后的 `create` / `recreate` / `start` / `run`）、`migrations`（PG 待应用名、CH 待应用版本）、`env`（secret 键 × 读取它的服务，不含值）。不含提交列表，提交看 CI run summary。
+- **事实来源**：镜像内 `prisma/migrations` 与 `clickhouse/migrations/V*.sql` 对比库内 `_prisma_migrations` / `_clickhouse_schema_migrations`；env 对比 Secrets Manager 键集与各服务解析后的 `environment`；重建范围来自 `compose config --hash` 与容器 `com.docker.compose.config-hash` label（不再解析 dry-run 文本）。任一读取失败即失败，不降级成空方案。
+- **`--apply` 的拒绝条件**（任一不满足即非零退出，且不写事件日志）：方案文件不存在；内容与 `planId` 不符；已过期（默认 1 小时，`DEPLOY_PLAN_TTL_SECONDS` 可调）；该 `planId` 已出现在 `deploy-events.jsonl`；当前 `deploy.config.json`、compose 模型、待应用迁移或 env 面与生成方案时不一致。
+- **审批是外部信号**：`env.config.json` 的 `approvalRequired` 决定 `--apply` 是否必须携带 `DEPLOY_APPROVED_BY` 与 `DEPLOY_APPROVAL_REF`（staging 显式 `false`、prod `true`；缺省 `true`，未声明即要求审批，代码里没有环境名分支）。执行记录写入 `deploy-events.jsonl` 的 `approval: {by, at, ref}`；无该字段表示该环境显式声明了不需要审批。
+- 无参 `deploy.sh` 仍是唯一发布动词；`--plan` / `--apply` 是同一收敛逻辑之上的"带方案"入口，不新增局部发布能力。栈停机（如数据库未起）时无参收敛仍可执行，此时事件日志中的迁移事实为空并告警；`--plan` / `--apply` 不会降级。
+
 ## Git 推送（三步 fallback 模板，跨仓通用）
 
 所有仓库一律 dev 分支（worldzhy-knowledge 例外直推 main），agent 直推，不留给用户。按以下模板执行，**不以 push 退出码为定论，必须 ls-remote 核对远端落地**：
