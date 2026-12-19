@@ -51,6 +51,12 @@ ADR-033 规定「每个 env 键在每个环境都必须显式声明」，但漏�
 - newbie-modules：四个 manifest 删除 9 条 `env` 与 9 条 `requires.config` 映射；代码改用常量；测试从「缺配置必须失败」改为「按常量裁剪 / 过期」。
 - nightwatch-backend：`newbie modules apply` 后 `.env.example` 少 9 行；生产 secret 中已存的 3 个存量键变成无人读取的死键（可保留也可清理，删除声明不再扩大门禁）；本轮处置的键里，部署门禁只剩 `SECURITY_EVALUATION_WEB_SCANNER_URL`。
 
+## 补记（2026-12-19）：`SLACK_API_URL` 退场
+
+- **判据**：slack 模块曾把 API base URL 声明为"可选覆盖"（`.env.example` 空值，`SlackClientConfig.slackApiUrl` 兜底 SDK 默认 `https://slack.com/api`）。没有任何宿主接 Slack 兼容网关，所有环境同值——按 D1 属"同一份代码在所有环境同值"，不是 env。
+- **代价实证**：manifest 一声明就是"每环境必填"。staging 首次发布带 chat-binding 的代码时正因此被 `newbie secrets check` 拦住，要人工补一个空键；新宿主同样会踩。
+- **落地**：`newbie-modules` 删除 `env.SLACK_API_URL` 与 `requires.config.slack.slackApiUrl`，`SlackService` 不再注入 `ConfigService`；`SlackClientConfig.slackApiUrl` 保留为纯代码注入点（测试或未来真出现网关时）。`nightwatch-backend` 重新装配后 `.env.example` 少一行，staging / prod secret 里的 `SLACK_API_URL` 按孤儿键删除（staging 89 → 88 键，prod 本就没有）。`CHAT_ACCOUNT_CREDENTIAL_KEY` 是反例：逐环境不同的密钥，继续留在 env。
+
 ## Cross-host check
 
 | 维度     | 框架 / registry 层                                            | 宿主层                                                             |
