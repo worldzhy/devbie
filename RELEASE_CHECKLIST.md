@@ -157,6 +157,20 @@ backfill that the new runtime code depends on, the backfill runs against the
   only remediation npm offers is a semver-major toolchain bump the
   dependency-major policy defers. Waived until that milestone.
 
+- `@devbie/newbie-mongo` mongoose chain — recorded 2026-12-19 while releasing
+  `@devbie/newbie-cli@1.27.0`: `npm audit --omit=dev --workspaces` reports two
+  critical findings, `mongoose` (`5.7.6 - 9.11.4`) and the `mongodb` driver it
+  pins (`>=3.3.3 <7.8.0`), for an SRV-validation flaw that can redirect
+  database traffic outside the expected domain. The workspace installs
+  `mongoose@7.8.17` (`mongodb@5.9.2`) through the new `@devbie/newbie-mongo`
+  adapter that ADR-093 moved in. Exposure: the advisory needs an
+  attacker-controlled `mongodb+srv://` lookup, while every deployment points
+  `MONGO_URL` at the in-stack `mongo` service over a plain `mongodb://`
+  connection with no SRV resolution. Remediation requires mongoose 7 → 9 plus a
+  check of `@nestjs/mongoose@12`'s supported range, which the dependency-major
+  policy defers to a dedicated milestone (logged in the backlog). Waived until
+  then; drop this entry when the milestone lands.
+
 - `@devbie/newbie-cli` glob chain — re-verified 2026-12-05 while releasing
   `@devbie/newbie-cli@1.23.0`: `npm audit fix` cleared the `cross-spawn`
   critical (command injection on Windows, indirect), leaving 3 findings —

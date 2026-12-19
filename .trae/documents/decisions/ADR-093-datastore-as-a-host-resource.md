@@ -168,4 +168,18 @@
 
 **E. 顺序约束。** 四仓的 dev 提交可任意顺序合并；宿主运行态切换必须在四仓就绪后进行。切换前宿主不得把模板 pin 升到含本补记的提交，因为旧 CLI 仍会渲染一份不参与组合的 `compose.modules.yml`（无害，但会让诊断信息与终态不一致）。
 
+**G. 切换首个发布需要一次脚本刷新。** `deploy.sh` 的资产解包在它自己运行之后，执行的是宿主机上的旧脚本，因此第一次按三层组合发布时，旧 `deploy.sh`/`lib.sh` 仍用 `compose.modules.yml` 组合，新 `compose.framework.yml`（已无 postgres）配旧模块层会报 `depends on undefined service "postgres"`。2026-12-19 实测：staging 与 prod 各手工执行一次「从新镜像解包 scripts + compose.framework.yml + Caddyfile.tmpl、删除 compose.modules.yml」后，`deploy.sh` 重启即成功（staging 与 prod 均通过就绪门，redis 未被重建、其余存储各重建一次）。此后发布不再需要该步骤；操作步骤记录在 nightwatch-backend 的 production-runbook「一次性脚本刷新」节。
+
 **F. 与前面补记的关系。** 本补记取代 ADR-008 镜像引用补记中"复制到 env 文件"的表述，以及本 ADR 落地步骤 1–3 的实现口径；D1–D3、D5 与迁移触发条款不变。
+
+## 补记（2026-12-19）：D4/D5 的落位与前端 env 面的宿主扩展点
+
+D5 要求的三条断言按"谁观测得到"落位，决策正文不变：
+
+- **env 面白名单**（`doctor`，静态）：`compose.datastores.yml` 里每个引擎服务——含框架必需的 `postgres` 及其 `<key>-migrate`——必须用显式 `environment`，且其中 `${…}` 引用的键集合与该引擎的容器契约**相等**（不是子集）；出现 `env_file` 直接判错。宿主私有服务（备份助手一类）不在引擎契约内，跳过。实现见 `packages/newbie-cli/src/core/datastore-compose.ts`。
+- **运行中容器不得携带部署管道键**（`deploy.sh`，运行态）：`doctor` 在本仓运行，看不到实例上的容器，该断言落在收敛后的就绪门（`assert_no_plumbing_env`），失败即发布失败并列出 `<服务>:<键>`。
+- **compose 模型不变性**（`deploy/test/compose-env.test.sh`）：以 `docker compose config --format json` 断言"换一条镜像引用只影响该服务"与"后端专属应用键不进入 postgres / caddy / frontend"。
+
+同时补齐 D4 的收窄：`postgres` 只读 `POSTGRES_*` 三键、`postgres-migrate` 只读 `PRISMA_DATABASE_URL`、`clickhouse-migrate` 只读四个连接键、`clickhouse-backup` 不再读整份 `.env`、`penetration-runner` 只读三个部署键（代理地址是固定栈内地址；端口、轮询间隔、egress 网络与容器 id 保留代码默认值，不注入——空串会让 `??` 默认失效）。前端容器的运行时键按归属拆开：绑定与前端框架自身的上报契约（`PORT` / `HOSTNAME` / `HEARTBEAT_*`）留在框架层，产品键由宿主在 `compose.application.yml` 的 framework 块里以 `frontend: environment:` 追加——与补记 C 同形的扩展点，框架文件因此仍不含宿主词汇。`backend` 与 `db-seed` 保留 `env_file`：它们的配置面就是应用键（D2 的例外）。
+
+落位后的可见行为：一次普通后端发布只重建 backend 家族；某个应用键变化不再重建 postgres、前端与各 migrator。

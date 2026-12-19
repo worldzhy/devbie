@@ -81,13 +81,19 @@ describe("datastore resource wiring", () => {
 });
 
 describe("datastore compose validation", () => {
-  const block = (key: string, extra = ""): string => `  ${key}:
+  /** `${KEY}` — spelled out so the fixture stays readable inside templates. */
+  const ref = (key: string): string => "$" + "{" + key + "}";
+
+  const envBlock = (keys: readonly string[]): string =>
+    keys.length === 0
+      ? "    environment: []\n"
+      : "    environment:\n" + keys.map((key) => `      ${key}: "${ref(key)}"\n`).join("");
+
+  const block = (key: string, env: readonly string[] = [], extra = ""): string => `  ${key}:
     image: "engine:1"
     volumes:
       - "./data/${key}:/data"
-    environment:
-      KEY: "value"
-    healthcheck:
+${envBlock(env)}    healthcheck:
       test: ["CMD", "true"]
     labels:
       "newbie.backup-engine": "${key}"
@@ -95,22 +101,62 @@ describe("datastore compose validation", () => {
     # limits: none
 ${extra}`;
 
+  /** postgres is framework-required, so every fixture carries it and its migrator. */
+  const postgres = (extra = ""): string =>
+    `services:\n${block("postgres", ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"])}` +
+    `  postgres-migrate:\n    image: "backend:1"\n${envBlock(["PRISMA_DATABASE_URL"])}${extra}`;
+
   it("accepts a service stating all seven facts", () => {
-    const yaml = `services:\n${block("redis")}`;
+    const yaml = `${postgres()}${block("redis")}`;
     assert.deepEqual(validateDatastoreCompose(yaml, ["redis"]), []);
   });
 
   it("accepts a sibling migrator instead of the migrate comment", () => {
-    const service = block("clickhouse").replace("    # migrate: none\n", "");
-    const yaml = `services:\n${service}  clickhouse-migrate:\n    image: "backend:1"\n`;
+    const service = block("clickhouse", ["CLICKHOUSE_DB", "CLICKHOUSE_USER", "CLICKHOUSE_PASSWORD"]).replace(
+      "    # migrate: none\n",
+      "",
+    );
+    const yaml = `${postgres()}${service}  clickhouse-migrate:\n    image: "backend:1"\n`;
     assert.deepEqual(validateDatastoreCompose(yaml, ["clickhouse"]), []);
   });
 
   it("names the missing facts and unknown services", () => {
-    const yaml = `services:\n  redis:\n    image: "redis:8"\n`;
+    const yaml = `services:\n${postgres()}  redis:\n    image: "redis:8"\n`;
     const findings = validateDatastoreCompose(yaml, ["redis", "mongo"]);
     assert.equal(findings.length, 2);
     assert.match(findings[0].message, /service 'redis' does not state: volumes, environment, healthcheck/);
     assert.match(findings[1].message, /defines no 'mongo' service/);
+  });
+
+  it("requires postgres even when resources[] does not mention it", () => {
+    const findings = validateDatastoreCompose('services:\n  redis:\n    image: "redis:8"\n', ["redis"]);
+    assert.ok(findings.some((finding) => finding.service === "postgres"));
+  });
+
+  it("accepts the engine contract on the postgres pair", () => {
+    assert.deepEqual(validateDatastoreCompose(postgres(), []), []);
+  });
+
+  it("rejects keys outside the engine contract and keys it omits", () => {
+    const yaml = `services:\n${block("postgres", [
+      "POSTGRES_USER",
+      "POSTGRES_DB",
+      "LLM_API_KEY",
+    ])}  postgres-migrate:\n    image: "backend:1"\n${envBlock(["PRISMA_DATABASE_URL"])}`;
+    const findings = validateDatastoreCompose(yaml, []);
+    assert.equal(findings.length, 1);
+    assert.match(findings[0].message, /not allowed: LLM_API_KEY/);
+    assert.match(findings[0].message, /not declared: POSTGRES_PASSWORD/);
+  });
+
+  it("rejects env_file on an engine service", () => {
+    const yaml = `services:\n  postgres:\n    image: "postgres:16"\n    env_file:\n      - ./.env\n`;
+    const findings = validateDatastoreCompose(yaml, []);
+    assert.ok(findings.some((finding) => /reads its env from env_file/.test(finding.message)));
+  });
+
+  it("leaves host-private services outside the engine contract", () => {
+    const yaml = `services:\n${postgres()}  clickhouse-backup:\n    image: "helper:1"\n    env_file:\n      - ./.env\n    environment:\n      S3_BUCKET: "x"\n`;
+    assert.deepEqual(validateDatastoreCompose(yaml, []), []);
   });
 });
