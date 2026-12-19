@@ -3,13 +3,19 @@ import path from "node:path";
 
 import { envValues, parseEnv } from "../core/env-file";
 import { ENV_PATH } from "../constants/paths";
+import type { DatastoreResource } from "../core/resource-registry";
 import { readInstalledManifest } from "./module-install";
 
 /**
- * Collect missing .env variables per installed module.
- * Returns a map moduleKey -> missing keys. Empty map means everything is set.
+ * Collect missing .env variables per installed module and per declared
+ * datastore resource.
+ * Returns a map key -> missing keys. Empty map means everything is set.
  */
-export async function collectMissingEnv(cwd: string, enabledKeys: string[]): Promise<Record<string, string[]>> {
+export async function collectMissingEnv(
+  cwd: string,
+  enabledKeys: string[],
+  resources: readonly DatastoreResource[] = [],
+): Promise<Record<string, string[]>> {
   let raw = "";
   try {
     raw = await fs.readFile(path.resolve(cwd, ENV_PATH), "utf8");
@@ -26,6 +32,11 @@ export async function collectMissingEnv(cwd: string, enabledKeys: string[]): Pro
 
     const absent = Object.keys(manifest.requires.env).filter((envKey) => !present.has(envKey));
     if (absent.length > 0) missing[key] = absent;
+  }
+
+  for (const resource of resources) {
+    const absent = Object.keys(resource.env).filter((envKey) => !present.has(envKey));
+    if (absent.length > 0) missing[resource.key] = absent;
   }
 
   return missing;

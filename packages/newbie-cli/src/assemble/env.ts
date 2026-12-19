@@ -15,6 +15,7 @@ import {
 } from "../core/env-file";
 import { ENV_EXAMPLE_PATH, ENV_PATH } from "../constants/paths";
 import { EnvDeclaration, ModuleManifest } from "../core/module-manifest";
+import { DatastoreResource } from "../core/resource-registry";
 import { IssueBag, reportIssue } from "../lib/issues";
 import { readInstalledManifest } from "../lib/module-install";
 import { Sink } from "../lib/sink";
@@ -84,8 +85,10 @@ export async function assembleEnv(params: {
   removed: string[];
   /** Module keys that stay enabled after this change. */
   enabled: string[];
+  /** Datastore resources the host declared (ADR-093 D1). */
+  resources: DatastoreResource[];
 }): Promise<void> {
-  const { cwd, sink, issues, added, removed, enabled } = params;
+  const { cwd, sink, issues, added, removed, enabled, resources } = params;
 
   let raw = "";
   try {
@@ -128,6 +131,17 @@ export async function assembleEnv(params: {
       owned[envKey] = migrated.get(envKey) ?? example;
     }
     lines = upsertEnvSection(lines, sectionTitle(key), owned);
+  }
+
+  // Datastore resources contribute their own connection keys: the adapter
+  // packages read them through the generated config block (ADR-093 D3).
+  for (const resource of resources) {
+    const owned: Record<string, string> = {};
+    for (const [envKey, example] of Object.entries(envExampleValues(resource.env))) {
+      if (!ownsEnvKey(declarers, envKey, resource.key)) continue;
+      owned[envKey] = migrated.get(envKey) ?? example;
+    }
+    lines = upsertEnvSection(lines, sectionTitle(resource.key), owned);
   }
 
   // Variables still declared by an enabled module must survive even when a
@@ -175,12 +189,15 @@ export async function assembleEnvExample(params: {
   sink: Sink;
   issues: IssueBag;
   enabled: string[];
+  /** Datastore resources the host declared (ADR-093 D1). */
+  resources: DatastoreResource[];
 }): Promise<void> {
-  const { cwd, sink, issues, enabled } = params;
+  const { cwd, sink, issues, enabled, resources } = params;
 
   const decoration = "# ----------------------------------------------------------------------------------";
   const sectionLines: string[] = [];
   const { manifests, declarers } = await readEnvOwnership(cwd, enabled);
+  const sections = new Map<string, [string, string][]>();
   for (const key of [...enabled].sort(compareStrings)) {
     const manifest = manifests.get(key) ?? null;
     if (manifest === null) {
@@ -192,6 +209,19 @@ export async function assembleEnvExample(params: {
     // A module whose declared keys are all owned by earlier declarers renders
     // no section; modules declaring no env keep their (empty) header as before.
     if (entries.length === 0 && Object.keys(declared).length > 0) continue;
+    sections.set(key, entries);
+  }
+  for (const resource of resources) {
+    const entries = Object.entries(envExampleValues(resource.env)).filter(([envKey]) =>
+      ownsEnvKey(declarers, envKey, resource.key),
+    );
+    if (entries.length > 0) sections.set(resource.key, entries);
+  }
+
+  // One canonical order across modules and resources (ADR-005): the same
+  // declared set always renders byte-identical content.
+  for (const key of [...sections.keys()].sort(compareStrings)) {
+    const entries = sections.get(key)!;
     sectionLines.push(decoration, `# ! ${sectionTitle(key)} variables`, decoration);
     entries.sort(([a], [b]) => compareStrings(a, b));
     for (const [envKey, value] of entries) {

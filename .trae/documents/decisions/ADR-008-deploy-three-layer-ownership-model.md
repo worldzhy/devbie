@@ -1,6 +1,6 @@
 # ADR-008: deploy/ 三层所有权模型与模块部署资产渲染
 
-状态：已采纳（2026-10-21；D1 中 compose.application.yml「宿主所有、永不被工具触碰」条款由 ADR-032 取代）
+状态：已采纳（2026-10-21；D1 中 compose.application.yml「宿主所有、永不被工具触碰」条款由 ADR-032 取代；D1 的分层依据与 D3 的 datastore 注册表渲染由 ADR-093 取代，见文末补记）
 日期：2026-10-21
 关联：实现 ADR-006 实施顺序 #3（UI 数据化）、#4（B2 渲染器）、#5（脚本去重）；Caddyfile 渲染规则回填 ADR-006/ADR-007 的 handle 约定。
 
@@ -133,3 +133,15 @@ D1 的 `compose.framework.yml` 补记前用 `${ECR_REPOSITORY_PREFIX}/${APP_NAME
 补记：带镜像的服务一律使用一条完整引用变量——`${BACKEND_IMAGE}`、`${WEB_SCANNER_IMAGE}`、`${PENETRATION_RUNNER_IMAGE}`、`${FRONTEND_IMAGE}`；前缀、应用名与标签不再在 compose 里拼装。变量值由 `render-env.sh` 从 `deploy.config.json` 原样复制：标签与 digest 对 compose 是同一类东西，一个不透明引用。
 
 影响面（均属框架层，宿主禁止直改）：`deploy/compose.framework.yml`、`deploy/compose.application.yml` 随 newbie-starter 下发给两个宿主与 crewbie-control；`deploy/compose.modules.yml` 由 devbie 内 `newbie assemble` 的渲染器产出，渲染器同步改。本补记不改变 D1 的文件所有权划分。
+
+## 补记（2026-12-19）：数据存储归资源
+
+D1 的分层依据建立在"框架服务 / 模块派生服务"之上，把"有状态"这一属性分给了两个机制：框架必需的走手写特权路径（postgres），可选依赖的走模块派生路径（mongo / redis / clickhouse）。ADR-093 改判：数据存储是资源，与无状态模块正交；服务定义归宿主 `compose.datastores.yml`（四段同构、七项必填），代码适配器归框架 npm 包（`@devbie/newbie-<engine>`），模块不再产生服务。
+
+逐条去留：
+
+- **D1：分层依据被取代**——由"框架 / 模块 / 宿主"改为"框架 / 资源 / 宿主"；`compose.modules.yml` 退场，`compose.datastores.yml` 登场；无状态框架服务仍留在 `compose.framework.yml`。
+- **D2：保留**——层名与 rank（`datastore < infrastructure < capability < feature`）对剩余三层继续生效；`datastore` 层名此后没有实例。
+- **D3：被取代**——datastore 注册表不再是渲染真源；注册表随三个模块一并删除，`layer: datastore` 守卫退场。
+- **D5：保留**——`backup.sh` 仍按 label 发现引擎，label 改由宿主清单静态写在服务上，机制不变。
+- 2026-12-17 的镜像引用补记继续有效（完整引用变量仍由 `render-env.sh` 写入，但落点从 `.env` 改为 `.env.deploy`，见 ADR-093 D4）。

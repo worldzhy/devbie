@@ -6,9 +6,11 @@
  * never on a higher layer. `module-hub` is framework-special: it carries no
  * layer, may depend on any module, and must not be depended upon by layered
  * modules.
+ *
+ * Since ADR-093 a datastore is a host resource, not a registry module, so the
+ * `datastore` layer has no instances left. The rank stays in place: it keeps
+ * describing where an engine would sit if one ever came back.
  */
-
-import { isRegisteredDatastore } from "./datastore-registry";
 
 export type ModuleLayer = "datastore" | "infrastructure" | "capability" | "feature";
 
@@ -103,18 +105,6 @@ export function lintModuleLayers(modules: LayeredModule[]): LayerLintFinding[] {
         level: "error",
         module: mod.key,
         message: `unknown layer '${mod.layer}' (expected one of: ${MODULE_LAYERS.join(", ")})`,
-      });
-    }
-  }
-
-  // Datastore modules must be listed in the CLI datastore registry, which
-  // owns their deploy runtime values (ADR-008 D3; "unlisted = error").
-  for (const mod of modules) {
-    if (mod.layer === "datastore" && !isRegisteredDatastore(mod.key)) {
-      findings.push({
-        level: "error",
-        module: mod.key,
-        message: `datastore module '${mod.key}' is not listed in the CLI datastore registry`,
       });
     }
   }

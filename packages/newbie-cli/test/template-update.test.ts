@@ -67,8 +67,8 @@ describe("TEMPLATE_FILES ownership registry (ADR-009 D4)", () => {
     const count = (ownership: string) => TEMPLATE_FILES.filter((f) => f.ownership === ownership).length;
     assert.equal(count("framework-whole-file"), 13);
     assert.equal(count("framework-marker-block"), 4);
-    assert.equal(count("generated"), 3);
-    assert.equal(count("template-shipped-host-owned"), 19);
+    assert.equal(count("generated"), 2);
+    assert.equal(count("template-shipped-host-owned"), 20);
   });
 
   it("ships the framework deploy stack as whole-file entries", () => {

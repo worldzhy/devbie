@@ -26,8 +26,15 @@ export const ENV_EXAMPLE_PATH = ".env.example";
 export const NEST_CLI_JSON = "nest-cli.json";
 export const PACKAGE_JSON_PATH = "package.json";
 
-/** Generated module-layer compose file (ADR-008 D1), rendered by assemble. */
+/**
+ * Retired module-layer compose file (ADR-008 D1, superseded by ADR-093): no
+ * longer rendered, only removed when a project still carries the generated
+ * copy. Datastore services live in the host-owned deploy/compose.datastores.yml.
+ */
 export const DEPLOY_COMPOSE_MODULES = "deploy/compose.modules.yml";
+
+/** Host-owned datastore layer (ADR-093 D2); scaffolded once, never rendered. */
+export const DEPLOY_DATASTORES = "deploy/compose.datastores.yml";
 
 /** Layout of the newbie-modules registry monorepo. */
 export const REGISTRY_MODULES_DIR = "packages/modules";

@@ -4,11 +4,19 @@ import figlet from "figlet";
 import { bold, cyan, gray, green, red, yellow } from "colorette";
 import { MODULES_DIR, MODULES_JSON, moduleKeys } from "@devbie/modules-state";
 
-import { MODULES_CONFIG_TS, MODULES_MODULE_TS, PRISMA_SCHEMA_MAIN, PRISMA_SCHEMA_MODELS_DIR } from "../constants/paths";
+import {
+  MODULES_CONFIG_TS,
+  MODULES_MODULE_TS,
+  PRISMA_SCHEMA_MAIN,
+  PRISMA_SCHEMA_MODELS_DIR,
+  DEPLOY_DATASTORES,
+} from "../constants/paths";
+import { validateDatastoreCompose } from "../core/datastore-compose";
 import { diffSnapshots } from "../core/drift";
 import { filesToSnapshot, lockEntryFor } from "../core/module-lock";
 import { findMissingEnabledModules } from "../core/module-closure";
 import { moduleSchemaNamespace, readDatasourceSchemas } from "../core/prisma-schema";
+import { DATASTORE_RESOURCES, knownResources, unknownResources } from "../core/resource-registry";
 import { collectMissingEnv } from "../lib/check";
 import { CliError, fileExists } from "@devbie/cli-kit";
 import { snapshotInstalledModule } from "../lib/drift";
@@ -81,6 +89,62 @@ export async function runDoctor(options: DoctorOptions): Promise<void> {
     }
   }
 
+  // [check 2b] datastore resources (ADR-093): declared here, wired by the CLI,
+  // defined only in the host-owned compose layer.
+  for (const key of unknownResources(state.resources)) {
+    error(
+      `${MODULES_JSON} declares unknown datastore resource '${key}'; known resources: ${Object.keys(
+        DATASTORE_RESOURCES,
+      ).join(", ")}.`,
+    );
+  }
+  const resources = knownResources(state.resources);
+  let declaredDependencies = new Set<string>();
+  try {
+    const pkg = JSON.parse(await fs.readFile(path.resolve(cwd, "package.json"), "utf8")) as {
+      dependencies?: Record<string, string>;
+    };
+    declaredDependencies = new Set(Object.keys(pkg.dependencies ?? {}));
+  } catch {
+    notice("package.json unreadable; datastore package checks skipped.");
+  }
+  for (const resource of resources) {
+    if (!declaredDependencies.has(resource.packageName)) {
+      error(
+        `${resource.key}: ${resource.packageName} is missing from package.json; run 'newbie modules apply' to install the adapter.`,
+      );
+    }
+    if (await fileExists(cwd, `${MODULES_DIR}/${resource.key}`)) {
+      error(
+        `${resource.key}: ${MODULES_DIR}/${resource.key} still exists; datastores are resources now (ADR-093), not copied modules — delete the directory and import ${resource.packageName} instead.`,
+      );
+    }
+  }
+  for (const resource of Object.values(DATASTORE_RESOURCES)) {
+    if (!declaredDependencies.has(resource.packageName)) continue;
+    if (resources.some((declared) => declared.key === resource.key)) continue;
+    error(
+      `${resource.packageName} is installed but '${resource.key}' is not listed in ${MODULES_JSON} resources; declare it or remove the dependency.`,
+    );
+  }
+  if (resources.length > 0) {
+    const compose = await fs.readFile(path.resolve(cwd, DEPLOY_DATASTORES), "utf8").catch(() => null);
+    if (compose === null) {
+      error(
+        `${DEPLOY_DATASTORES} is missing; a host running ${resources
+          .map((resource) => resource.key)
+          .join(", ")} defines those services there (ADR-093 D2).`,
+      );
+    } else {
+      for (const finding of validateDatastoreCompose(
+        compose,
+        resources.map((resource) => resource.key),
+      )) {
+        error(finding.message);
+      }
+    }
+  }
+
   // [check 3] generated wiring
   if (!(await fileExists(cwd, MODULES_MODULE_TS))) {
     error(`Generated ${MODULES_MODULE_TS} is missing; run 'newbie modules apply'.`);
@@ -91,7 +155,7 @@ export async function runDoctor(options: DoctorOptions): Promise<void> {
 
   // [check 4] per-module state
   const moduleGraph = new Map<string, readonly string[]>();
-  const missingEnv = await collectMissingEnv(cwd, keys);
+  const missingEnv = await collectMissingEnv(cwd, keys, resources);
   const datasourceContent = await fs.readFile(path.resolve(cwd, PRISMA_SCHEMA_MAIN), "utf8").catch(() => null);
   const datasourceSchemas = datasourceContent ? readDatasourceSchemas(datasourceContent) : null;
   if (datasourceContent && datasourceSchemas === null) {

@@ -4,6 +4,7 @@ import prettier from "prettier";
 
 import { MODULES_CONFIG_TS, MODULES_MODULE_TS } from "../constants/paths";
 import { collectEnvReferences, moduleImportLine, ModuleManifest } from "../core/module-manifest";
+import { DatastoreResource } from "../core/resource-registry";
 import { IssueBag, reportIssue } from "../lib/issues";
 import { readInstalledManifest } from "../lib/module-install";
 import { Sink } from "../lib/sink";
@@ -27,13 +28,16 @@ const EMPTY_CONFIG_TEMPLATE = `${DO_NOT_EDIT_HEADER}import {registerAs} from '@n
 export default registerAs('modules', () => ({}));
 `;
 
-function moduleTemplate(entries: { key: string; manifest: ModuleManifest }[]): string {
-  const hasConfigService = entries.length > 0;
+function moduleTemplate(entries: { key: string; manifest: ModuleManifest }[], resources: DatastoreResource[]): string {
+  const hasConfigService = entries.length > 0 || resources.length > 0;
   const importCode = [
     `import {Global, Module} from '@nestjs/common';`,
     hasConfigService
       ? `import ModulesConfiguration from './modules.config';\nimport {ConfigModule} from '@nestjs/config';`
       : "",
+    // Datastore adapters come from their own packages (ADR-093 D3): the host
+    // declares the resource, the CLI writes the import.
+    ...resources.map((resource) => `import {${resource.moduleName}} from '${resource.packageName}';`),
     ...entries.map(({ key, manifest }) => moduleImportLine(key, manifest)),
   ]
     .filter(Boolean)
@@ -41,6 +45,7 @@ function moduleTemplate(entries: { key: string; manifest: ModuleManifest }[]): s
 
   const importModuleNames = [
     hasConfigService ? `ConfigModule.forRoot({load: [ModulesConfiguration], isGlobal: true})` : "",
+    ...resources.map((resource) => resource.moduleName),
     ...entries.map(({ manifest }) => manifest.wiring.className),
   ]
     .filter(Boolean)
@@ -141,8 +146,10 @@ export async function assembleNestJsModules(params: {
   sink: Sink;
   issues: IssueBag;
   enabledKeys: string[];
+  /** Datastore resources the host declared (ADR-093 D1). */
+  resources: DatastoreResource[];
 }): Promise<void> {
-  const { cwd, sink, issues, enabledKeys } = params;
+  const { cwd, sink, issues, enabledKeys, resources } = params;
 
   const entries: { key: string; manifest: ModuleManifest }[] = [];
   for (const key of enabledKeys) {
@@ -159,16 +166,21 @@ export async function assembleNestJsModules(params: {
     await formatGeneratedFile(
       cwd,
       MODULES_MODULE_TS,
-      entries.length > 0 ? moduleTemplate(entries) : EMPTY_MODULE_TEMPLATE,
+      entries.length > 0 || resources.length > 0 ? moduleTemplate(entries, resources) : EMPTY_MODULE_TEMPLATE,
     ),
   );
 
+  // Resource config blocks win over module blocks: the datastore key is owned
+  // by the resource registry, so a business module cannot shadow it.
   let configs: Record<string, unknown> = {};
   for (const { key, manifest } of entries) {
     const manifestConfigs = manifest.requires?.config ?? {};
     assertUnwrappableExpressions(manifestConfigs, `${key}: requires.config`);
     reportUnusedEnvKeys(manifest, issues, sink);
     configs = { ...configs, ...manifestConfigs };
+  }
+  for (const resource of resources) {
+    configs = { ...configs, [resource.key]: resource.config };
   }
 
   await sink.writeText(

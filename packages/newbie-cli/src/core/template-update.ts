@@ -106,7 +106,10 @@ export const TEMPLATE_FILES: readonly TemplateFile[] = [
   // Assembly products; rendered by `newbie modules apply` / `newbie modules update`.
   { path: "src/modules/modules.config.ts", ownership: "generated" },
   { path: "src/modules/modules.module.ts", ownership: "generated" },
-  { path: "deploy/compose.modules.yml", ownership: "generated" },
+
+  // Datastore layer (ADR-093 D2): the template ships an initial copy and never
+  // overwrites an existing one — the services a host runs are host decisions.
+  { path: "deploy/compose.datastores.yml", ownership: "template-shipped-host-owned" },
 
   // Shipped once by `newbie create`; the host owns them afterwards.
   { path: "package.json", ownership: "template-shipped-host-owned" },

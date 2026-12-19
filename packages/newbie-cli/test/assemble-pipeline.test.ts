@@ -237,6 +237,7 @@ describe("assembleEnv", () => {
       added: [],
       removed: ["alpha"],
       enabled: ["beta"],
+      resources: [],
     });
 
     const raw = await fs.readFile(path.join(cwd, ".env"), "utf8");
@@ -266,6 +267,7 @@ describe("assembleEnv", () => {
       added: ["alpha"],
       removed: [],
       enabled: ["alpha"],
+      resources: [],
     });
 
     const raw = await fs.readFile(path.join(cwd, ".env"), "utf8");
@@ -297,6 +299,7 @@ describe("assembleEnv", () => {
       added: ["alpha", "beta"],
       removed: [],
       enabled: ["alpha", "beta"],
+      resources: [],
     });
 
     const raw = await fs.readFile(path.join(cwd, ".env"), "utf8");
@@ -335,6 +338,7 @@ describe("assembleEnv", () => {
       added: [],
       removed: [],
       enabled: ["alpha", "beta"],
+      resources: [],
     });
 
     const raw = await fs.readFile(path.join(cwd, ".env"), "utf8");
@@ -367,6 +371,7 @@ describe("assembleEnv", () => {
       sink: createSink(cwd, false),
       issues,
       enabled: ["alpha", "beta"],
+      resources: [],
     });
 
     const raw = await fs.readFile(path.join(cwd, ".env.example"), "utf8");

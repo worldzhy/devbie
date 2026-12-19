@@ -11,6 +11,7 @@ import {
 } from "../core/dependency-plan";
 import { PACKAGE_JSON_PATH } from "../constants/paths";
 import { ModuleManifest } from "../core/module-manifest";
+import { DATASTORE_RESOURCES, DatastoreResource } from "../core/resource-registry";
 import { IssueBag, reportIssue } from "../lib/issues";
 import { readInstalledManifest } from "../lib/module-install";
 import { Sink } from "../lib/sink";
@@ -45,11 +46,23 @@ export async function assembleDependencies(params: {
   added: string[];
   removed: string[];
   enabled: string[];
+  /** Datastore resources the host declared (ADR-093 D1). */
+  resources: DatastoreResource[];
   /** Packages this CLI installed earlier; only they may be uninstalled. */
   managed?: ManagedDependencies;
 }): Promise<ManagedDependencies> {
-  const { cwd, sink, issues, removed, enabled, managed } = params;
+  const { cwd, sink, issues, removed, enabled, resources, managed } = params;
   const emptyManaged: ManagedDependencies = { dependencies: [], devDependencies: [] };
+
+  // A declared resource is a package dependency the host never writes by hand:
+  // the adapter ships with the engine (ADR-093 D3).
+  const resourceDeclarations = resources.map((resource) => ({
+    dependencies: { [resource.packageName]: resource.packageRange },
+  }));
+  const declaredResourceKeys = new Set(resources.map((resource) => resource.key));
+  const droppedResourceDeclarations = Object.values(DATASTORE_RESOURCES)
+    .filter((resource) => !declaredResourceKeys.has(resource.key))
+    .map((resource) => ({ dependencies: { [resource.packageName]: resource.packageRange } }));
 
   // [step 1] Reconcile dependencies of ALL enabled modules against
   // package.json. Scoping this to the enabled set (instead of only newly
@@ -74,10 +87,13 @@ export async function assembleDependencies(params: {
     devDependencies: addDevSpecs,
     conflicts,
   } = planDependencyInstalls(
-    enabledDeclarations.map((m) => ({
-      dependencies: m.requires?.dependencies,
-      devDependencies: m.requires?.devDependencies,
-    })),
+    [
+      ...enabledDeclarations.map((m) => ({
+        dependencies: m.requires?.dependencies,
+        devDependencies: m.requires?.devDependencies,
+      })),
+      ...resourceDeclarations,
+    ],
     installed,
   );
 
@@ -107,8 +123,8 @@ export async function assembleDependencies(params: {
     devDependencies: m.requires?.devDependencies,
   });
   const { dependencies: removeDeps, devDependencies: removeDevDeps } = planDependencyRemovals(
-    removedDeclarations.map(mapDecl),
-    enabledDeclarations.map(mapDecl),
+    [...removedDeclarations.map(mapDecl), ...droppedResourceDeclarations],
+    [...enabledDeclarations.map(mapDecl), ...resourceDeclarations],
   );
   const uninstallNames = filterManagedRemovals({ dependencies: removeDeps, devDependencies: removeDevDeps }, managed);
 

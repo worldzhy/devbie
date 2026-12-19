@@ -17,6 +17,9 @@ export * from "./framework.config";
 // Shared DTOs
 export * from "./common.dto";
 
+// Datastore adapter contract (the three engine adapters live in their own packages)
+export * from "./datastore/datastore.contract";
+
 // Decorators
 export * from "./decorators/cookie.decorator";
 export * from "./cors/allow-any-origin.decorator";

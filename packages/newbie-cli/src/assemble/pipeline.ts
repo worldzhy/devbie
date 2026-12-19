@@ -23,13 +23,14 @@ import { readLegacyModulePins, writeModulesState } from "../lib/modules-state";
 import { snapshotInstalledModule, snapshotPristineModule } from "../lib/drift";
 
 import { assembleDependencies } from "./dependencies";
-import { applyDeployRenders, planDeployRenders } from "./deploy";
+import { retireDeployAssets } from "./deploy";
 import { assembleEnv, assembleEnvExample } from "./env";
 import { describeMissingDependencies, expandRegistryClosure } from "./module-graph";
 import { assembleNestJsModules } from "./modules";
 import { addModules, removeModules } from "./modules-copy";
 import { assembleSchemaFiles } from "./schema";
 import { PipelineContext } from "./types";
+import { DatastoreResource, knownResources, unknownResources } from "../core/resource-registry";
 
 export interface ClosureAddition {
   key: string;
@@ -70,6 +71,22 @@ function describeClosureAdditions(
 
 function step(title: string): void {
   console.info(`\n${cyan("→")} ${title}`);
+}
+
+/**
+ * Datastore resources declared by the host (ADR-093 D1). An unknown key fails
+ * closed: the declaration promises wiring this CLI cannot produce, and
+ * dropping it silently would leave the host without its adapter.
+ */
+export function declaredResources(state: ModulesState): DatastoreResource[] {
+  const unknown = unknownResources(state.resources);
+  if (unknown.length > 0) {
+    throw new CliError(
+      `${MODULES_JSON} declares unknown datastore resource(s): ${unknown.join(", ")}. ` +
+        "Declare only resources this CLI can wire, or drop the entry.",
+    );
+  }
+  return knownResources(state.resources);
 }
 
 /** True when the recorded CLI-owned dependency set would not change. */
@@ -227,6 +244,7 @@ function assertRegistryCommitForCopy(registry: RegistryLocation, added: readonly
 export async function runSteps(ctx: PipelineContext, changes: PlannedChange): Promise<void> {
   const { cwd, sink, issues, registry, skipPrismaGenerate } = ctx;
   const { added, removed, enabledKeys } = changes;
+  const resources = declaredResources(ctx.state);
 
   if (added.length > 0) {
     assertRegistryCommitForCopy(registry, added);
@@ -248,7 +266,7 @@ export async function runSteps(ctx: PipelineContext, changes: PlannedChange): Pr
   }
 
   step("Update environment variables");
-  await assembleEnv({ cwd, sink, issues, added, removed, enabled: enabledKeys });
+  await assembleEnv({ cwd, sink, issues, added, removed, enabled: enabledKeys, resources });
 
   step("Update database schema");
   await assembleSchemaFiles({
@@ -262,10 +280,10 @@ export async function runSteps(ctx: PipelineContext, changes: PlannedChange): Pr
   // nest-cli.json assets are a fixed template glob (ADR-009 D2); no
   // per-module asset injection happens here, so the file stays byte-identical.
   step("Update nestjs modules");
-  await assembleNestJsModules({ cwd, sink, issues, enabledKeys });
+  await assembleNestJsModules({ cwd, sink, issues, enabledKeys, resources });
 
-  step("Update deploy assets");
-  await applyDeployRenders(sink, await planDeployRenders({ cwd, sink, issues, enabledKeys }));
+  step("Retire generated deploy assets");
+  await retireDeployAssets(sink);
 
   step("Update package dependencies");
   const managedDependencies = await assembleDependencies({
@@ -275,6 +293,7 @@ export async function runSteps(ctx: PipelineContext, changes: PlannedChange): Pr
     added,
     removed,
     enabled: enabledKeys,
+    resources,
     managed: ctx.state.managedDependencies,
   });
   if (!sink.dryRun && !sameManagedDependencies(ctx.state.managedDependencies, managedDependencies)) {
@@ -288,7 +307,7 @@ export async function runSteps(ctx: PipelineContext, changes: PlannedChange): Pr
   }
 
   step("Update .env.example");
-  await assembleEnvExample({ cwd, sink, issues, enabled: enabledKeys });
+  await assembleEnvExample({ cwd, sink, issues, enabled: enabledKeys, resources });
 }
 
 export async function applyPlanned(ctx: PipelineContext, changes: PlannedChange): Promise<void> {

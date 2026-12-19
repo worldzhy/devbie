@@ -1,0 +1,51 @@
+{
+  "name": "@devbie/newbie-mongo",
+  "version": "1.0.0",
+  "description": "newbie datastore adapter for MongoDB (shared connection, model registry, health probe, no migrations)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/worldzhy/devbie.git",
+    "directory": "packages/newbie-mongo"
+  },
+  "author": "worldzhy",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "clean": "rimraf dist",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "@nestjs/mongoose": "^12.0.2",
+    "mongoose": "^7.8.12"
+  },
+  "peerDependencies": {
+    "@devbie/newbie": "^1.22.0",
+    "@nestjs/common": "^11.0.0 || ^12.0.0",
+    "@nestjs/config": "^4.0.0 || ^12.0.0"
+  },
+  "devDependencies": {
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/config": "^12.1.1",
+    "@types/node": "^22.20.8",
+    "rimraf": "^6.1.4",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

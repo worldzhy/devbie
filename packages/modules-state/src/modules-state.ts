@@ -35,6 +35,12 @@ export interface ModulesState {
     sourceCommit?: string | null;
   } | null;
   modules: ModuleRecord[];
+  /**
+   * Datastore resources the host runs (ADR-093 D1): the CLI generates the
+   * adapter wiring and package dependency for each one, but never defines the
+   * services — those live in the host-owned deploy/compose.datastores.yml.
+   */
+  resources?: string[];
   managedDependencies?: ManagedDependencies;
   [key: string]: unknown;
 }
@@ -88,10 +94,15 @@ export function normalizeModulesState(raw: unknown): ModulesState {
 
   const managedDependencies = normalizeManagedDependencies(data.managedDependencies);
 
+  const resources = Array.isArray(data.resources)
+    ? [...new Set(data.resources.filter((key): key is string => typeof key === "string" && key.trim().length > 0))]
+    : undefined;
+
   return {
     ...(data as object),
     registry,
     modules,
+    ...(resources ? { resources } : {}),
     ...(managedDependencies ? { managedDependencies } : {}),
   };
 }

@@ -20,7 +20,7 @@ name: nightwatch
 include:
   - path:
       - ../../nightwatch-backend/deploy/compose.framework.yml
-      - ../../nightwatch-backend/deploy/compose.modules.yml
+      - ../../nightwatch-backend/deploy/compose.datastores.yml
       - ../../nightwatch-backend/deploy/compose.application.yml
       - ../../nightwatch-backend/deploy/compose.override.dev.yml
     env_file:

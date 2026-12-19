@@ -1,0 +1,56 @@
+{
+  "name": "@devbie/newbie-clickhouse",
+  "version": "1.0.0",
+  "description": "newbie datastore adapter for ClickHouse (shared client, schema helpers, health probe, forward migrations)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/worldzhy/devbie.git",
+    "directory": "packages/newbie-clickhouse"
+  },
+  "author": "worldzhy",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./migration/migrate-cli": {
+      "types": "./dist/migration/migrate-cli.d.ts",
+      "default": "./dist/migration/migrate-cli.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "clean": "rimraf dist",
+    "test": "node --import tsx --test test/*.test.ts",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "@clickhouse/client": "^1.24.1"
+  },
+  "peerDependencies": {
+    "@devbie/newbie": "^1.22.0",
+    "@nestjs/common": "^11.0.0 || ^12.0.0",
+    "@nestjs/config": "^4.0.0 || ^12.0.0"
+  },
+  "devDependencies": {
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/config": "^12.1.1",
+    "@types/node": "^22.20.8",
+    "rimraf": "^6.1.4",
+    "tsx": "^4.19.0",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
