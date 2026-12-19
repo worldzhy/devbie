@@ -125,7 +125,7 @@ docker builder prune --filter until=168h
 
 ```bash
 cd /opt/<app>
-scripts/deploy.sh --plan        # 只算不执行；写 release-notes/<planId>.json 并输出 planId
+scripts/deploy.sh --plan        # 按 secret 渲染 .env 后算方案，写 release-notes/<planId>.json 并输出 planId
 DEPLOY_APPROVED_BY=<approver> DEPLOY_APPROVAL_REF=<ticket-or-run-url> \
   scripts/deploy.sh --apply <planId>
 ```
@@ -133,6 +133,7 @@ DEPLOY_APPROVED_BY=<approver> DEPLOY_APPROVAL_REF=<ticket-or-run-url> \
 - **方案即契约**：`planId = sha256(canonical JSON)`（键排序、无空白、无尾部换行），文件在 `release-notes/<planId>.json`；任何一方都能重算校验，批准的与执行的不可能是两份内容。
 - **四组事实**：`images`（服务 + `from`/`to` 完整引用）、`services`（compose 模型比较后的 `create` / `recreate` / `start` / `run`）、`migrations`（PG 待应用名、CH 待应用版本）、`env`（secret 键 × 读取它的服务，不含值）。不含提交列表，提交看 CI run summary。
 - **事实来源**：镜像内 `prisma/migrations` 与 `clickhouse/migrations/V*.sql` 对比库内 `_prisma_migrations` / `_clickhouse_schema_migrations`；env 对比 Secrets Manager 键集与各服务解析后的 `environment`；重建范围来自 `compose config --hash` 与容器 `com.docker.compose.config-hash` label（不再解析 dry-run 文本）。任一读取失败即失败，不降级成空方案。
+- **模型口径**（ADR-094 补记 C）：`.env` 只是 secret 的渲染缓存，`--plan` / `--apply` 都在算模型前先按 secret 重新渲染它，所以 `services[]` 已包含 env 键或值变化引起的重建；批准后 secret 再变更会以"漂移"被 `--apply` 拒绝，而不是静默执行并在 `report` 里才出现。`--plan` 因此会重写 `.env` 这一个派生文件，但不收敛任何容器镜像或迁移。
 - **`--apply` 的拒绝条件**（任一不满足即非零退出，且不写事件日志）：方案文件不存在；内容与 `planId` 不符；已过期（默认 1 小时，`DEPLOY_PLAN_TTL_SECONDS` 可调）；该 `planId` 已出现在 `deploy-events.jsonl`；当前 `deploy.config.json`、compose 模型、待应用迁移或 env 面与生成方案时不一致。
 - **审批是外部信号**：`env.config.json` 的 `approvalRequired` 决定 `--apply` 是否必须携带 `DEPLOY_APPROVED_BY` 与 `DEPLOY_APPROVAL_REF`（staging 显式 `false`、prod `true`；缺省 `true`，未声明即要求审批，代码里没有环境名分支）。执行记录写入 `deploy-events.jsonl` 的 `approval: {by, at, ref}`；无该字段表示该环境显式声明了不需要审批。
 - 无参 `deploy.sh` 仍是唯一发布动词；`--plan` / `--apply` 是同一收敛逻辑之上的"带方案"入口，不新增局部发布能力。栈停机（如数据库未起）时无参收敛仍可执行，此时事件日志中的迁移事实为空并告警；`--plan` / `--apply` 不会降级。

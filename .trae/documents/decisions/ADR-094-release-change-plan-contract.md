@@ -101,8 +101,8 @@
 
 1. **部署管道键从 secret 漏进容器（阻塞级，已修 staging）**：第一次带审批的 apply 在就绪门失败——`deployment plumbing reached the container env (ADR-093 D4): backend:APP_NAME backend:AWS_REGION … postgres:APP_NAME …`。成因不是 `--apply`：`render-env.sh` 只把 **secret 的键**写进 `.env`，而 staging secret 里长期带着孤儿键 `APP_NAME`、`AWS_REGION`，`env_file: ./.env` 的服务（backend、postgres、三个 one-shot）随即把它们带进容器。删掉这两个键（91 → 89 键）后同一方案链通过。**prod `nightwatch/prod/env` 同样带这两个键（89 键）**：新脚本就位后第一次 prod 发布会卡在同一道门，属发布前置而非本契约缺陷。
 2. **方案的服务面以实例当前 `.env` 为模型**：`503340f8…` 生成时 `.env` 还是上一代渲染（91 键），故 `services` 未预告 env 引起的重建；apply 内重新渲染 `.env` 后实际重建 5 个服务并写进 `report`。方案对 secret 键集是准的（89 键），"重新渲染会改哪些容器"要到 `report` 才可见——这是 D5「容器重建范围 = compose 模型比较」的既有边界，未改契约。
-3. **失败陷阱的恢复提示与失败原因无关（待修）**：审批拒绝、方案过期、篡改、漂移都会打印 Prisma 迁移恢复四步，并因两个 trap（`lib.sh` 与 `deploy.sh`）各触发一次而重复整屏，排障时误导。属可读性缺陷，不影响判定。
-4. **漂移错误里的字段名带引号（待修）**：`changed: "services"`，原因是 jq 未加 `-r`。
+3. **失败陷阱的恢复提示与失败原因无关（2026-12-20 已修）**：审批拒绝、方案过期、篡改、漂移都会打印 Prisma 迁移恢复四步，并因 ERR 陷阱在命令替换的子 shell 与其父 shell 各触发一次而重复整屏，排障时误导。改为：报告按运行期标记文件（`$TMPDIR/deploy-failure-$$`，子 shell 与父 shell 共享 pid）只打印一次，Prisma 恢复四步只在 `postgres-migrate` one-shot 真正失败时打印。回归测试 `deploy/test/failure-report.test.sh` 覆盖"命令替换内失败只报一次"与"非迁移失败不打恢复步骤"。
+4. **漂移错误里的字段名带引号（2026-12-20 已修）**：`changed: "services"` 应为 `changed: services`，原因是 jq 未加 `-r`；改为 `plan_changed_fields`（lib.sh，纯 jq 拼接），由 `deploy/test/release-plan.test.sh` 断言无引号。
 
 ## 补记 B（2026-12-19）：通知只发摘要，方案全量落盘
 
@@ -110,3 +110,13 @@
 - **决定**：`deploy.sh` 在 `=== deploy report ===` 之后输出 `=== deploy summary ===` 加**一行** JSON：`{planId, images, recreated[], migrations{postgres,clickhouse}, envKeys}`。宿主通知只转发这一行（拼成一句中文摘要），完整 plan/report 仍在 SSM 输出与 `deploy-events.jsonl`，方案文件仍在 `release-notes/<planId>.json`。
 - **边界**：这是通知格式化，不改方案契约与批准语义；旧脚本（无该行）或通知取不到该行时，消息自动省略"影响面"，不报错。
 - **宿主实现**：`nightwatch-backend` / `nightwatch-frontend` 各自的 `deploy.yml`、`deploy-staging.yml` 用 `sed -n '/^=== deploy summary ===$/,$p' | sed -n '2p'` 取行后由 jq 渲染，不再取 plan 区间。
+
+## 补记 C（2026-12-20）：方案的模型按重渲染后的 `.env` 计算
+
+- **问题**：D5 把"容器重建范围"定义为 compose 模型比较，而模型当时以实例上**上一代**渲染的 `.env` 为输入。`--apply` 自己会先从 secret 重渲染 `.env`，于是"批准时 `services` 为空、执行时重建 5 个容器"这种偏差只能到 `report` 才看见（发现 2）。批准依据与执行内容因此可以不一致。
+- **决定**：`.env` 是 secret 的渲染缓存，不是事实来源。`--plan` 与 `--apply` 在计算模型前都先按 secret 重渲染 `.env`（`lib.sh:render_env_file`，与 `render-env.sh` 共用同一处 transform，secret 每次运行只读一次），再比较 `compose config --hash`。由此：
+  - `services[]` 已包含 env 键或值变化引起的重建，方案与 `report` 对齐；
+  - 批准之后 secret 再发生变化，会以"状态漂移"被 `--apply` 拒绝，而不是静默执行；
+  - 计划与执行看到的是同一份模型，`--plan` 与 `--apply` 不再各自用不同代际的 `.env`。
+- **边界**：`--plan` 因此会重写 `.env` 这一个派生文件（权限 600，内容只来自 secret），但仍不拉取新镜像之外不改动任何容器、镜像、数据库或事件日志；被拒绝的 `--apply`（过期、篡改、重放、无审批）在渲染之前退出，不触碰 `.env`。无参收敛不变：它本就在重渲染之后计算方案。
+- **取证**：`deploy/test/release-plan.test.sh` 断言 render 的形态（KEY=VALUE、换行转义、600、umask 还原）；`compose-env.test.sh` 已断言"只改 backend 读的 app key 只让 backend 的解析模型变化"，即本补记依赖的 compose 行为。
