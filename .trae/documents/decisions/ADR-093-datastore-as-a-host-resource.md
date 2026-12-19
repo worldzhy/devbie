@@ -180,6 +180,6 @@ D5 要求的三条断言按"谁观测得到"落位，决策正文不变：
 - **运行中容器不得携带部署管道键**（`deploy.sh`，运行态）：`doctor` 在本仓运行，看不到实例上的容器，该断言落在收敛后的就绪门（`assert_no_plumbing_env`），失败即发布失败并列出 `<服务>:<键>`。
 - **compose 模型不变性**（`deploy/test/compose-env.test.sh`）：以 `docker compose config --format json` 断言"换一条镜像引用只影响该服务"与"后端专属应用键不进入 postgres / caddy / frontend"。
 
-同时补齐 D4 的收窄：`postgres` 只读 `POSTGRES_*` 三键、`postgres-migrate` 只读 `PRISMA_DATABASE_URL`、`clickhouse-migrate` 只读四个连接键、`clickhouse-backup` 不再读整份 `.env`。前端容器的运行时键按归属拆开：绑定与前端框架自身的上报契约（`PORT` / `HOSTNAME` / `HEARTBEAT_*`）留在框架层，产品键由宿主在 `compose.application.yml` 的 framework 块里以 `frontend: environment:` 追加——与补记 C 同形的扩展点，框架文件因此仍不含宿主词汇。`backend` 与 `db-seed` 保留 `env_file`：它们的配置面就是应用键（D2 的例外）。
+同时补齐 D4 的收窄：`postgres` 只读 `POSTGRES_*` 三键、`postgres-migrate` 只读 `PRISMA_DATABASE_URL`、`clickhouse-migrate` 只读四个连接键、`clickhouse-backup` 不再读整份 `.env`、`penetration-runner` 只读三个部署键（代理地址是固定栈内地址；端口、轮询间隔、egress 网络与容器 id 保留代码默认值，不注入——空串会让 `??` 默认失效）。前端容器的运行时键按归属拆开：绑定与前端框架自身的上报契约（`PORT` / `HOSTNAME` / `HEARTBEAT_*`）留在框架层，产品键由宿主在 `compose.application.yml` 的 framework 块里以 `frontend: environment:` 追加——与补记 C 同形的扩展点，框架文件因此仍不含宿主词汇。`backend` 与 `db-seed` 保留 `env_file`：它们的配置面就是应用键（D2 的例外）。
 
 落位后的可见行为：一次普通后端发布只重建 backend 家族；某个应用键变化不再重建 postgres、前端与各 migrator。
