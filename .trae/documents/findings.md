@@ -1206,3 +1206,23 @@ carry-over 重验（round36）：R34-13（`/iam/scopes` 权限错配）命令复
 - 反驳轮撤销 2 条初判：D2「plan/report 写到 runner 必失败」降为表述项（R112-12）；「ADR-006 与 ADR-080 写权限矛盾」撤销，仅保留 R112-02。
 - 本轮全部证据为 static 与命令计数，未连接实例取证；实例 `/opt/<app>` 私有区块与容器运行态未审。
 
+## Round 113（2026-12-20，scope=`plan`，ADR-094 三条待修项的修复批次）
+
+报告：`.trae/documents/reviews/expert-review-2026-12-20-round113-adr094-followups.md`。
+
+| ID      | 仓              | 标题                                                                                                     | 严重度 | 暴露面        | 可达性                       | 状态 |
+| ------- | --------------- | -------------------------------------------------------------------------------------------------------- | ------ | ------------- | ---------------------------- | ---- |
+| R113-01 | newbie-starter  | secret 读取失败时 `.env` 被截断为 0 字节且流程继续：`die` 在 `$(env_secret_json)` 子 shell 里，退出码被丢弃，`render_env_file` 对空输入 jq 成功退出 | P1     | template      | 系统级（AWS 限流/网络/凭证过期） | open |
+| R113-02 | newbie-starter  | 补记 C 的模型前提不成立：`config --hash` 不解析 `env_file`，容器 label 包含它，二者对 env_file 服务恒不相等 → 方案恒报 `recreate`，与 secret 内容无关 | P1     | template / ops | 任一发布操作者               | open |
+| R113-03 | newbie-starter  | "每次运行只读一次 secret"不成立：`ENV_SECRET_FETCHED` 设在命令替换的子 shell，实测一次运行 2 次 `get-secret-value` | P2     | template      | 任一次 `--plan` / `--apply`  | open |
+| R113-04 | newbie-starter  | 漂移检测对"仅 secret 值变化"不敏感（`env` 只比键集、`services` 恒为常量 `recreate`），与补记 C 承诺相反 | P2     | template / ops | 发布操作者                  | open |
+| R113-05 | newbie-starter  | `clickhouse-migrate` / `db-seed` 失败无任何恢复提示；`failure-report.test.sh` 未隔离 `TMPDIR`，标记文件落 `/tmp` 不清理 | P3     | template      | 排障者                       | open |
+| R113-06 | newbie-starter  | `release_plan_env_json` 的错误消息丢了 secret id（诊断信息退化）                                          | P3     | template      | 排障者                       | open |
+
+#### Round 113 备注
+
+- 锚点：newbie-starter `13bbfb5`、devbie `55a8e84b`，两仓 dirty=0，远端 dev 同 SHA。
+- 成立项（含阴性对照）：R113 之前的三条待修项中，失败报告单次化与漂移字段去引号两条经"旧 `lib.sh` 跑新测试 3 红"验证有效；补记 C 的能力宣称被证伪。
+- 与修复同会话（用户即席要求复核）：全部关键结论升级为 executed，本批未出现仅靠 static 的 P1。
+- 未连接 staging/prod 实例：compose 版本差异（宿主 `config --hash` 是否解析 `env_file`）待宿主实测确认，R113-02 的修复需先定口径。
+
