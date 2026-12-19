@@ -137,6 +137,7 @@ DEPLOY_APPROVED_BY=<approver> DEPLOY_APPROVAL_REF=<ticket-or-run-url> \
 - **审批是外部信号**：`env.config.json` 的 `approvalRequired` 决定 `--apply` 是否必须携带 `DEPLOY_APPROVED_BY` 与 `DEPLOY_APPROVAL_REF`（staging 显式 `false`、prod `true`；缺省 `true`，未声明即要求审批，代码里没有环境名分支）。执行记录写入 `deploy-events.jsonl` 的 `approval: {by, at, ref}`；无该字段表示该环境显式声明了不需要审批。
 - 无参 `deploy.sh` 仍是唯一发布动词；`--plan` / `--apply` 是同一收敛逻辑之上的"带方案"入口，不新增局部发布能力。栈停机（如数据库未起）时无参收敛仍可执行，此时事件日志中的迁移事实为空并告警；`--plan` / `--apply` 不会降级。
 - **secret 不得携带部署管道键**（staging 2026-12-19 实测）：`render-env.sh` 只把 secret 的键写进 `.env`，而 `env_file: ./.env` 的服务会原样继承；secret 里的 `APP_NAME`、`AWS_REGION` 之类孤儿键因此会进容器，就绪门按 ADR-093 D4 直接拒绝发布（`deployment plumbing reached the container env`）。这些键由入口脚本从 `deploy.config.json` export 供 compose 插值，不需要也不允许进 secret。
+- **通知只发摘要**（ADR-094 补记 B）：`deploy.sh` 在 `=== deploy report ===` 之后输出一行 `=== deploy summary ===`（JSON：`planId`、镜像数、实际重建服务、迁移数、env 键数）；宿主通知转发这一行，不转发整份方案。完整 plan/report 留在 SSM 输出与 `deploy-events.jsonl`。
 
 ## Git 推送（三步 fallback 模板，跨仓通用）
 

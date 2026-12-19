@@ -103,3 +103,10 @@
 2. **方案的服务面以实例当前 `.env` 为模型**：`503340f8…` 生成时 `.env` 还是上一代渲染（91 键），故 `services` 未预告 env 引起的重建；apply 内重新渲染 `.env` 后实际重建 5 个服务并写进 `report`。方案对 secret 键集是准的（89 键），"重新渲染会改哪些容器"要到 `report` 才可见——这是 D5「容器重建范围 = compose 模型比较」的既有边界，未改契约。
 3. **失败陷阱的恢复提示与失败原因无关（待修）**：审批拒绝、方案过期、篡改、漂移都会打印 Prisma 迁移恢复四步，并因两个 trap（`lib.sh` 与 `deploy.sh`）各触发一次而重复整屏，排障时误导。属可读性缺陷，不影响判定。
 4. **漂移错误里的字段名带引号（待修）**：`changed: "services"`，原因是 jq 未加 `-r`。
+
+## 补记 B（2026-12-19）：通知只发摘要，方案全量落盘
+
+- **问题**：宿主通知步把 SSM 输出里 `=== deploy plan ===` 到 `=== deploy end ===` 整块转发到飞书。方案里 `env` 组是"一个键一行 × 读取它的服务"，staging 实测 89 行，成功消息近百行、约 8–10 KB，把真正要判读的镜像、重建服务、待应用迁移三类事实埋掉；失败时还挤占失败环节与诊断尾部。
+- **决定**：`deploy.sh` 在 `=== deploy report ===` 之后输出 `=== deploy summary ===` 加**一行** JSON：`{planId, images, recreated[], migrations{postgres,clickhouse}, envKeys}`。宿主通知只转发这一行（拼成一句中文摘要），完整 plan/report 仍在 SSM 输出与 `deploy-events.jsonl`，方案文件仍在 `release-notes/<planId>.json`。
+- **边界**：这是通知格式化，不改方案契约与批准语义；旧脚本（无该行）或通知取不到该行时，消息自动省略"影响面"，不报错。
+- **宿主实现**：`nightwatch-backend` / `nightwatch-frontend` 各自的 `deploy.yml`、`deploy-staging.yml` 用 `sed -n '/^=== deploy summary ===$/,$p' | sed -n '2p'` 取行后由 jq 渲染，不再取 plan 区间。
