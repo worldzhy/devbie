@@ -228,8 +228,7 @@
 - [x] **Registry（newbie-modules）**：mongo / redis / clickhouse 目录已删，`layer: datastore` 退场，admission 条目改写为 `requires.resources`。
 - [x] **宿主（nightwatch-backend）**：`compose.datastores.yml` 四段、`src/modules/{redis,mongo,clickhouse}` 删除、三包依赖与 import codemod、CLI pin 升级完成。
 - [x] **D5 校验与 D4 收窄**（2026-12-19，ADR-093 补记）：`doctor` 的 env 白名单相等校验（含拒绝 `env_file`）、`deploy.sh` 就绪门后的部署管道键断言、`deploy/test/compose-env.test.sh`；postgres / postgres-migrate / clickhouse-migrate / clickhouse-backup / penetration-runner / frontend 收窄为显式键，前端运行时键改由宿主 framework 块声明。
-- [ ] **发布落地顺序**：本批改动要按 starter main → 宿主 `newbie template update` → devbie 发 CLI → 宿主升 pin 的顺序才到实例；届时那次发布会把 postgres、postgres-migrate、clickhouse-migrate、clickhouse-backup 与 frontend 各重建一次（env 面变化），属预期。
-- [ ] **验证取证**：staging「改一次 mongo `image` 只重建 mongo」与切换后「普通发布只重建变化服务」两条没有单独留证（首次切换证据只覆盖 redis 未重建、其余各重建一次）。
+- [x] **发布落地顺序**：2026-12-19 完成——starter `dev` → main（#87）、`@devbie/newbie-cli` 1.27.0 发布（devbie #196）、宿主 `template update` 与 pin 升级。切换后首次真实发布已发生，postgres 等服务的 env 面重建属预期。
 
 ### 本地开发编排（ADR-090 落地后遗留）
 

@@ -183,3 +183,16 @@ D5 要求的三条断言按"谁观测得到"落位，决策正文不变：
 同时补齐 D4 的收窄：`postgres` 只读 `POSTGRES_*` 三键、`postgres-migrate` 只读 `PRISMA_DATABASE_URL`、`clickhouse-migrate` 只读四个连接键、`clickhouse-backup` 不再读整份 `.env`、`penetration-runner` 只读三个部署键（代理地址是固定栈内地址；端口、轮询间隔、egress 网络与容器 id 保留代码默认值，不注入——空串会让 `??` 默认失效）。前端容器的运行时键按归属拆开：绑定与前端框架自身的上报契约（`PORT` / `HOSTNAME` / `HEARTBEAT_*`）留在框架层，产品键由宿主在 `compose.application.yml` 的 framework 块里以 `frontend: environment:` 追加——与补记 C 同形的扩展点，框架文件因此仍不含宿主词汇。`backend` 与 `db-seed` 保留 `env_file`：它们的配置面就是应用键（D2 的例外）。
 
 落位后的可见行为：一次普通后端发布只重建 backend 家族；某个应用键变化不再重建 postgres、前端与各 migrator。
+## 补记（2026-12-19，staging 实测）：引用差异驱动重建的取证
+
+staging（`i-056eaa2ebfd32f8d1`）把落地步骤 11–12 缺的两条取证补齐。观测口径：常驻服务看 `docker ps` 的 `CreatedAt`，`deploy-events.jsonl` 的 `report` / `plan` 给出决策依据；`postgres-migrate`、`clickhouse-migrate`、`db-seed` 是 one-shot，每次 `up -d` 都会重新执行，不计入重建。
+
+**基线**（改动前，UTC）：`backend` 10:00:15、`web-scanner` 10:00:15、`frontend` / `mongo` / `postgres` / `clickhouse` 09:56:47、`redis` 06:10:14（12-17）、`caddy` 06:10:14（12-17）。`compose.datastores.yml:78` 为 `image: mongo:8`，运行镜像 digest 为 `mongo@sha256:34be06c7f5c32c92e765027e9a06b6dd7765906e724a809e3e988155695bf236`。
+
+**取证明一（只有一个引用变化）**：把该行改成 `mongo:8@sha256:34be06c7…`（内容零变化，只让引用变），跑无参 `deploy.sh`（SSM `c1e54f95-82a6-4220-b234-cd0cb888cfa2`，exit 0）。`deploy.sh` 报告 `mongo recreated: mongo:8 -> mongo:8@sha256:34be06c7…`；`deploy-events` 末条 `recreated=mongo`，`plan` 中唯一非 `Running` 的动作是 `mongo: Recreate/Recreated`；`docker ps` 只有 `nightwatch-mongo-1` 的 `CreatedAt` 变为 13:10:47，其余七个常驻服务不变。
+
+**取证回滚（同一口径再验一次）**：恢复该行为 `mongo:8` 再收敛（SSM `c916de60-06a1-4a9a-8d22-72e810a55a3b`，exit 0），报告 `mongo recreated: mongo:8@sha256:34be06c7… -> mongo:8`，`CreatedAt` 13:12:08，其余服务仍不变。实例文件已还原，未保留 digest 固定——数据存储是否也纳入 digest 纪律属独立决策，不在本次取证范围。
+
+**取证明二（普通发布）**：同日 `2026-12-19T10:01:05Z` 的 staging 真实发布（切换之后），`wrote=backend,webScanner,penetrationRunner`，`recreated=backend,clickhouse-migrate,db-seed,postgres-migrate,web-scanner`，`reused=caddy,clickhouse,frontend,mongo,postgres,redis`——后端家族与 web-scanner 被重建，其余常驻服务全部复用。
+
+**未覆盖**：prod 未为取证单独制造一次发布；下一次 prod 真实发布按同一口径顺带核对，命令已固化在 nightwatch-backend `.trae/documents/production-runbook.md` §1.6。
