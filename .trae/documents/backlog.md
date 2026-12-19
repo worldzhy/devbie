@@ -247,3 +247,7 @@
 ## @devbie/newbie-mongo 的 mongoose 驱动 CVE（2026-12-19 入账）
 
 - [ ] **mongoose 7 → 9**：`npm audit --omit=dev --workspaces` 报 `mongodb`（`>=3.3.3 <7.8.0`）与 `mongoose`（`5.7.6 - 9.11.4`）两条 critical，属 SRV 校验缺陷（可把数据库流量重定向到域名外）。当前 `@devbie/newbie-mongo` 装 `mongoose@7.8.17`（`mongodb@5.9.2`）。发 `@devbie/newbie-cli@1.27.0` 时按"依赖 major 默认不做"豁免（宿主 `MONGO_URL` 是栈内直连、无 SRV），条目已登记在 `RELEASE_CHECKLIST.md`。修复动作：bump mongoose 到 >= 9.11.5 并核对 `@nestjs/mongoose@12` 支持范围（或评估改用原生 `mongodb` 驱动），落地后撤掉该豁免条目。
+
+## fewbie registry 快照待重生成（2026-12-20 入账）
+
+- [ ] **`registry:sync` 补 notification-center 3.0.0**：fewbie-modules dev 已到 `3c13153`（`notification-center` 契约 3.0.0：删 `status`/`sourceType`/`alertCenterPath`/`openAlertCenter`，加 `isRecovered`/`resolveSecondaryAction`/`error` 态/`loadFailed`/`retry`）。devbie 内 `packages/fewbie-cli/registry/**` 快照仍是旧版；下一次发 `@devbie/fewbie-cli` 时按 `RELEASE_CHECKLIST.md` 用 `registry:sync` 重生成，并同步 `test/modules.test.ts` 的快照断言（不要手改快照）。两个宿主已各自升级：nightwatch-frontend `7499adc8`、crewbie-web `afdfc27`。
