@@ -147,3 +147,25 @@
 - 容器环境变量：backend 98 / frontend 100 / postgres 102 / mongo 104，均含 7 个部署管道键；`.env` 96 键；
 - 对照组：clickhouse 10 键、redis 2 键，同一次发布未被重建；
 - 结论：重建不是定义变化，而是读取了无关参数；D4 针对此事；D1–D3 针对其成因（两套机制、两种载体）。
+
+## 补记（2026-12-19）：断裂式切换与 env 面最终口径
+
+本补记修订落地方式与 D4 的实现条款，不改变 D1–D3 的方向。
+
+**A. 部署管道键不落盘。** 取消 `.env.deploy`。`deploy.config.json` 是唯一落盘真源；`resolve_image_tags` 在 `start.sh` / `deploy.sh` / `backup.sh` / `render-env.sh` 四个入口 export，compose 从进程环境插值。缺值时 compose 直接失败；不提供 `--env-file .env.deploy`，也不保留"文件存在才加参数"的分支。ADR-008 的镜像引用补记据此调整：取值方式不变，不再复制到任何 env 文件。
+
+**B. env 面不变的部分。** `.env` 只放应用键；容器只读自己需要的键；部署管道键永不进入容器。backend 保留 `env_file: ./.env`（它的配置面就是应用键），postgres / frontend 按需收窄。
+
+**C. backend 的依赖门控改为宿主侧声明。** `compose.modules.yml` 退场后，模块数据存储的 `depends_on` 没有渲染载体。初稿曾写"在 framework 静态声明并标 `required: false`"，实测 compose 2.40 仍报 `depends on undefined service`——`required: false` 只覆盖 profile 未启用的服务，不覆盖"模型里完全不存在的服务"。最终口径：framework 只声明 postgres 与 postgres-migrate（每个宿主都有）；宿主在 `compose.datastores.yml` 里扩展 `backend` 的 `depends_on` map，紧挨着它启用的那些服务，`doctor` 校验"已定义的 datastore 服务都被 backend 依赖覆盖"。
+
+**D. 断裂式切换，不设过渡阶段。** 原「落地步骤」的阶段划分取消，四个仓同批合并，运行态一次切换：
+
+1. **框架**：`compose.framework.yml` 移除 postgres 与 postgres-migrate、补静态可选依赖；新增 `deploy/compose.datastores.yml`（模板初版只含 postgres + postgres-migrate，宿主存在即不覆盖，其余数据存储由宿主按需补齐）；`lib.sh` 的组合固定为 framework + datastores + application；`render-env.sh` 只写 `.env`；
+2. **CLI 与包**：三个 `@devbie/newbie-<engine>` 包与统一契约；`newbie-cli` 停止渲染 `compose.modules.yml` 与 datastore 注册表；`doctor` 校验七项、白名单相等、部署键不进容器、`resources[]` 与依赖一致；
+3. **registry**：删除 mongo / redis / clickhouse 三个模块目录；
+4. **宿主**：提交 `compose.datastores.yml`（补 redis / mongo / clickhouse 三段，卷路径逐字保留）、安装三个包、import codemod、删除 `src/modules/{redis,mongo,clickhouse}`、升级 CLI；
+5. **部署**：一次收敛，所有容器重建一次（数据卷不动）。
+
+**E. 顺序约束。** 四仓的 dev 提交可任意顺序合并；宿主运行态切换必须在四仓就绪后进行。切换前宿主不得把模板 pin 升到含本补记的提交，因为旧 CLI 仍会渲染一份不参与组合的 `compose.modules.yml`（无害，但会让诊断信息与终态不一致）。
+
+**F. 与前面补记的关系。** 本补记取代 ADR-008 镜像引用补记中"复制到 env 文件"的表述，以及本 ADR 落地步骤 1–3 的实现口径；D1–D3、D5 与迁移触发条款不变。
