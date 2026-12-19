@@ -250,7 +250,7 @@
 
 ## ADR-094 发布方案契约（2026-12-19 staging 取证后遗留）
 
-- [ ] **prod secret 补 chat-binding 两个键**：`nightwatch/prod/env` 缺 `SLACK_API_URL`（optional base URL override，空值 = SDK 默认 `https://slack.com/api`）与 `CHAT_ACCOUNT_CREDENTIAL_KEY`（随机 hex 48 位）；带 chat-binding 的代码进 prod 的首个发布会卡在 `newbie secrets check -e production`。staging 已于 2026-12-19 补齐。（`APP_NAME` / `AWS_REGION` 两个孤儿键已于同日从 prod 与 staging 删除。）
+- [ ] **prod secret 补 chat-binding 密钥**：`nightwatch/prod/env` 缺 `CHAT_ACCOUNT_CREDENTIAL_KEY`（随机 hex 48 位）；带 chat-binding 的代码进 prod 的首个发布会卡在 `newbie secrets check -e production`。staging 已于 2026-12-19 补齐。（`SLACK_API_URL` 已按 ADR-053 从 manifest 退场，两个环境都不再声明；`APP_NAME` / `AWS_REGION` 孤儿键已于同日从 prod 与 staging 删除。）
 - [ ] **失败陷阱按失败类型提示**：审批拒绝、方案过期/篡改/漂移也会打印 Prisma 迁移恢复四步，且 `lib.sh` 与 `deploy.sh` 两个 trap 各触发一次、整屏重复；改为仅迁移类失败打印并只打印一次。
 - [ ] **漂移错误去掉字段引号**：`changed: "services"` 应为 `changed: services`（jq 缺 `-r`）。
 - [ ] **方案是否预告"重新渲染 `.env` 引起的重建"**：staging 实测中 `services` 未列出 env 变化导致的 5 个容器重建，只在 `report` 可见；如需预告，要在 `--plan` 内先按 secret 预渲染再比模型，评估后再定是否在 ADR-094 D5 补边界说明。
