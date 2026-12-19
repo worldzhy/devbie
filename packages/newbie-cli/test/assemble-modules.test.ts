@@ -32,7 +32,7 @@ async function assemble(
 ): Promise<{ issues: IssueBag; sink: ReturnType<typeof createSink> }> {
   const issues = new IssueBag();
   const sink = createSink(cwd, false, options);
-  await assembleNestJsModules({ cwd, sink, issues, enabledKeys });
+  await assembleNestJsModules({ cwd, sink, issues, enabledKeys, resources: [] });
   return { issues, sink };
 }
 

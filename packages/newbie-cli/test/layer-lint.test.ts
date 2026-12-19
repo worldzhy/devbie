@@ -111,14 +111,7 @@ describe("lintModuleLayers", () => {
     assert.match(findings[0].message, /declares dependency on '@modules\/ghost' which is not a registry module/);
   });
 
-  it("flags a datastore module missing from the CLI datastore registry", () => {
-    const findings = lintModuleLayers([mod("vault", "datastore")]);
-    assert.equal(findings.length, 1);
-    assert.equal(findings[0].level, "error");
-    assert.match(findings[0].message, /datastore module 'vault' is not listed in the CLI datastore registry/);
-  });
-
-  it("accepts a registered datastore module", () => {
+  it("accepts a datastore-layer module (rank kept, no instances since ADR-093)", () => {
     const findings = lintModuleLayers([mod("mongo", "datastore")]);
     assert.deepEqual(findings, []);
   });

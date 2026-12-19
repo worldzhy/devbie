@@ -16,6 +16,8 @@
  * fail-open). Empty child objects are omitted so the JSON stays minimal.
  */
 
+import { DATASTORE_RESOURCES, unknownResources } from "./resource-registry";
+
 /** Architectural layer of a module. */
 const VALID_LAYERS = new Set(["datastore", "infrastructure", "capability", "feature"]);
 
@@ -50,6 +52,13 @@ export interface ModuleWiring {
 export interface ModuleRequires {
   /** Registry module keys this module imports via `@modules/<key>`. */
   modules?: string[];
+  /**
+   * Datastore resources this module needs (ADR-093 D3). A resource is not a
+   * registry module: the host declares it in `newbie-modules.json` and the CLI
+   * wires the adapter package. A declared resource the host has not enabled is
+   * a doctor error, never a silent fallback.
+   */
+  resources?: string[];
   env?: Record<string, EnvDeclaration>;
   /**
    * Arbitrary config object that the consumer's config-service should inject.
@@ -105,6 +114,7 @@ const VALID_WIRING_FIELDS = new Set<keyof ModuleWiring>(["file", "className", "p
 
 const VALID_REQUIRES_FIELDS = new Set<keyof ModuleRequires>([
   "modules",
+  "resources",
   "env",
   "config",
   "dependencies",
@@ -176,6 +186,29 @@ function assertOptionalLayer(value: unknown, key: string): void {
       `Invalid newbie.module.json for '${key}': 'layer' must be one of ${[...VALID_LAYERS].join(", ")} when declared.`,
     );
   }
+}
+
+/**
+ * Validate the optional `requires.resources` declaration: resource keys must be
+ * ones this CLI can wire, otherwise the manifest promises an adapter the host
+ * will never receive (ADR-093 D5: unlisted = error).
+ */
+function normalizeResourceDependencies(raw: unknown, key: string): string[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw) || !raw.every((item) => typeof item === "string" && item.trim().length > 0)) {
+    throw new Error(
+      `Invalid newbie.module.json for '${key}': requires.resources must be an array of non-empty strings.`,
+    );
+  }
+  const keys = [...new Set(raw.map((item) => (item as string).trim()))];
+  const unknown = unknownResources(keys);
+  if (unknown.length > 0) {
+    throw new Error(
+      `Invalid newbie.module.json for '${key}': requires.resources names unknown datastore resource(s) ` +
+        `${unknown.join(", ")}. Known resources: ${Object.keys(DATASTORE_RESOURCES).join(", ")}.`,
+    );
+  }
+  return keys;
 }
 
 /** Validate and normalise the optional `requires.modules` declaration. */
@@ -361,6 +394,9 @@ function normalizeRequires(raw: unknown, key: string): ModuleRequires | undefine
 
   const modules = normalizeModuleDependencies(r.modules, key);
   if (modules) result.modules = modules;
+
+  const resources = normalizeResourceDependencies(r.resources, key);
+  if (resources) result.resources = resources;
 
   const env = normalizeEnvDeclarations(r.env, key);
   if (env) result.env = env;
