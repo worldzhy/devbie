@@ -223,11 +223,14 @@
 
 > 方案已定稿并转为 ADR-093（草稿 `designs/datastore-ownership-draft.md` 已删除）。两侧并行：部署侧一个文件、四段同构；代码侧一个来源、一套契约。按 ADR-093「落地步骤」执行。
 
-- [ ] **框架（newbie-starter）**：新增 `deploy/compose.datastores.yml.example`（四段 + 七项说明）；`compose.framework.yml` 移除 postgres 与 postgres-migrate；`render-env.sh` 输出拆 `.env` / `.env.deploy`；`start.sh` / `deploy.sh` / `backup.sh` 改三个 `-f` 与两个 `--env-file`。
-- [ ] **CLI 与包（devbie）**：新建 `packages/newbie-redis` / `newbie-mongo` / `newbie-clickhouse` 并实现统一契约（token / Service / 生命周期 / health / migrate）；`newbie-cli` 移除 `compose.modules.yml` 渲染、按 `resources[]` 生成 config 绑定、`doctor` 加五条校验；发布并记录与主包的兼容矩阵。
-- [ ] **Registry（newbie-modules）**：删除 mongo / redis / clickhouse 三个模块目录；`layer: datastore` 与 `modules add <engine>` 退场。
-- [ ] **宿主（nightwatch-backend 等）**：scaffold `compose.datastores.yml`（卷路径逐字保留）；`db-seed` 迁入 `compose.application.yml`；按需增加三个包依赖并执行 import codemod，删除 `src/modules/{redis,mongo,clickhouse}`；升级 CLI pin，跑 `doctor` 与 `assemble --check`。
-- [ ] **验证**：staging 两次发布（一次后端、一次改 mongo `image`），`deploy-events.jsonl` 留证；prod 维护窗口内一次全量重建，随后按普通发布取证"只重建变化服务"。
+- [x] **框架（newbie-starter）**：`compose.datastores.yml` 模板初版（postgres + postgres-migrate，宿主存在即不覆盖）；`compose.framework.yml` 移除 postgres；`render-env.sh` 只写 `.env`；脚本固定三层 `-f`。2026-12-19 完成。
+- [x] **CLI 与包（devbie）**：`@devbie/newbie-redis|mongo|clickhouse` 1.0.0 与 `@devbie/newbie-cli` 1.26.0 已发布；`compose.modules.yml` 渲染退役；`doctor` 按 `resources[]` 校验包依赖与生成绑定。
+- [x] **Registry（newbie-modules）**：mongo / redis / clickhouse 目录已删，`layer: datastore` 退场，admission 条目改写为 `requires.resources`。
+- [x] **宿主（nightwatch-backend）**：`compose.datastores.yml` 四段、`src/modules/{redis,mongo,clickhouse}` 删除、三包依赖与 import codemod、CLI pin 升级完成。
+- [x] **D5 校验与 D4 收窄**（2026-12-19，ADR-093 补记）：`doctor` 的 env 白名单相等校验（含拒绝 `env_file`）、`deploy.sh` 就绪门后的部署管道键断言、`deploy/test/compose-env.test.sh`；postgres / postgres-migrate / clickhouse-migrate / clickhouse-backup / frontend 收窄为显式键，前端运行时键改由宿主 framework 块声明。
+- [ ] **发布落地顺序**：本批改动要按 starter main → 宿主 `newbie template update` → devbie 发 CLI → 宿主升 pin 的顺序才到实例；届时那次发布会把 postgres、postgres-migrate、clickhouse-migrate、clickhouse-backup 与 frontend 各重建一次（env 面变化），属预期。
+- [ ] **兼容矩阵**：落地步骤 6 要求记录三个引擎包与主包的兼容矩阵，仓内尚无该文档，`RELEASE_CHECKLIST.md` 也未列三个新包。
+- [ ] **验证取证**：staging「改一次 mongo `image` 只重建 mongo」与切换后「普通发布只重建变化服务」两条没有单独留证（首次切换证据只覆盖 redis 未重建、其余各重建一次）。
 
 ### 本地开发编排（ADR-090 落地后遗留）
 
