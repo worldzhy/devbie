@@ -1,7 +1,7 @@
 # 数据存储归属与配置传染 —— 临时基线（TEMPORARY）
 
-> 性质：临时草稿，**不进 ADR 序列**。用途是把问题、判据与取证固定下来，供后续逐项确认；定稿后转入 ADR-093 正文并删除本文件。
-> 建档：2026-12-19。所有"候选"标记的条目均未拍板。
+> 性质：临时草稿，**不进 ADR 序列**。用途是把问题、判据、取证与方案固定下来；定稿后转入 ADR-093 正文并删除本文件。
+> 建档：2026-12-19；方案方向同日确认（§3 形态层、§6），待转 ADR-093。
 
 ## 1. 现状
 
@@ -38,13 +38,13 @@
 - **B9**〔事实，已取证〕参数表没有按服务划界，是 P1 的成因。
 - **B11**〔裁决，2026-12-19〕发布意图与执行结果必须一致；推导不出的副作用是缺陷，发布者显式声明的动作不是缺陷。
 
-### 形态（候选，未拍板）
+### 形态（2026-12-19 确认）
 
-- **B5**〔候选，依赖 B1/B4〕数据存储服务定义的唯一位置 = 宿主自有 compose 文件；模板不覆盖、不渲染。
-- **B6**〔候选〕框架只提供定义模板 + 七列校验规则（image pin / healthcheck / volume / 资源上限 / env 白名单 / backup label / migrate 策略），缺一列即失败。
-- **B7**〔候选，依赖 B4〕模块只声明依赖 key；`layer: datastore` 退化为 lint 标签；装配不产生服务。
-- **B8**〔候选，依赖 B5/B7〕compose 归两层：framework（backend / frontend / caddy）+ 宿主自有（数据存储 + 业务私有）。
-- **B10**〔裁决，2026-12-19〕删数据不设护栏，但必须能被单独表达；命令面因此保留一个明确的删除动作。
+- **B5**〔确认〕数据存储服务定义的唯一位置 = 宿主自有 `compose.datastores.yml`；模板只提供示例与校验，不覆盖、不渲染。
+- **B6**〔确认〕七项必填：image pin / volumes / environment 白名单 / healthcheck / backup label / migrate 策略 / 资源上限；缺一项即校验失败。
+- **B7**〔确认〕模块只声明依赖 key；`layer: datastore` 退化为 lint 标签；装配不产生服务，`compose.modules.yml` 退场。
+- **B8**〔确认〕compose 三个文件、两类所有权：`framework`（模板同步：backend / frontend / caddy）、`datastores`（宿主所有：四个数据库 + 两个 migrate）、`application`（宿主所有：业务与安全服务 + `db-seed`）。
+- **B10**〔裁决，2026-12-19〕删数据不设护栏，但必须能被单独表达。
 
 ## 4. 取证（2026-12-19，prod `i-04efc5d5a3bcd2fe1`，只读）
 
@@ -83,12 +83,94 @@
 - 因此机制不设防误删护栏（不引入 `required` 保护、双重确认、`--purge-data` 式开关）。
 - ADR-092 迁移触发条款第 4 条的计数口径需修正：计入的是"动作导致与意图不一致的后果"，不是"发布者主动重置"。
 
-## 6. 未决问题（出方案的输入）
+## 6. 方案（2026-12-19 确认）
 
-1. 参数表按服务划界的形态：应用键与部署管道键如何分离、各自由谁写入、compose 调用点如何取证。
-2. 数据存储服务定义的落点：宿主静态清单（B5）还是框架渲染（现状）；若取 B5，跨宿主一致性如何用校验兜住（B2）。
-3. 七列校验规则是否保留、放在哪一层（CLI 或模板）、失败时的行为。
-4. 迁移顺序与代价：实例上容器重建一次的范围、是否需要维护窗口、`compose.modules.yml` 是否退场。
+目标：四个数据存储一个文件、一段结构、一套校验、一套备份发现、一套 env 规则、一个发布动词。差异只允许出现在声明值里。
+
+### 6.1 文件落点与所有权
+
+| 文件 | 所有权 | 内容 |
+| --- | --- | --- |
+| `compose.framework.yml` | 模板同步（宿主禁改） | backend / frontend / caddy |
+| `compose.datastores.yml` | 宿主所有（模板只给 example 与校验） | postgres / redis / mongo / clickhouse + postgres-migrate / clickhouse-migrate + 备份助手 |
+| `compose.application.yml` | 宿主所有（私有区） | web-scanner / penetration-* / `db-seed` 等业务与安全服务 |
+
+实例路径：`/opt/<app>/compose.datastores.yml`。`compose.modules.yml` 退场。
+
+判据：文件边界 = 生命周期边界。同文件内的服务一起升级、一起备份、一起不动。
+
+### 6.2 四段同构
+
+每段必填七项：`image`（pin）、`volumes`、`environment`（显式列举，空也写 `[]`）、`healthcheck`、`labels.backup-engine`、迁移策略（独立 one-shot 段或显式 `none`）、资源上限（无则显式说明）。示意：
+
+```yaml
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    volumes: ["./data/postgres:/var/lib/postgresql/data"]
+    environment: [POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB]
+    labels: { newbie.backup-engine: postgres }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"], interval: 10s, timeout: 5s, retries: 5 }
+
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    command: ["mongod", "--wiredTigerCacheSizeGB", "2"]
+    volumes: ["./data/mongo:/data/db"]
+    environment: []
+    labels: { newbie.backup-engine: mongodb }
+    healthcheck: { test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"], interval: 15s, timeout: 5s, retries: 5 }
+```
+
+redis（密码走 `command` 插值、`environment: []`）与 clickhouse（四键白名单 + `ulimits` + `memory.xml` 挂载）同构，差异只在值。
+
+### 6.3 compose 调用与环境变量
+
+```bash
+docker compose -f compose.framework.yml -f compose.datastores.yml -f compose.application.yml \
+  --env-file .env --env-file .env.deploy up -d
+```
+
+- `.env`：应用键（连接串、密码、第三方凭据），由宿主维护；
+- `.env.deploy`：部署管道键（四个镜像引用、ECR 前缀、APP_NAME、AWS_REGION），只由 `deploy.sh` 写回，**只做插值，不进容器**；
+- `start.sh` / `deploy.sh` / `backup.sh` 三处调用点统一为上述参数与顺序。
+
+### 6.4 操作路径（每种操作只有一条）
+
+| 操作 | 唯一路径 | 保障 |
+| --- | --- | --- |
+| 新增数据存储 | registry 装代码模块 + 宿主清单加一段 + 校验通过 | 七项缺一即失败 |
+| 停服务（保留数据） | 从清单删段，发布 | 卷不动 |
+| 删除数据 | 删段 + 显式删除卷目录 | 与"停服务"是两个动作，发布者决定 |
+| 升级引擎 | 改 `image`，维护窗口发布 | 只有该服务重建 |
+| 重置数据库 | 删卷 + 重新发布 | 发布者权力，runbook 记录，不计事故 |
+| 备份 / 恢复 | `backup.sh` 按 label 发现引擎 | 四个数据库同一条代码路径 |
+
+无 `resources` 子命令，无防误删护栏，无"由模块自动带出服务"的隐藏路径。
+
+### 6.5 校验（结构性，不靠自觉）
+
+- `newbie doctor`：四个数据存储是否都在清单内、七项是否齐全、`environment` 与期望白名单**相等**（非子集）；
+- `newbie doctor`：运行中容器的环境变量出现部署管道键即失败；
+- `deploy/test/`：仅一条镜像引用变化时，非目标服务的 `compose config` 哈希必须不变。
+
+### 6.6 迁移顺序与一次性代价
+
+1. newbie-starter：新增 `compose.datastores.yml.example`、framework 移除 postgres、`render-env.sh` 输出拆两份、三处调用点改参数；
+2. newbie-cli：移除 `compose.modules.yml` 渲染、模块只解析依赖、`doctor` 加三条校验；发版；
+3. 两个宿主：scaffold 清单（值取自现有注册表与模板）、`db-seed` 迁入 application、升级 CLI；
+4. staging：发一次后端（plan 只含 backend 家族），再改一次 mongo 的 image（只有 mongo 重建）；
+5. prod：一次维护窗口，容器重建一次（最后一次）；`volumes` 逐字保留（`./data/<key>` → 同容器内路径），否则会挂空卷。
+
+### 6.7 可证伪点
+
+- 宿主数增长到 3+ 且要求"改一处全生效" → 回到"宿主声明 key + 框架渲染值"的混合形态；
+- 出现同宿主按租户跑多套数据库 → 静态清单不足，需 profile 隔离，另立 ADR。
+
+### 6.8 与 ADR 的关系
+
+转 ADR-093：supersede ADR-008 的 D1（分层依据）与 D3（注册表即渲染真源）；保留 D2（层名与 rank）与 D5（label 备份分发）；ADR-092 加补记指向，D1/D2/D3 全部保留。
 
 ## 7. 不做
 
@@ -100,3 +182,4 @@
 ## 8. 变更记录
 
 - 2026-12-19：建档；固化 P1–P3、B1–B11、prod 取证；撤销 `resources remove` 与防误删护栏两项草案。
+- 2026-12-19：方案方向确认——B5–B8 由"候选"改为"确认"；§6 由"未决问题"改写为完整方案（文件落点、四段同构、调用参数、操作路径、校验、迁移顺序、可证伪点、与 ADR 的关系）。
