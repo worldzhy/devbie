@@ -137,6 +137,8 @@ DEPLOY_APPROVED_BY=<approver> DEPLOY_APPROVAL_REF=<ticket-or-run-url> \
 - **`--apply` 的拒绝条件**（任一不满足即非零退出，且不写事件日志）：方案文件不存在；内容与 `planId` 不符；已过期（默认 1 小时，`DEPLOY_PLAN_TTL_SECONDS` 可调）；该 `planId` 已出现在 `deploy-events.jsonl`；当前 `deploy.config.json`、compose 模型、待应用迁移或 env 面与生成方案时不一致。
 - **审批是外部信号**：`env.config.json` 的 `approvalRequired` 决定 `--apply` 是否必须携带 `DEPLOY_APPROVED_BY` 与 `DEPLOY_APPROVAL_REF`（staging 显式 `false`、prod `true`；缺省 `true`，未声明即要求审批，代码里没有环境名分支）。执行记录写入 `deploy-events.jsonl` 的 `approval: {by, at, ref}`；无该字段表示该环境显式声明了不需要审批。
 - 无参 `deploy.sh` 仍是唯一发布动词；`--plan` / `--apply` 是同一收敛逻辑之上的"带方案"入口，不新增局部发布能力。栈停机（如数据库未起）时无参收敛仍可执行，此时事件日志中的迁移事实为空并告警；`--plan` / `--apply` 不会降级。
+- **staging 实测（2026-12-20，实例 `i-056eaa2ebfd32f8d1`，compose v5.8.1）**：`--plan` 输出 `planId` 后，`services` 只含 `clickhouse-migrate` / `db-seed` / `postgres-migrate` 三个 one-shot 的 `run`，不再恒列 `backend` / `postgres` 的 `recreate`；同机临时 compose 项目对拍：`env_file` 服务的模型哈希与容器 label 相等（`4a2cfdc4…`），只改 `.env` 值后该服务哈希变为 `357c9da4…`、不读 `env_file` 的服务哈希不变——env 值变化因此会进 `services[]`。
+- **staging 部署的前置门**（2026-12-20 实测）：`deploy-staging.yml` 的 "Verify the commit passed CI" 要求该 sha 上有名为 `verify` 且 `completed success` 的 check run，而 `ci.yml` 只在 dev → main 的 PR 上跑。刚推到 dev 的提交直接 dispatch staging 会以 `has no successful CI run (got: missing)` 失败；先 `POST /repos/worldzhy/<repo>/actions/workflows/ci.yml/dispatches {"ref":"dev"}` 跑一次 CI（job 名 `verify`），或等该提交进入 dev → main PR。
 - **secret 不得携带部署管道键**（staging 2026-12-19 实测）：`render-env.sh` 只把 secret 的键写进 `.env`，而 `env_file: ./.env` 的服务会原样继承；secret 里的 `APP_NAME`、`AWS_REGION` 之类孤儿键因此会进容器，就绪门按 ADR-093 D4 直接拒绝发布（`deployment plumbing reached the container env`）。这些键由入口脚本从 `deploy.config.json` export 供 compose 插值，不需要也不允许进 secret。
 - **通知只发摘要**（ADR-094 补记 B）：`deploy.sh` 在 `=== deploy report ===` 之后输出一行 `=== deploy summary ===`（JSON：`planId`、镜像数、实际重建服务、迁移数、env 键数）；宿主通知转发这一行，不转发整份方案。完整 plan/report 留在 SSM 输出与 `deploy-events.jsonl`。
 
@@ -149,18 +151,19 @@ BRANCH=dev  # worldzhy-knowledge 等特殊仓改为 main
 REMOTE=refs/heads/$BRANCH
 
 # Step 1：先 HTTP/1.1 + CRED（规避 HTTP/2 framing layer；认证无 credential cache，每次显式带）
-git -c "credential.helper=$CRED" -c http.version=HTTP/1.1 push origin $BRANCH
+git -c credential.helper= -c "credential.helper=$CRED" -c http.version=HTTP/1.1 push origin $BRANCH
 
 # Step 1 失败时的 fallback：代理 + HTTP/1.1 + CRED（网络症状如 SSL timeout / port 443 超时）
-git -c "credential.helper=$CRED" -c http.proxy=http://127.0.0.1:7897 -c https.proxy=http://127.0.0.1:7897 -c http.version=HTTP/1.1 push origin $BRANCH
+git -c credential.helper= -c "credential.helper=$CRED" -c http.proxy=http://127.0.0.1:7897 -c https.proxy=http://127.0.0.1:7897 -c http.version=HTTP/1.1 push origin $BRANCH
 
 # Step 2（必做）：远端落地核对——exit 0 不等于推上了，ls-remote 直查远端 hash
-REMOTE_HASH=$(git -c "credential.helper=$CRED" -c http.version=HTTP/1.1 ls-remote origin $REMOTE | awk '{print $1}')
+REMOTE_HASH=$(git -c credential.helper= -c "credential.helper=$CRED" -c http.version=HTTP/1.1 ls-remote origin $REMOTE | awk '{print $1}')
 LOCAL_HASH=$(git rev-parse HEAD)
 [ "$REMOTE_HASH" = "$LOCAL_HASH" ] && echo "✅ pushed" || echo "❌ hash mismatch"
 ```
 
-- 所有与远端交互的命令（push / fetch / ls-remote）**必须**显式带 `-c "credential.helper=$CRED"`——keychain 无 github.com 条目、global config 无 helper，缺这个直接 403/认证失败。
+- 所有与远端交互的命令（push / fetch / ls-remote）**必须**显式带 `-c credential.helper= -c "credential.helper=$CRED"`——keychain 无可用条目、global config 无 helper，缺这个直接 403/认证失败。
+- **前面那个空的 `credential.helper=` 不是笔误**（2026-12-20 实测）：系统级 `/Library/Developer/CommandLineTools/usr/share/git-core/gitconfig` 配了 `credential.helper=osxkeychain`，其 github.com 条目返回 `username=11963092` + 已失效密码，并在 helper 列表里先于内联 CRED 生效，症状是 `remote: Invalid username or token. Password authentication is not supported`。空值把已有 helper 列表清空，再挂内联 helper；`printf 'protocol=https\nhost=github.com\n\n' | git -c credential.helper= -c "credential.helper=$CRED" credential fill` 可验证解析出 `username=worldzhy`。
 - HTTP/1.1 flag 与代理 flag 可叠加；不走 global git config，每次显式 `-c` 不污染系统状态。
 - 偶发 "Empty reply from server" 重试即可。
 - **禁止 push main**（worldzhy-knowledge 例外，直推 main）：GitHub ruleset 保护 main，agent 无 bypass 权限。
@@ -183,7 +186,7 @@ export GIT_EXEC_PATH="$(dirname "$(dirname "$GIT_BIN")")/libexec/git-core"
 CRED='!f() { echo "username=worldzhy"; echo "password=$(head -1 /Users/worldzhy/src/credentials/github | cut -d: -f3 | cut -d@ -f1)"; }; f'
 ```
 
-**commit 与 push 的门槛不同**：本地 `git add` / `git commit` 只需 PATH 前置——仓钩子内部会再调裸 `git`，不前置会落到 xcode 桩；`fetch` / `push` 走 https 时缺 `GIT_EXEC_PATH` 会报 `remote-https` helper 缺失，必须一并导出。认证无 credential.helper / gh / ssh 通道（keychain 里 github.com 条目密码为空），私有仓 fetch/push 用 `-c "credential.helper=$CRED"` 内联运行时读文件，token 不进 argv。
+**commit 与 push 的门槛不同**：本地 `git add` / `git commit` 只需 PATH 前置——仓钩子内部会再调裸 `git`，不前置会落到 xcode 桩；`fetch` / `push` 走 https 时缺 `GIT_EXEC_PATH` 会报 `remote-https` helper 缺失，必须一并导出。认证无 gh / ssh 通道，且系统级 gitconfig 里的 `osxkeychain` 条目已失效（返回 `username=11963092` + 过期密码），所以私有仓 fetch/push 必须 `-c credential.helper= -c "credential.helper=$CRED"` 先清空再内联运行时读文件，token 不进 argv。
 
 提交信息受 `commit-msg` 钩子门禁（禁止 Han 字符，英文 only）；`pre-commit` 钩子在 `public/*` 路径直接放行，不触发 docker lint/format。
 
