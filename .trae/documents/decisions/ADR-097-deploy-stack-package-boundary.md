@@ -1,6 +1,6 @@
 # ADR-097: 渲染与方案的载体包 `@devbie/deploy-stack`
 
-状态：提议中
+状态：已采纳（2026-12-21 用户授权以"全局层面优雅"为唯一准则判定 D3/D4 的三处细节，结论由代理定夺并全文记录于本文，便于追溯）
 日期：2026-12-21
 Extends: ADR-096（D5「渲染在 CI、产物随发布包落地」、D6「三个动作」、D10「不变量」）
 关联：包名与边界由 2026-12-21 会话拍板；论证素材见 `.trae/documents/designs/deploy-release-target-form-design.md` 第 3.5、3.10、3.11 节
@@ -36,21 +36,27 @@ ADR-096 定了"渲染在 CI 内执行、产物随发布包落地、实例不持�
 
 判据：渲染必须"同输入两次字节一致"，而任何隐藏 I/O 都会把确定性变成运行时属性。副作用留在入口层，库保持纯函数，才可能用黄金样本断言字节。
 
-### D3 三个导出，一个动作一个函数
+### D3 三个导出，顺序由类型钉死
 
 | 导出 | 输入 | 输出 |
 | --- | --- | --- |
-| `validateDeclaration` | 声明文本 + 列 schema 文本 | 类型化声明，或带路径的校验错误列表（跨行七条不变量在此实现） |
-| `renderEnvironment` | 类型化声明 + 环境身份 + 发布事实 | 该环境的产物文件清单 `{ path, content }[]` |
-| `planRelease` | 类型化声明 + 环境身份 + 发布事实 + 实际态 | 方案对象（`planId = sha256(规范化 JSON)`）与产物摘要 |
+| `validateDeclaration` | 声明文本 + 列 schema 文本 | `ValidatedDeclaration`（带不可伪造的标记类型），或带路径的校验错误列表（跨行七条不变量在此实现） |
+| `renderEnvironment` | `ValidatedDeclaration` + 环境身份 + 发布事实 | 该环境的产物文件清单 `{ path, content }[]` |
+| `planRelease` | `ValidatedDeclaration` + 环境身份 + 发布事实 + 实际态 | `ReleasePlan`（`planId = sha256(规范化 JSON)`）与产物摘要 |
+
+三个函数的参数类型只接受上一环的产物：`renderEnvironment` 与 `planRelease` 不接受未校验的声明，`apply` 只接受 `planRelease` 产出的方案。因此"先渲染后校验""跳过校验直接出方案""手搓一份方案交给 apply"都不是需要靠文档劝阻的错误用法，而是类型层面无法写出的表达式。
 
 不设第四个导出。`apply` 不在库内：它是实例侧的收敛动作（ADR-092 D1、ADR-096 D6），职责是执行与记录，不是计算。
 
 ### D4 命令面是唯一入口
 
-命令行新增命令组 `deploy`（`newbie deploy validate|render|plan`），只做参数解析、错误呈现与退出码。宿主 CI 一律经命令调用，禁止在宿主仓库里 `import` 库直接渲染。
+命令行新增命令组 `deploy`，只有两个命令 `newbie deploy render|plan`，只做参数解析、错误呈现与退出码。宿主 CI 一律经命令调用，**禁止**在宿主仓库里 `import` 库直接渲染。
 
-判据：一个动作一种入口。若允许直接 import，同一份声明的校验错误会出现两套措辞、两套退出码，CI 日志里无法对照；而"库只被命令行使用"不构成合并进命令行的理由（见候选方案 B 的否决理由）。
+- 不设 `validate` 命令：ADR-096 D6 已给语义——`render` 任一步失败即整步失败，不得降级。再加一个 validate，CI 里就会出现"只校验不渲染"与"校验加渲染"两种写法，同一件事两种拼法；校验错误的唯一出口是 `render` 的失败输出（带声明内路径）。
+- 不设 `--check` 之类的模式开关：需要"只校验"的场合，调用方把产物目录指向临时目录后丢弃即可，命令本身不引入第二种行为。
+- 报告式的校验归 `newbie doctor`：它调同一个 `validateDeclaration` 并把条目汇总成清单，不写文件、不产出方案。`doctor` 是体检报告，不是第三个部署动作，因此不违反"一个动作一种入口"。
+
+判据：一个动作一种入口。若允许直接 import，同一份声明的校验错误会出现两套措辞、两套退出码，CI 日志里无法对照；仓内同构先例是前端只经 `@/api` 消费、禁止手写路径分叉，以及宿主 `src/modules/` 只经 `newbie modules apply` 渲染、禁止手改。"库只被命令行使用"也不构成合并进命令行的理由（见候选方案 B 的否决理由）。
 
 ### D5 列清单只有一份真源
 
@@ -78,7 +84,7 @@ ADR-096 定了"渲染在 CI 内执行、产物随发布包落地、实例不持�
 
 | 维度 | 契约 / 框架层（devbie） | 宿主层（nightwatch-backend / frontend、newbie-starter） |
 | --- | --- | --- |
-| 包边界 | `@devbie/deploy-stack` 的三个导出、纯函数与无 I/O 约束、产物 `{ path, content }` 形状 | 不 import 库；只调用 `newbie deploy …` 命令 |
+| 包边界 | `@devbie/deploy-stack` 的三个导出、纯函数与无 I/O 约束、"参数类型只接受上一环产物"、产物 `{ path, content }` 形状 | 不 import 库；只调用 `newbie deploy …` 命令 |
 | 列清单 | 消费宿主仓库的 `deploy/stack.schema.json`，不复制列 | 提供声明文件与 schema（schema 字节由框架同步） |
 | 跨行不变量 | 实现于 `validateDeclaration`，错误带声明内路径 | 不实现校验；CI 失败信息指向具体行与列 |
 | 环境身份 | 定义字段与激活组语义（ADR-091 命名真源不变） | 提供 `environments/<env>/env.config.json` 取值 |
@@ -100,7 +106,7 @@ ADR-096 定了"渲染在 CI 内执行、产物随发布包落地、实例不持�
 ## 影响
 
 - **devbie**：新增 `packages/deploy-stack`；`@devbie/newbie-cli` 增加对该包的依赖与 `deploy` 命令组；`RELEASE_CHECKLIST.md` 的包清单加入新包；兼容矩阵记录新包的首发版本与依赖方向。
-- **newbie-starter**：CI 增加一次 `newbie deploy render`（暂以无副作用校验形态接入，随阶段 1 一起切换）；`deploy/scripts/` 的 compose 生成逻辑删除。
+- **newbie-starter**：CI 用 `newbie doctor` 报告式校验声明（模板没有环境身份，按 ADR-096 D2 的 dev 不参与发布，因此不渲染）；`deploy/scripts/` 的 compose 生成逻辑删除。
 - **nightwatch-backend / frontend**：表化后删除 `compose.*.yml` 多文件与对应拼装脚本；CI 在发布流水线内渲染并把产物打进发布包。
 - 发布顺序：`@devbie/deploy-stack` 先于 `@devbie/newbie-cli` 发布（依赖方向）。
 
@@ -108,5 +114,6 @@ ADR-096 定了"渲染在 CI 内执行、产物随发布包落地、实例不持�
 
 - 不做实例侧渲染；实例仍只做"读实际态、比差值、执行"。
 - 不新增第四个写入口，不把 `apply` 的拒绝逻辑搬进库。
+- 不设独立的 `validate` 命令与模式开关（见 D4）。
 - 不在声明里留 raw compose 片段列（ADR-096 已否）。
 - 不在本 ADR 固定产物文件路径与 `deploy/README.md` 的列语义文档——那属阶段 1 的规格文件。
