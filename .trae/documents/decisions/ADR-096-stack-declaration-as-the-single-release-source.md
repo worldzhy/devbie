@@ -144,3 +144,7 @@ Extends: ADR-091（部署身份仍单一真源）、ADR-092 D1/D2（整栈收敛
 - **实例状态全部丢弃**：`/opt/<app>` 下既有 compose、`deploy.config.json`、`release-notes/`、`deploy-events.jsonl` 与数据卷。
 - **环境栈拆毁重建、账号级单例栈不动**（2026-12-20 用户拍板）：`environment.yml` 的 staging 与 production 两个栈各做一次 `delete-stack` → `create-stack`，EC2 实例随之新建、空机自举；`shared.yml` 不拆毁，理由是自举循环（CI 身份与 ECR 镜像都在该栈内）而非"省事"。
 - **不写任何兼容分支**：旧 `.env.example` 引擎键、`deploy.config.json` 读写、dev 覆盖层文件一律删除，不做双读双写。
+
+## 更新记录（2026-12-21）：关系表的编码定为边表
+
+用户拍板：`relations:` 的每条边写 `{ from, to, when }`，`from` 等待 `to` 的 `when`（`started` / `healthy` / `completed`）。D1 中"行间关系"的措辞由 `after` 改读为这条边的表达——`when: completed` 即 D8 所说的完成条件，方位不反转（`from` 依赖 `to`）。理由：同一份声明里行间关系只有一种住法，边表把"谁等谁、等什么"压在一行里，网络连接与激活组之外的边将来按同一形状扩展，不必在服务行里再开一个 `after` 键。D1–D10 的其余内容不变；newbie-starter 的 `deploy/stack.yml` 与 `deploy/stack.schema.json` 已按此编码，并为每行补上 `owner`。
