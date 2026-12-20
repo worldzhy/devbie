@@ -254,7 +254,7 @@
 
 ## 发布两段式（ADR-095）后续（2026-12-20 入账）
 
-- [ ] **nightwatch-backend 合并到 main 并验收**：三个 workflow 已在 dev（`e74604d2`）。`Deploy (apply)` 的输入框只在 workflow 文件位于默认分支时出现，合并前只能用 `gh workflow run` / API dispatch 或手工 SSM（须自带 `DEPLOY_APPROVED_BY` / `DEPLOY_APPROVAL_REF`，staging `approvalRequired` 已改 `true`）。合并后按 runbook「发布两段式」跑一次 staging plan → 飞书确认 → apply。
+- [x] **nightwatch-backend 合并到 main 并验收**（2026-12-20 完成）：plan run 50595718863 / apply run 50596179836，planId `0a709b44…`、批准人 `worldzhy`、5 个服务重建、`staging-verified` + release 记录指向 `4d98e122`、健康 200；顺带修了 `Wait` 步骤 id、主机侧 `.sha` 配对与 `newbie-starter` #92 的 override 换行。`Deploy (apply)` 的输入框只在 workflow 文件位于默认分支时出现，合并前只能用 `gh workflow run` / API dispatch 或手工 SSM（须自带 `DEPLOY_APPROVED_BY` / `DEPLOY_APPROVAL_REF`，staging `approvalRequired` 已改 `true`）。合并后按 runbook「发布两段式」跑一次 staging plan → 飞书确认 → apply。
 - [ ] **nightwatch-frontend 同类改造**：前端发布仍是一条 run 收敛到底，尚未出方案与人工 apply。
 - [ ] **引擎镜像注入与方案口径对齐**：`PENETRATION_TESTING_{NUCLEI,ZAP,SSLYZE,SQLMAP}_IMAGE` 的部署期注入（nightwatch-backend ADR-094）落地时，注入点必须同时进 plan 与 apply，否则方案漏报由此引起的重建、`--apply` 会以漂移拒绝。
 - [ ] **平台阶段（ADR-094 B 案）**：飞书卡片按钮 → 网关 → `workflow_dispatch`，届时复用现有 `environment` / `planId` / `sha` 三个输入，不改契约。
