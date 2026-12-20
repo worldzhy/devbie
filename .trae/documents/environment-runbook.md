@@ -149,25 +149,27 @@ DEPLOY_APPROVED_BY=<approver> DEPLOY_APPROVAL_REF=<ticket-or-run-url> \
 
 | 段 | workflow | 触发 | 做什么 |
 | --- | --- | --- | --- |
-| plan | `Deploy (staging plan)` | 手动，输入 `sha` | 构建推送镜像 → 主机 `deploy.sh --plan` → 写 `/nightwatch/staging/release-plan` → 飞书发"待确认" |
-| plan | `Deploy (prod plan)` | push 到 `main` | 同上，另加 provenance 与 staging 门 → `/nightwatch/prod/release-plan` |
-| apply | `Deploy (apply)` | 手动，输入 `environment` / `planId` / `sha` | 指针配对 → 主机 `--apply` → 健康检查 → staging 侧写记录与 `staging-verified` → 飞书发结果 |
+| plan | `Deploy (staging plan)` | 手动，输入 `sha` | 构建推送镜像 → 主机 `deploy.sh --plan` → 主机记 `release-notes/<planId>.sha` → 飞书发"待确认" |
+| plan | `Deploy (prod plan)` | push 到 `main` | 同上，另加 provenance 与 staging 门 |
+| apply | `Deploy (apply)` | 手动，输入 `environment` / `planId` / `sha` | 主机校验 `planId↔sha` 配对 → `--apply` → 健康检查 → staging 侧写记录与 `staging-verified` → 飞书发结果 |
 
 ```bash
 # 1) 出方案（staging，人主动触发）
 gh workflow run deploy-staging.yml -f sha=<40位 sha> --ref dev
 # 2) 读飞书消息：planId、影响面、有效期；全量方案在 run 摘要与主机 release-notes/<planId>.json
 # 3) 确认执行（environment 取 staging / prod）
-gh workflow run deploy-apply.yml -f environment=staging -f planId=<64位> -f sha=<40位> --ref main
+gh workflow run deploy-apply.yml -f environment=staging -f planId=<64位> -f sha=<40位> --ref dev
 ```
 
 - **plan 段不碰容器**：只构建推送镜像、`--plan`、写 plan 指针、发通知。`staging-verified` 与 `/nightwatch/staging/release` 只在 apply 段成功后写，所以"方案出来了"不等于"已验证"。
 - **输入框的可见性**：`workflow_dispatch` 的输入只在 workflow 文件位于默认分支（`main`）时出现在 Actions 页面。apply 合并到 `main` 之前只能用 `gh workflow run` / API dispatch，或退化为手工 SSM（此时必须自带 `DEPLOY_APPROVED_BY` / `DEPLOY_APPROVAL_REF`，staging 的 `approvalRequired` 已是 `true`）。
-- **plan 指针**：`/nightwatch/<env>/release-plan = {planId, sha, createdAt}`，每次 plan 覆盖。因此只有最近一次方案能 apply（喂旧 `planId` 会在配对校验就失败），而 `--apply` 自身仍是单次执行。
+- **提交记录与方案同址**：plan 写完 `release-notes/<planId>.json` 后紧接着写 `release-notes/<planId>.sha`（一行 40 位提交号）；apply 的远程脚本先校验该文件存在且等于输入 `sha`，再调 `--apply`。放在主机而不是 SSM 参数，一是部署角色的 IAM 只授权了 `parameter/<app>/<env>/release` 这一条，二是校验点与执行点同侧。
 - **有效期 6 小时**（`DEPLOY_PLAN_TTL_SECONDS=21600`）：过期重跑 plan。过期之外还有漂移校验——批准后有人改 `deploy.config.json`、手动 `docker compose up`、迁移被应用、secret 键集变化，`--apply` 都会拒绝并要求重算方案，所以放宽有效期的代价只是"可能白跑一次 plan"。
 - **apply 段不重复跑 provenance / staging 门**（ADR-095 D6）：两道门留在 plan 段，apply 执行的是人已批准的内容；重复跑会让"staging 后来被别的提交替换"阻塞一个已批准发布。
 - **破窗路径**：无参 `deploy.sh` 仍是整栈收敛入口，**不经过审批门**（`release_plan_approval` 只在 `--apply` 分支调用）。栈停机救援才用它，事后在 `deploy-events.jsonl` 与飞书补说明。
 - **并发**：同一环境内 plan 与 apply 共用 concurrency group `<env>-deploy-backend`，不会出现"方案正在 apply 时又算一份新方案"。
+- **`--ref` 决定跑哪份编排**：`workflow_dispatch` 只要求 workflow 在默认分支注册，实际执行的文件版本取自 `ref`。修复只在 dev 时，dispatch 必须带 `--ref dev`，否则跑的是 main 上的旧版本（2026-12-20 实测，apply 因此白红了一次）。
+- **主机脚本来自镜像**：`--apply` 执行的是 `/opt/nightwatch/scripts/`；`prepare_release_assets` 会从新镜像整体替换 `scripts/`，所以模板修正在"下发它的那次 apply"之后才生效。若坏的是脚本本身（apply 在替换之前就失败），先从目标镜像刷出那一份再重试：`CID=$(docker create <image> true); docker cp "$CID:/deploy/scripts/lib.sh" /opt/nightwatch/scripts/lib.sh; docker rm -f "$CID"`（2026-12-20 用这条把 `write_plan_override` 的换行修复带进 staging）。
 
 ## Git 推送（三步 fallback 模板，跨仓通用）
 

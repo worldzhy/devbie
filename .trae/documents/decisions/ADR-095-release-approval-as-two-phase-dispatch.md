@@ -33,11 +33,11 @@ ADR-094 定好了方案契约（内容寻址的 `planId`、单次执行、过期
 
 | Workflow | 触发 | 职责 |
 | --- | --- | --- |
-| `Deploy (staging plan)` | `workflow_dispatch`（输入 `sha`） | 构建推送镜像 → 主机 `deploy.sh --plan` → 落 plan 指针 → 飞书发方案摘要 |
+| `Deploy (staging plan)` | `workflow_dispatch`（输入 `sha`） | 构建推送镜像 → 主机 `deploy.sh --plan` → 主机记 `release-notes/<planId>.sha` → 飞书发方案摘要 |
 | `Deploy`（prod plan） | `push` 到 `main` | 同上，另加 provenance 与 staging 门 |
 | `Deploy (apply)` | `workflow_dispatch`（输入 `environment` / `planId` / `sha`） | 主机 `deploy.sh --apply <planId>` → 健康检查 → staging 记录与 Verified 状态 → 飞书发结果 |
 
-plan 段**不再收敛**：不创建/重建容器、不写 `/nightwatch/<env>/release`、不置 `staging-verified`。它唯一的写副作用是主机上的 `release-notes/<planId>.json`、重渲染的 `.env`、拉下来的 backend 镜像，以及 runner 侧写下的 plan 指针。
+plan 段**不再收敛**：不创建/重建容器、不写 `/nightwatch/<env>/release`、不置 `staging-verified`。它唯一的写副作用是主机上的 `release-notes/<planId>.json` 与其 `.sha` 记录、重渲染的 `.env`，以及拉下来的 backend 镜像。
 
 ### 2. 为什么 plan 段仍然要构建并推送镜像
 
@@ -52,17 +52,18 @@ plan 段**不再收敛**：不创建/重建容器、不写 `/nightwatch/<env>/re
 
 两者由 GitHub 生成、写进 `deploy-events.jsonl` 的 `approval:{by,at,ref}`。脚本侧仍逐项校验方案文件哈希、过期、重放、以及"批准的与现在的部署状态是否一致"（ADR-094 D2），批准不是绕过校验的口令。
 
-### 4. plan 指针把"哪个方案"和"哪个提交"绑在一起
+### 4. 提交记录与方案绑在主机上
 
 ADR-094 D4 规定方案不含代码变更，方案文件里没有提交号。若 apply 只收 `planId + sha` 两个自由输入，操作员填错 sha 就会让 `staging-verified` 标在一个从未在 staging 跑过的提交上——正好放走这道门要拦的东西。
 
-因此每个 plan 成功后写一个指针参数：
+因此 plan 在写完 `release-notes/<planId>.json` 之后，紧邻写一个 `release-notes/<planId>.sha`（一行 40 位提交号）。apply 的远程脚本在调用 `--apply` 之前校验：该文件存在，且内容等于输入里的 `sha`，否则拒绝执行。
 
-```
-/nightwatch/<env>/release-plan = {"planId": "<64hex>", "sha": "<40hex>", "createdAt": "<utc>"}
-```
+放在主机而不是 runner 侧参数（初版曾用 SSM 参数 `/nightwatch/<env>/release-plan`）有两个理由：
 
-apply 先读该指针，要求 `planId` 与 `sha` 都与输入一致，再下发 SSM。副作用是**只有最近一次 plan 可被 apply**：旧方案即使没过期也无法执行（重跑 plan 即可），这与人拿到的最新一条飞书消息是对齐的。
+- **权限最小**：staging / prod 部署角色的 IAM 只授权了 `parameter/<app>/<env>/release` 这一条（ADR-082 的发布记录），新增参数要改 CloudFormation 栈。记录写在主机上不需要任何新授权。
+- **校验点与执行点同侧**：绑定由真正执行 `--apply` 的脚本检查，runner 只能决定"提交哪个 planId"和"声称哪个提交"，不能让它俩不一致。
+
+副作用：任意未过期的方案都可被 apply（不再"只有最近一次"），边界仍由 6 小时有效期、单次执行（事件日志）与漂移校验共同承担。
 
 ### 5. 方案有效期 6 小时
 
@@ -71,7 +72,7 @@ plan 段传 `DEPLOY_PLAN_TTL_SECONDS=21600`。ADR-094 的默认 1 小时对"人�
 ### 6. 门的位置：provenance 与 staging 门留在 plan 段
 
 - prod plan 段保留现有两道门：`main` 提交必须是 `dev` / `hotfix/*` 合并结果且该 PR head 的 CI 成功；PR head 必须有 `staging-verified` 且 `/nightwatch/staging/release` 仍指向它。
-- apply 段**不重复**跑这两道门。理由：apply 执行的是已批准的内容，重复跑会让"staging 后来被另一个提交替换"阻塞一个已经被人批准的发布；而"批准"本身就是一次有意的判断。apply 段保留的是与执行正确性直接相关的校验（形态、指针配对、脚本侧校验、健康检查）。
+- apply 段**不重复**跑这两道门。理由：apply 执行的是已批准的内容，重复跑会让"staging 后来被另一个提交替换"阻塞一个已经被人批准的发布；而"批准"本身就是一次有意的判断。apply 段保留的是与执行正确性直接相关的校验（输入形态、主机侧 planId↔提交配对、脚本侧哈希/过期/重放/漂移、健康检查）。
 
 ### 7. staging 也要审批
 
@@ -92,9 +93,9 @@ plan 段传 `DEPLOY_PLAN_TTL_SECONDS=21600`。ADR-094 的默认 1 小时对"人�
 
 ## 跨宿主 / 演进检验
 
-- plan 指针参数名与消息文案属于宿主编排，允许带环境名（`staging` / `prod`），因为环境概念本来就由宿主的 SSM 目标标签承担；方案 schema 里仍然没有环境词汇。
+- plan 的 `.sha` 记录与消息文案属于宿主编排，允许带环境名（`staging` / `prod`），因为环境概念本来就由宿主的 SSM 目标标签承担；方案 schema 里仍然没有环境词汇。
 - 换一个宿主：照抄三个 workflow、把 SSM 目标标签与站点域名换掉即可；批准凭据仍是 `github.actor` + run url，脚本侧无需改动。
-- 平台阶段（ADR-094 的 B 案）落地时，网关只需替人调 `workflow_dispatch` 并带上同一组输入，plan 指针与校验链不变。
+- 平台阶段（ADR-094 的 B 案）落地时，网关只需替人调 `workflow_dispatch` 并带上同一组输入，`.sha` 配对与校验链不变。
 
 ## 影响
 
@@ -107,6 +108,25 @@ plan 段传 `DEPLOY_PLAN_TTL_SECONDS=21600`。ADR-094 的默认 1 小时对"人�
 
 ## 落地记录（2026-12-20）
 
-- `nightwatch-backend`：`deploy-staging.yml` 改为 plan 段（三段构建后 SSM `deploy.sh --plan`，解析 planId 与方案文件，写 `/nightwatch/staging/release-plan`，上传 artifact，飞书发"待确认"消息）；`deploy.yml` 同样改为 plan 段并写 `/nightwatch/prod/release-plan`；新增 `deploy-apply.yml`（`environment` / `planId` / `sha` 三个输入，指针配对校验，SSM `--apply`，健康检查，staging 侧记录与 Verified）。
+- `nightwatch-backend`：`deploy-staging.yml` 改为 plan 段（三段构建后 SSM `deploy.sh --plan`，解析 planId 与方案文件，主机写 `release-notes/<planId>.sha`，飞书发"待确认"消息并把全量方案写进 run summary）；`deploy.yml` 同样改为 plan 段；新增 `deploy-apply.yml`（`environment` / `planId` / `sha` 三个输入，主机侧配对校验，SSM `--apply`，双环境健康检查，staging 侧记录与 Verified）。
 - staging `env.config.json` 改为 `approvalRequired: true` 后，`--apply` 必须带 `DEPLOY_APPROVED_BY` / `DEPLOY_APPROVAL_REF`，apply workflow 已固定注入。
 - 同一环境内 plan 与 apply 共用 concurrency group `<env>-deploy-backend`，避免"方案正在 apply"时又算一份新方案。
+## 取证（2026-12-20，staging `i-056eaa2ebfd32f8d1`）
+
+| 步骤 | 结果 |
+| --- | --- |
+| plan run 50592167074（sha `4debb16e`） | 失败在"读回方案"：`Wait` 步骤写了 `instance_id` 却没给步骤 `id`，下一步读到空串，AWS 拒绝 `--instance-id ''`。方案已在主机算好（`release-notes/0fff0ef4….json`），容器未动。 |
+| plan run 50592632352 | 读回修好后失败在"落 plan 指针"：`ssm:PutParameter` 被拒，IAM 只授权 `parameter/<app>/<env>/release`。改为把 `planId ↔ 提交` 记录写在主机 `release-notes/<planId>.sha`（见 D4）。 |
+| plan run 50593115063（sha `4debb16e`） | 成功：planId `509dacef…`，飞书收到"待确认"消息（`code:0`）；主机 `.sha` = `4debb16e…`；5 个服务 `recreate`、无迁移、92 env 键。 |
+| apply run 50594072716（`--ref main`） | 失败在旧的 `Verify the plan was issued…`：`--ref main` 运行的是 main 上的版本，那时仍是 PR #87 的编排。修复只在 dev 时必须 `--ref dev`。 |
+| apply run 50594130857（`--ref dev`） | 失败：`--apply` 写 compose override 时 `failed to parse … .release-plan-509dacef….yml: yaml: line 1: mapping values are not allowed in this context`。模板 bug：`write_plan_override` 把 `services:` 与首个服务拼成一行。`newbie-starter` #92 修复并合并，宿主同步 `deploy/scripts/lib.sh`（dev `4d98e122`），主机上那份脚本再从其镜像 `/deploy/scripts/lib.sh` 现场刷新（`09c1a041…` → `ea004906…`）——`--apply` 执行的是主机上的脚本，镜像里的修复不会自己生效。 |
+| plan run 50595718863（sha `4d98e122`） | 成功：planId `0a709b44…`，backend `sha256:4355c524b…`、5 个服务 `recreate`、无迁移、92 env 键、有效期 +6h。 |
+| apply run 50596179836（批准人 `worldzhy`） | 成功：`deploy-events.jsonl` 末行 `planId=0a709b44…`、`approval{by: worldzhy, ref: …/runs/50596179836}`、`report` 恰好是方案列出的 5 个服务；`/nightwatch/staging/release.backend = 4d98e122…`（frontend 保持不变）；`staging-verified` success；`/api/health/live` 200；主机 `scripts/lib.sh` 已由镜像刷新为 `ea004906…`。 |
+
+发现与处置：
+
+1. **输出必须写在自己步骤的 id 上**（已修）：`Wait` 步骤写 `instance_id` 却没 `id`，读取方引用 `steps.ssm.outputs.instance_id` 恒为空；这类"写了没人读、读了没人写"的错在 YAML 里没有静态检查。
+2. **部署角色没有新增参数的写权限**（已改设计）：`release-record` 策略只覆盖 `parameter/<app>/<env>/release`；为一条簿记改 CloudFormation 不划算，改为主机侧 `.sha` 记录（D4）。
+3. **模板 override 生成器少一个换行**（已修，`newbie-starter` #92）：只在"方案真的换了镜像"时暴露——ADR-094 的取证全是"无镜像变化"，`write_plan_override` 从未被真正执行过。测试改为断言首行是 `services:` 且逐服务有 `image:` 行。
+4. **失败消息曾归错环节**（已修）：读回方案失败被报成"构建、推送、前置校验或 SSM 下发"；现在按"SSM 是否已下发"区分，指向主机侧。
+5. **`workflow_dispatch` 的 `ref` 决定运行哪份编排**：修复只在 dev 时用 `--ref dev`，否则运行 main 上的旧版本（上表 apply 第一次失败的成因）。这也说明"合并到 main 才能 dispatch"只是注册要求，版本仍取自 `ref`。
