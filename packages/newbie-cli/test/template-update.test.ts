@@ -33,7 +33,7 @@ const TEMPLATE_CONTENT: Readonly<Record<string, string>> = {
   ".env.example": `HOST=1\n${frameworkBlock(HASH)}\n`,
   ".gitignore": `${frameworkBlock(HASH)}\nHOST_IGNORE\n`,
   "prisma/schema.prisma": `// header\n${PRISMA_BLOCK}\nmodel User {\n  id Int @id\n}\n`,
-  "deploy/Caddyfile.tmpl": `site {\n\thandle /api/* {\n\t\treverse_proxy backend:3000\n\t}\n}\n`,
+  "deploy/stack.schema.json": `{"services": {"type": "object"}}\n`,
   "AGENTS.md": `# Agents\n${frameworkBlock(HTML)}\n`,
 };
 
@@ -58,17 +58,17 @@ function identicalMaps(): {
 
 describe("TEMPLATE_FILES ownership registry (ADR-009 D4)", () => {
   it("classifies every shipped template file exactly once", () => {
-    assert.equal(TEMPLATE_FILES.length, 41);
+    assert.equal(TEMPLATE_FILES.length, 35);
     const paths = TEMPLATE_FILES.map((file) => file.path);
     assert.equal(new Set(paths).size, paths.length, "duplicate registry path");
   });
 
   it("carries the documented per-ownership counts", () => {
     const count = (ownership: string) => TEMPLATE_FILES.filter((f) => f.ownership === ownership).length;
-    assert.equal(count("framework-whole-file"), 14);
+    assert.equal(count("framework-whole-file"), 10);
     assert.equal(count("framework-marker-block"), 4);
     assert.equal(count("generated"), 2);
-    assert.equal(count("template-shipped-host-owned"), 21);
+    assert.equal(count("template-shipped-host-owned"), 19);
   });
 
   it("ships the framework deploy stack as whole-file entries", () => {
@@ -76,12 +76,8 @@ describe("TEMPLATE_FILES ownership registry (ADR-009 D4)", () => {
       (f) => f.path.startsWith("deploy/") && f.ownership === "framework-whole-file",
     ).map((f) => f.path);
     assert.deepEqual(deployPaths, [
-      "deploy/compose.framework.yml",
-      "deploy/Caddyfile.tmpl",
       "deploy/scripts/lib.sh",
-      "deploy/scripts/render-env.sh",
       "deploy/scripts/deploy.sh",
-      "deploy/scripts/start.sh",
       "deploy/scripts/backup.sh",
       "deploy/scripts/provision.sh",
       "deploy/stack.schema.json",
@@ -251,13 +247,13 @@ describe("planTemplateUpdate", () => {
     assert.match(next, /model Order \{/);
   });
 
-  it("treats deploy/Caddyfile.tmpl as a static whole-file entry (ADR-034)", () => {
+  it("treats deploy/stack.schema.json as a static whole-file entry (ADR-096 D1)", () => {
     const { project, template } = identicalMaps();
-    const hostEdited = `site {\n\thandle /api/* {\n\t\treverse_proxy backend:3001\n\t}\n}\n`;
-    project.set("deploy/Caddyfile.tmpl", hostEdited);
+    const hostEdited = `{"services": {"row": {"type": "object"}}}\n`;
+    project.set("deploy/stack.schema.json", hostEdited);
     const changes = planTemplateUpdate(project, template);
     assert.equal(changes.length, 1);
-    assert.equal(changes[0].nextContent, template.get("deploy/Caddyfile.tmpl"));
+    assert.equal(changes[0].nextContent, template.get("deploy/stack.schema.json"));
   });
 
   it("throws when the template marker block is malformed", () => {
