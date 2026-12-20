@@ -1,0 +1,188 @@
+# The only hand-written description of what runs on the host (devbie ADR-096).
+#
+# The renderer turns this file into the compose files, the Caddyfile and the
+# per-service env key lists that ship with a release. Nothing else declares a
+# service: if a container starts, it has a row here.
+#
+# Ownership: `newbie create` ships this copy once, then the host owns it. Add,
+# change and delete rows here and nowhere else.
+#
+# Columns
+#   owner           `framework` | `host`: who may change the row. Framework rows
+#                   arrive as change patches (PR); host rows are edited here
+#                   (ADR-096 D2). Every row carries one.
+#   image           release fact. `{ build: <name> }` — this repository's CI
+#                   builds it for the release and the digest comes from the
+#                   release package; `{ pull: <reference> }` — upstream image,
+#                   CI resolves its digest. Either form may be replaced by a
+#                   `{ dev, staging, production }` map when they differ.
+#   migration       release fact: `prisma` | `forward-sql` | `none`. Anything
+#                   other than `none` makes the plan require a human approval,
+#                   in every environment (ADR-096 D7).
+#   restart         shape: `"no"` marks a one-shot row.
+#   command         shape: container command override.
+#   env             shape: the keys this container reads. Values come from the
+#                   environment secret; a declared key the secret lacks fails
+#                   the plan, so an optional key stays commented out.
+#   volumes         shape: `"<host path>:<container path>"`.
+#   limits          shape: memory cap, e.g. `{ memory: 512m }`.
+#   healthcheck     shape: compose probe. Required on long-running rows and
+#                   forbidden on one-shot rows.
+#   activationGroup shape: at most one. The row runs only when the environment
+#                   identity lists that group in `activeGroups` (ADR-096 D3).
+#   backupEngine    shape: backup.sh discovers backup targets from it.
+#   ports           shape: host ports. Only the edge publishes them.
+#
+# Relations are not rows: each entry is `{ from, to, when }` — `from` waits for
+# `when` on `to`, with `when` one of `started`, `healthy` or `completed`.
+#
+# ---- Complete row shapes, for reference ------------------------------------
+#
+# Long-running upstream datastore with every optional column:
+#
+#   redis:
+#     owner: framework
+#     image: { pull: "redis:7-alpine" }
+#     restart: unless-stopped
+#     activationGroup: cache
+#     env: [REDIS_PASSWORD]
+#     volumes: ["./data/redis:/data"]
+#     limits: { memory: 512m }
+#     healthcheck:
+#       test: ["CMD", "redis-cli", "ping"]
+#       interval: 10s
+#       timeout: 5s
+#       retries: 5
+#
+# One-shot migrator: no healthcheck, no restart, waits for its datastore:
+#
+#   clickhouse-migrate:
+#     owner: framework
+#     image: { build: backend }
+#     migration: forward-sql
+#     restart: "no"
+#     activationGroup: clickhouse
+#     command: ["sh", "./scripts/clickhouse-migrate.sh"]
+#
+# A per-environment image cell, when the environments run different builds:
+#
+#   backend:
+#     owner: framework
+#     image:
+#       dev: { build: backend }
+#       staging: { build: backend }
+#       production: { build: backend }
+#
+services:
+  backend:
+    owner: framework
+    image: { build: backend }
+    migration: prisma
+    restart: unless-stopped
+    env:
+      - ENVIRONMENT
+      - PORT
+      - ALLOWED_ORIGINS
+      - PRISMA_DATABASE_URL
+      # Reporters stay off until both halves of a pair are set; declare them
+      # once the host installs the corresponding module.
+      # - MODULE_HUB_ENDPOINT
+      # - MODULE_HUB_TOKEN
+      # - HEARTBEAT_ENDPOINT
+      # - HEARTBEAT_TOKEN
+      # - HEALTH_ENDPOINT
+      # - HEALTH_TOKEN
+      # - BACKEND_MONITOR_ENDPOINT
+      # - BACKEND_MONITOR_TOKEN
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "require('http').get('http://127.0.0.1:3000/',r=>process.exit(r.statusCode<500?0:1)).on('error',()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  frontend:
+    owner: framework
+    image: { build: frontend }
+    restart: unless-stopped
+    activationGroup: ui
+    env:
+      - PORT
+      - HOSTNAME
+      - HEARTBEAT_ENDPOINT
+      - HEARTBEAT_TOKEN
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "require('http').get('http://127.0.0.1:3001/',r=>process.exit(r.statusCode<500?0:1)).on('error',()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  caddy:
+    owner: framework
+    image: { pull: "caddy:2-alpine" }
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - "./Caddyfile:/etc/caddy/Caddyfile:ro"
+      - "caddy_data:/data"
+      - "caddy_config:/config"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  postgres:
+    owner: framework
+    image: { pull: "postgres:16-alpine" }
+    restart: unless-stopped
+    env: [POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB]
+    volumes: ["./data/postgres:/var/lib/postgresql/data"]
+    backupEngine: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-migrate:
+    owner: framework
+    image: { build: backend }
+    migration: prisma
+    restart: "no"
+    env: [PRISMA_DATABASE_URL]
+    command: ["npx", "prisma", "migrate", "deploy"]
+
+  # Declarative assets (first admin, templates). Seed runs only where the
+  # environment identity activates the `seed` group; the row itself always
+  # exists, so a plan can roll it back and attribute it (ADR-096 D8).
+  db-seed:
+    owner: framework
+    image: { build: backend }
+    migration: none
+    restart: "no"
+    activationGroup: seed
+    env: [PRISMA_DATABASE_URL]
+    command: ["npx", "prisma", "db", "seed"]
+
+relations:
+  - { from: caddy, to: backend, when: started }
+  - { from: backend, to: postgres, when: healthy }
+  - { from: backend, to: postgres-migrate, when: completed }
+  - { from: backend, to: db-seed, when: completed }
+  - { from: postgres-migrate, to: postgres, when: healthy }
+  - { from: db-seed, to: postgres, when: healthy }
+  - { from: db-seed, to: postgres-migrate, when: completed }

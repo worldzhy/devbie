@@ -1,0 +1,133 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/worldzhy/devbie/schemas/stack.schema.json",
+  "title": "Deployment stack declaration (devbie ADR-096)",
+  "description": "Shape only: unknown columns and unknown keys are rejected, so a typo cannot silently drop a setting. Cross-row invariants (one-shot rows carry no healthcheck, relation edges point at existing rows, every long-running row has a healthcheck, the environment's activeGroups cover the declared activationGroups) are checked by the renderer, not expressible here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["services"],
+  "properties": {
+    "services": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
+      "additionalProperties": { "$ref": "#/definitions/service" }
+    },
+    "relations": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/relation" }
+    }
+  },
+  "definitions": {
+    "imageCell": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["build"],
+          "properties": {
+            "build": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Name of an image this repository's CI builds for the release; the digest comes from the release package."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["pull"],
+          "properties": {
+            "pull": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Complete upstream reference; CI resolves it to a digest."
+            }
+          }
+        }
+      ]
+    },
+    "image": {
+      "description": "Release fact: where this row's image comes from. A per-environment map must give all three environments.",
+      "oneOf": [
+        { "$ref": "#/definitions/imageCell" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["dev", "staging", "production"],
+          "properties": {
+            "dev": { "$ref": "#/definitions/imageCell" },
+            "staging": { "$ref": "#/definitions/imageCell" },
+            "production": { "$ref": "#/definitions/imageCell" }
+          }
+        }
+      ]
+    },
+    "healthcheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["test"],
+      "properties": {
+        "test": { "type": "array", "items": { "type": "string" }, "minItems": 2 },
+        "interval": { "type": "string", "pattern": "^[0-9]+(ms|s|m)$" },
+        "timeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m)$" },
+        "retries": { "type": "integer", "minimum": 1 },
+        "start_period": { "type": "string", "pattern": "^[0-9]+(ms|s|m)$" }
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner", "image"],
+      "properties": {
+        "owner": {
+          "description": "Who may change this row: `framework` rows arrive as change patches (PR) from the framework, `host` rows are edited here (ADR-096 D2).",
+          "enum": ["framework", "host"]
+        },
+        "image": { "$ref": "#/definitions/image" },
+        "migration": {
+          "description": "Release fact: what this row does to stored data when its image changes. Anything but `none` requires a human approval in every environment.",
+          "enum": ["prisma", "forward-sql", "none"],
+          "default": "none"
+        },
+        "restart": { "enum": ["no", "always", "unless-stopped", "on-failure"] },
+        "command": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "env": {
+          "description": "Keys this container reads. Values come from the environment secret; a declared key the secret lacks fails the plan, so optional keys stay out of the list.",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+          "uniqueItems": true
+        },
+        "volumes": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[^:]+:[^:]+(:(ro|rw))?$" },
+          "uniqueItems": true
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "memory": { "type": "string", "pattern": "^[0-9]+(b|k|m|g)$" } }
+        },
+        "healthcheck": { "$ref": "#/definitions/healthcheck" },
+        "activationGroup": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "backupEngine": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "ports": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[0-9]+:[0-9]+$" },
+          "uniqueItems": true
+        }
+      }
+    },
+    "relation": {
+      "description": "A dependency edge: the dependent waits for the condition on its target.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to", "when"],
+      "properties": {
+        "from": { "type": "string" },
+        "to": { "type": "string" },
+        "when": { "enum": ["started", "healthy", "completed"] }
+      }
+    }
+  }
+}
