@@ -1,6 +1,6 @@
 # ADR-093: 数据存储归资源——宿主静态清单与框架适配器
 
-状态：已采纳（2026-12-19 用户拍板；由 `.trae/documents/designs/datastore-ownership-draft.md` 转正后删除该草稿）
+状态：已采纳（2026-12-19 用户拍板；由 `.trae/documents/designs/datastore-ownership-draft.md` 转正后删除该草稿；D2 的 compose 文件形态由 ADR-096 的行表取代，2026-12-20）
 日期：2026-12-19
 
 ## 背景
