@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "@devbie/style-guide": "*",
-    "@nestjs/common": "^12.6.3",
+    "@nestjs/common": "^12.7.2",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
     "eslint": "^9.39.4",
