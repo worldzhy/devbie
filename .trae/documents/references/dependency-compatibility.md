@@ -25,7 +25,7 @@ ADR-093 把三个数据存储适配器拆成独立 npm 包后，`@devbie/newbie`
 
 | `@devbie/newbie-cli` 1.29.0 + `@devbie/deploy-stack` 1.1.0（2026-12-21 发布） | nightwatch-backend dev `aa069a5d`（13 行 + 14 条边）+ newbie-starter dev `936aff0`（schema 四列） | 包级 26 个测试在干净 `node:24-alpine` 容器全绿；nightwatch 两环境 `deploy-stack render` 全通过、二次渲染字节一致（幂等），产物 `docker compose config -q` rc=0；`env.keys.json` 两侧键集相同。发布侧：packument 与 `latest` 约 5 分钟到位，`.tgz` 附件约 20 分钟后才可下载；期间误发过内容完全相同的 `1.1.1`，已 `deprecate`（消息指向 1.1.0）并把 `latest` 移回 1.1.0 |
 
-| `@devbie/newbie-cli` 1.30.1 + `@devbie/deploy-stack` 1.2.0（2026-12-21 发布，ADR-098） | devbie dev `4cde95ed`；包级测试 31（deploy-stack 全量）+ 277（newbie-cli 全量） | 干净重建后 `npm test -w` 两个包全绿，`prettier --check` / `eslint` / `tsc` 通过；bundle 契约行为测试覆盖四成员与 `releaseId` 复算、`release.json` 镜像投影与 `compose.yml` 一致、预览 diff（含无上一版与自身对比）；预览产出的统一 diff 逐 hunk 回放可精确重建新 `compose.yml`。发布侧：两个 `.tgz` 在约 6 分钟后可下载并成功解压，`latest` 分别指向 1.2.0 / 1.30.0，`1.1.1` 的 deprecate 消息仍在位 |
+| `@devbie/newbie-cli` 1.30.1 + `@devbie/deploy-stack` 1.2.0（2026-12-21 发布，ADR-098） | devbie dev `faaef889`（1.30.1 依赖收窄）+ newbie-starter dev `5cb0bec`（锁 CLI 1.30.1 / deploy-stack 1.2.0）；包级测试 31（deploy-stack 全量）+ 277（newbie-cli 全量） | 干净重建后 `npm test -w` 两个包全绿，`prettier --check` / `eslint` / `tsc` 通过；bundle 契约行为测试覆盖四成员与 `releaseId` 复算、`release.json` 镜像投影与 `compose.yml` 一致、预览 diff（含无上一版与自身对比）；预览产出的统一 diff 逐 hunk 回放可精确重建新 `compose.yml`。发布侧：两个 `.tgz` 在约 6 分钟后可下载并成功解压；`1.30.0` 的 `latest` 发布后与 tarball 同步到位，但依赖仍写 `^1.0.0`，故补发 `1.30.1`（收窄为 `^1.2.0`），其 metadata 约 3 分钟、tarball 约 6 分钟到位。`1.1.1` 的 deprecate 消息仍在位 |
 
 其余组合（例如主包升到 1.23 后的搭配）目前**只有声明范围、没有实测证据**，不要当作已验证。
 

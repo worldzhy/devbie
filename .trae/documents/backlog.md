@@ -257,7 +257,7 @@
 - [ ] **nightwatch-frontend 并入同一次发布**：前端两条流水线仍各自无参收敛整栈；按 ADR-098 D1/D3 改为把 frontend digest 并入同一次 bundle，一个 `releaseId`、一次 `apply <releaseId>`，不再单独做"出方案 + 人工 apply"。
 - [ ] **引擎镜像注入进 bundle**：`PENETRATION_TESTING_{NUCLEI,ZAP,SSLYZE,SQLMAP}_IMAGE` 的部署期注入（nightwatch-backend ADR-094）落地时，注入点必须写进 `release.json`——ADR-098 之后只有 bundle 一处口径，不再需要 plan/apply 双写对齐。
 - [ ] **平台阶段（ADR-094 B 案，按 ADR-098 口径）**：飞书卡片按钮 → 网关 → `workflow_dispatch`，输入收窄为 `environment` / `releaseId`（`planId`、`sha` 随 ADR-098 退役）。
-- [ ] **`@devbie/deploy-stack` 1.2.0 与 `@devbie/newbie-cli` 1.30.0 待发版**：ADR-098 D1/D2 的 bundle 契约（`assembleRelease` / `previewRelease` / `releaseId`）与 `newbie deploy-stack release` 已落地并通过本地用例（deploy-stack 31、newbie-cli 8），尚未 publish；按 `RELEASE_CHECKLIST.md` 发版后，宿主流水线才能从 `deploy-stack plan` 切到 `release`。
+- [x] **`@devbie/deploy-stack` 1.2.0 与 `@devbie/newbie-cli` 1.30.1 已发版**（2026-12-21）：bundle 契约与 `newbie deploy-stack release` 上架，`latest` 与 tarball 均验证可下载；`newbie-starter` 已锁 1.30.1 + deploy-stack 1.2.0。宿主流水线切换仍待下面的实例侧条目与 nightwatch 条目。
 - [ ] **实例侧按 ADR-098 待办 3 收窄**：`newbie-starter` 的 `deploy.sh` 只剩 `--observe` / `--apply <releaseId>`（取回 bundle 为 apply 第一步），`deployed.json` 加 `container` / `secretDigest` 去掉 `artifacts`，并补 R114-08 的 `replay ≠ deployed.releaseId ⇒ rollback` 标注。
 
 ## 表化阶段 1 的实例侧落地（2026-12-21 入账，ADR-096 D5/D11）
