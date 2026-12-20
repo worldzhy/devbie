@@ -9,7 +9,8 @@ ADR-093 把三个数据存储适配器拆成独立 npm 包后，`@devbie/newbie`
 | 包 | 版本 | 依赖主包 | NestJS peer | 运行时依赖 |
 | --- | --- | --- | --- | --- |
 | `@devbie/newbie` | 1.22.0 | — | `@nestjs/axios` `^4 \|\| ^12`、`common` `^11 \|\| ^12`、`config` `^4 \|\| ^12`、`core` `^11 \|\| ^12`、`platform-express` `^11 \|\| ^12`、`swagger` `^11 \|\| ^12`、`throttler` `^6` | Prisma 7（`@prisma/client`、`@prisma/adapter-pg`）、`express` `^5`、`reflect-metadata` `^0.1.12 \|\| ^0.2`、`rxjs` `^7` |
-| `@devbie/newbie-cli` | 1.28.0 | 独立（devDependency） | — | 模板装配与 `doctor` 校验 |
+| `@devbie/newbie-cli` | 1.29.0 | 独立（devDependency）；依赖 `@devbie/deploy-stack` `^1.0.0` | — | 模板装配与 `doctor` 校验；`deploy-stack render|plan` 命令组 |
+| `@devbie/deploy-stack` | 1.0.0 | 独立（被 CLI 依赖） | — | `ajv` `^6.15.0`（列 schema）、`yaml` `^2.9.1`（声明解析）；产物为值，无文件/网络/`docker` I/O（ADR-097 D2） |
 | `@devbie/newbie-redis` | 1.0.0 | `^1.22.0` | `common` `^11 \|\| ^12`、`config` `^4 \|\| ^12` | `ioredis` `^6` |
 | `@devbie/newbie-mongo` | 1.0.0 | `^1.22.0` | `common` `^11 \|\| ^12`、`config` `^4 \|\| ^12` | `mongoose` `^7.8.12`、`@nestjs/mongoose` `^12.0.2` |
 | `@devbie/newbie-clickhouse` | 1.0.0 | `^1.22.0` | `common` `^11 \|\| ^12`、`config` `^4 \|\| ^12` | `@clickhouse/client` `^1.24.1` |
@@ -20,6 +21,7 @@ ADR-093 把三个数据存储适配器拆成独立 npm 包后，`@devbie/newbie`
 | --- | --- | --- |
 | nightwatch-backend `dev@238c9d48` | `@devbie/newbie` 1.22.0 + `@devbie/newbie-cli` 1.27.0 + 三个引擎包 1.0.0 | 2026-12-19 用 CLI 1.27.0 跑 `newbie doctor`：0 error（registry 检查因容器无 GitHub 通路跳过，仅有 1 条提示） |
 | newbie-starter `main@351eed11` + `@devbie/newbie-cli` 1.28.0 | 模板自带 `deploy/stack.yml` + `deploy/stack.schema.json` | 2026-12-21 用 CLI 1.28.0 跑 `npm run check:template`：`✓ Ownership registry is complete for every template file.`；`format:check` 绿；合并 main 后 `check:template-deps -w @devbie/newbie-cli` 输出 `No drift` |
+| `@devbie/newbie-cli` 1.29.0 + `@devbie/deploy-stack` 1.0.0（2026-12-21 发布） | devbie dev `eec61a77`；newbie-starter dev `4150a6d` 锁 CLI 1.29.0 | 库 25 个行为测试 + CLI 276 个测试全绿；真实二进制对 starter 声明渲染三份产物后 `docker compose config -q` rc=0；`plan` 输出 `planId 7690b02d…` 与摘要行（空实例：images 6、recreated backend/caddy/frontend/postgres、envKeys 10、approvalRequired true）；`NEWBIE_TEMPLATE_PATH=<starter> check:template-deps` 输出 `No drift`（模板 main 合并前属本地核对） |
 
 其余组合（例如主包升到 1.23 后的搭配）目前**只有声明范围、没有实测证据**，不要当作已验证。
 
@@ -30,6 +32,7 @@ ADR-093 把三个数据存储适配器拆成独立 npm 包后，`@devbie/newbie`
 | 识别 `requires.resources` 并校验 datastore env 白名单（ADR-093 D4/D5） | 1.27.0 | 1.26.0 把带 `resources` 的模块判为 `requires.resources is not supported` 并跳过校验（2026-12-19 在 nightwatch-backend 实测），datastore 层不被检查 |
 | 安装三个引擎包（`newbie modules add` 写依赖） | 1.26.0 | 旧 CLI 不认识引擎包，宿主需手工加依赖 |
 | 模板归属登记 `deploy/stack.yml` / `deploy/stack.schema.json`（ADR-096） | 1.28.0 | 1.27.0 把这两个文件判为未登记，`npm run check:template` 报 `Template repository defect: template file(s) missing from the ownership registry`（2026-12-21 在 newbie-starter 实测） |
+| 渲染与方案：`newbie deploy-stack render|plan`、`doctor` 校验声明（ADR-096 D5/D6、ADR-097 D4） | 1.29.0 | 1.28.0 没有该命令组，宿主 CI 无法渲染发布产物，`doctor` 也不检查声明；需同时装 `@devbie/deploy-stack`（1.29.0 起为 CLI 的运行时依赖） |
 
 ## 已知风险
 
