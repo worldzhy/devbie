@@ -250,4 +250,4 @@
 
 ## fewbie registry 快照待重生成（2026-12-20 入账）
 
-- [ ] **`registry:sync` 补 notification-center 3.0.0**：fewbie-modules dev 已到 `3c13153`（`notification-center` 契约 3.0.0：删 `status`/`sourceType`/`alertCenterPath`/`openAlertCenter`，加 `isRecovered`/`resolveSecondaryAction`/`error` 态/`loadFailed`/`retry`）。devbie 内 `packages/fewbie-cli/registry/**` 快照仍是旧版；下一次发 `@devbie/fewbie-cli` 时按 `RELEASE_CHECKLIST.md` 用 `registry:sync` 重生成，并同步 `test/modules.test.ts` 的快照断言（不要手改快照）。两个宿主已各自升级：nightwatch-frontend `7499adc8`、crewbie-web `afdfc27`。
+- [ ] **`registry:sync` 补 notification-center 3.0.0**：fewbie-modules dev 已到 `f204388`（`notification-center` 契约 3.0.0：删 `status`/`sourceType`/`alertCenterPath`/`openAlertCenter`，加 `isRecovered`/`resolveSecondaryAction`/`error` 态/`loadFailed`/`retry`；随后 P3 清理：无效时间戳回落 `—`、共享 60s 心跳、删死 hook `useOptionalNotificationPresentation`、投递原因失败上报）。devbie 内 `packages/fewbie-cli/registry/**` 快照仍是旧版；下一次发 `@devbie/fewbie-cli` 时按 `RELEASE_CHECKLIST.md` 用 `registry:sync` 重生成，并同步 `test/modules.test.ts` 的快照断言（不要手改快照）。两个宿主已各自升级：nightwatch-frontend `c7dfdf04`、crewbie-web `aa6aba5`。
