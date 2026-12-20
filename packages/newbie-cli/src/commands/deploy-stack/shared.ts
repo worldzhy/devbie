@@ -88,6 +88,8 @@ export function toEnvironmentIdentity(
 /** The release package pins one digest reference per image source (ADR-096 D5). */
 export interface ReleaseFile {
   images?: Partial<ReleaseFacts["images"]>;
+  /** Migrations the images carry, read from the build context by CI (ADR-098 D8). */
+  migrations?: { postgres?: string[]; clickhouse?: string[] };
 }
 
 export function toReleaseFacts(release: ReleaseFile, source: string): ReleaseFacts {
@@ -96,5 +98,5 @@ export function toReleaseFacts(release: ReleaseFile, source: string): ReleaseFac
   if (Object.keys(built).length === 0 && Object.keys(pulled).length === 0) {
     throw new CliError(`${source} pins no images; rendering would have nothing to put in the rows.`);
   }
-  return { images: { built, pulled } };
+  return { images: { built, pulled }, migrations: release.migrations };
 }

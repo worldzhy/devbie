@@ -6,7 +6,7 @@ import { after, before, beforeEach, describe, it } from "node:test";
 
 import { CliError } from "@devbie/cli-kit";
 
-import { runDeployStackPlan } from "../src/commands/deploy-stack/plan";
+import { runDeployStackRelease } from "../src/commands/deploy-stack/release";
 import { runDeployStackRender } from "../src/commands/deploy-stack/render";
 
 const fixtures = path.join(__dirname, "../../deploy-stack/test/fixtures");
@@ -16,25 +16,7 @@ const release = {
     built: { backend: "ghcr.io/example/backend@sha256:1111", frontend: "ghcr.io/example/frontend@sha256:2222" },
     pulled: { "caddy:2-alpine": "caddy@sha256:3333", "postgres:16-alpine": "postgres@sha256:4444" },
   },
-};
-
-const observed = {
-  images: {},
-  configHashes: {},
-  expectedConfigHashes: {},
-  migrations: { postgres: [], clickhouse: [] },
-  secretKeys: [
-    "ALLOWED_ORIGINS",
-    "ENVIRONMENT",
-    "HEARTBEAT_ENDPOINT",
-    "HEARTBEAT_TOKEN",
-    "HOSTNAME",
-    "PORT",
-    "POSTGRES_DB",
-    "POSTGRES_PASSWORD",
-    "POSTGRES_USER",
-    "PRISMA_DATABASE_URL",
-  ],
+  migrations: { postgres: ["20261219_init"], clickhouse: [] },
 };
 
 describe("deploy-stack commands", () => {
@@ -58,7 +40,6 @@ describe("deploy-stack commands", () => {
       "utf8",
     );
     await fs.writeFile(path.join(project, "release.json"), JSON.stringify(release), "utf8");
-    await fs.writeFile(path.join(project, "observed.json"), JSON.stringify(observed), "utf8");
   });
 
   after(async () => {
@@ -88,68 +69,97 @@ describe("deploy-stack commands", () => {
     await fs.copyFile(path.join(project, "release.json"), path.join(broken, "release.json"));
 
     await assert.rejects(
-      () => runDeployStackRender({ cwd: broken, dryRun: false, env: "staging", release: "release.json" }),
+      () => runDeployStackRelease({ cwd: broken, dryRun: false, env: "staging", release: "release.json" }),
       (error: unknown) =>
         error instanceof CliError && /services\.migrate\.owner/.test(error.message) && /invalid/.test(error.message),
     );
     await fs.rm(broken, { recursive: true, force: true });
   });
 
-  it("reports what the release changes and seals the plan under its id", async () => {
+  it("assembles the bundle under its release id and prints the preview", async () => {
     const printed: string[] = [];
     console.info = (line: string) => printed.push(line);
 
-    await runDeployStackPlan({
-      cwd: project,
-      dryRun: false,
-      env: "staging",
-      release: "release.json",
-      observed: "observed.json",
-      issuedAt: "2026-12-21T00:00:00.000Z",
-    });
+    await runDeployStackRelease({ cwd: project, dryRun: false, env: "staging", release: "release.json" });
 
-    const planFile = printed[0].split("/").pop() as string;
-    assert.match(planFile, /^[0-9a-f]{64}\.json$/);
-    const written = JSON.parse(await fs.readFile(path.join(project, "deploy/plans", planFile), "utf8")) as {
-      planId: string;
+    const out = path.join(project, printed[0].slice(0, printed[0].lastIndexOf("/")));
+    const releaseId = out.split("/").pop() as string;
+    assert.match(releaseId, /^[0-9a-f]{64}$/);
+    assert.deepEqual((await fs.readdir(out)).sort(), ["Caddyfile", "compose.yml", "env.keys.json", "release.json"]);
+
+    const manifest = JSON.parse(await fs.readFile(path.join(out, "release.json"), "utf8")) as {
+      schemaVersion: number;
       environment: string;
-      expiresAt: string;
       approvalRequired: boolean;
+      migrations: { postgres: string[] };
+      images: { service: string; image: string }[];
     };
-    assert.equal(`${written.planId}.json`, planFile);
-    assert.equal(written.environment, "staging");
-    assert.equal(written.expiresAt, "2026-12-21T01:00:00.000Z");
-    // Nothing runs yet, so the migration-bearing backend is created and the plan
-    // needs an approval even though the environment does not (ADR-096 D7).
-    assert.equal(written.approvalRequired, true);
+    assert.equal(manifest.schemaVersion, 1);
+    assert.equal(manifest.environment, "staging");
+    assert.equal(manifest.approvalRequired, false);
+    assert.deepEqual(manifest.migrations.postgres, ["20261219_init"]);
+    assert.equal(manifest.images.length, 6);
 
-    const summary = JSON.parse(printed[1]) as { planId: string; images: number; envKeys: number };
-    assert.equal(summary.planId, written.planId);
-    assert.equal(summary.envKeys, 10);
+    const preview = JSON.parse(printed.at(-1) as string) as {
+      releaseId: string;
+      compose: string;
+      images: unknown[];
+    };
+    assert.equal(preview.releaseId, releaseId);
+    assert.match(preview.compose, /^--- \/dev\/null$/m, "without a previous bundle every line is new");
+    assert.equal(preview.images.length, 6);
   });
 
-  it("fails a plan whose secret and declaration disagree", async () => {
-    const wrong = await fs.mkdtemp(path.join(os.tmpdir(), "newbie-deploy-stack-secret-"));
-    await fs.cp(path.join(project, "deploy"), path.join(wrong, "deploy"), { recursive: true });
-    await fs.copyFile(path.join(project, "release.json"), path.join(wrong, "release.json"));
+  it("diffs a release against the bundle the operator names", async () => {
+    const printed: string[] = [];
+    console.info = (line: string) => printed.push(line);
+    await runDeployStackRelease({ cwd: project, dryRun: false, env: "staging", release: "release.json" });
+    const previous = printed[0].slice(0, printed[0].lastIndexOf("/"));
+
+    const next = path.join(project, "next.json");
     await fs.writeFile(
-      path.join(wrong, "observed.json"),
-      JSON.stringify({ ...observed, secretKeys: ["PORT"] }),
+      next,
+      JSON.stringify({
+        ...release,
+        images: {
+          ...release.images,
+          built: { ...release.images.built, frontend: "ghcr.io/example/frontend@sha256:6666" },
+        },
+      }),
       "utf8",
     );
 
+    printed.length = 0;
+    await runDeployStackRelease({
+      cwd: project,
+      dryRun: false,
+      env: "staging",
+      release: "next.json",
+      previous,
+    });
+
+    const preview = JSON.parse(printed.at(-1) as string) as {
+      releaseId: string;
+      images: { service: string; from: string; to: string }[];
+      compose: string;
+    };
+    assert.deepEqual(preview.images, [
+      { service: "frontend", from: "ghcr.io/example/frontend@sha256:2222", to: "ghcr.io/example/frontend@sha256:6666" },
+    ]);
+    assert.match(preview.compose, /^@@ -\d+,\d+ \+\d+,\d+ @@$/m);
+    assert.notEqual(preview.releaseId, previous.split("/").pop(), "different content, different identity");
+  });
+
+  it("refuses a release file that pins no images", async () => {
+    const empty = await fs.mkdtemp(path.join(os.tmpdir(), "newbie-deploy-stack-empty-"));
+    await fs.cp(path.join(project, "deploy"), path.join(empty, "deploy"), { recursive: true });
+    await fs.writeFile(path.join(empty, "release.json"), JSON.stringify({ images: {} }), "utf8");
+
     await assert.rejects(
-      () =>
-        runDeployStackPlan({
-          cwd: wrong,
-          dryRun: false,
-          env: "staging",
-          release: "release.json",
-          observed: "observed.json",
-        }),
-      (error: unknown) => error instanceof CliError && /env\.PRISMA_DATABASE_URL/.test(error.message),
+      () => runDeployStackRelease({ cwd: empty, dryRun: false, env: "staging", release: "release.json" }),
+      (error: unknown) => error instanceof CliError && /pins no images/.test(error.message),
     );
-    await fs.rm(wrong, { recursive: true, force: true });
+    await fs.rm(empty, { recursive: true, force: true });
   });
 
   after(() => {

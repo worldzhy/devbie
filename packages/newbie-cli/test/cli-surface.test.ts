@@ -70,16 +70,14 @@ describe("newbie CLI surface", () => {
               commands: [],
             },
             {
-              name: "plan",
+              name: "release",
               arguments: [],
               options: [
                 "--env <environment>",
                 "--release <file>",
-                "--observed <file>",
                 "--config <file>",
                 "--out <dir>",
-                "--issued-at <iso>",
-                "--ttl <seconds>",
+                "--previous <dir>",
               ],
               commands: [],
             },

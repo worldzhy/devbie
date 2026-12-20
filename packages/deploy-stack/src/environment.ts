@@ -31,6 +31,11 @@ export interface ReleaseFacts {
     /** Keyed by the reference in a row's `pull:` — upstream, resolved to a digest. */
     pulled: Record<string, string>;
   };
+  /**
+   * Migrations the images carry, read from the build context by CI (ADR-098 D8).
+   * The instance subtracts the ones the database already applied.
+   */
+  migrations?: { postgres?: string[]; clickhouse?: string[] };
 }
 
 /** A row ships when it belongs to no activation group, or to one the environment activates. */

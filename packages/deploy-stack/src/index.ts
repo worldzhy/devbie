@@ -17,12 +17,17 @@ export {
 export { isActiveRow, type EnvironmentIdentity, type ReleaseFacts } from "./environment";
 export { ARTIFACT_PATHS, renderEnvironment, type RenderResult } from "./render-environment";
 export {
+  assembleRelease,
   canonicalJson,
-  planRelease,
-  type ObservedState,
-  type PlanOptions,
-  type PlanResult,
-  type ReleaseAction,
-  type ReleasePlan,
-} from "./plan-release";
+  computeReleaseId,
+  previewRelease,
+  RELEASE_MANIFEST_PATH,
+  RELEASE_MEMBER_PATHS,
+  RELEASE_SCHEMA_VERSION,
+  type MigrationChange,
+  type ReleaseBundle,
+  type ReleaseManifest,
+  type ReleasePreview,
+  type ReleaseResult,
+} from "./release";
 export { validateDeclaration, type DeclarationIssue, type DeclarationValidation } from "./validate-declaration";

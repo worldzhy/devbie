@@ -5,14 +5,8 @@
 [![node](https://img.shields.io/node/v/@devbie/deploy-stack?style=flat-square)](https://www.npmjs.com/package/@devbie/deploy-stack)
 
 Validate a `deploy/stack.yml` declaration, render one environment's release
-artifacts and compute the release plan (devbie ADR-096, ADR-097).
-
-> **Contract transition (devbie ADR-098, adopted 2026-12-21).** The released 1.x
-> API still computes a release plan. ADR-098 replaces that contract: a release
-> is identified by `releaseId` over an immutable bundle, and the host exposes
-> only `--observe` / `--apply <releaseId>`. `planRelease` will be reduced to
-> bundle assembly plus preview in a later minor; do not build new integrations
-> on the plan surface.
+artifacts and assemble the release bundle that identifies a release (devbie
+ADR-096, ADR-097, ADR-098).
 
 The declaration is the single hand-written description of what runs on a host:
 one row per service under `services:`, one entry per dependency edge under
@@ -22,11 +16,12 @@ one row per service under `services:`, one entry per dependency edge under
 - **No hidden I/O** — every export takes values and returns values. File reads,
   network calls and `docker` invocations belong to the caller (ADR-097 D2), so
   rendering the same input twice produces identical bytes.
-- **One order, enforced by types** — `renderEnvironment` and `planRelease` only
-  accept a `ValidatedDeclaration`, which only `validateDeclaration` produces.
-  Skipping validation is not a mistake to avoid in review; it does not compile.
-- **Consumed through the CLI** — `newbie deploy-stack render|plan` is the only
-  entry point (ADR-097 D4). Hosts never import this package.
+- **One order, enforced by types** — `renderEnvironment` and `assembleRelease`
+  only accept a `ValidatedDeclaration`, which only `validateDeclaration`
+  produces. Skipping validation is not a mistake to avoid in review; it does
+  not compile.
+- **Consumed through the CLI** — `newbie deploy-stack render|release` is the
+  only entry point (ADR-097 D4). Hosts never import this package.
 
 ## Requirements
 
@@ -99,42 +94,62 @@ values stay `${KEY}` placeholders, and nothing here reads a file, calls
 
 `EnvironmentIdentity` carries what differs per environment (`name`, `appName`,
 `domain`, `acmeEmail`, `activeGroups`, `approvalRequired`); `ReleaseFacts`
-carries `images.built` and `images.pulled`.
+carries `images.built`, `images.pulled` and the migrations the images carry.
 
-### `planRelease(declaration, environment, release, observed, options)`
+### `assembleRelease(declaration, environment, release)`
 
-States what a release would change, sealed under its own content:
-`planId` is the SHA-256 of the plan's canonical JSON (sorted keys, no
-whitespace), so the plan that was approved and the plan that is applied cannot
-be two different documents.
+Assembles the immutable bundle a release consists of and identifies it
+(ADR-098 D1). Four members, sorted by path, written as `{ path, content }`:
 
-| Field              | Content                                                                                                                       |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `images[]`         | `{service, from, to}` for every row whose pinned digest changes                                                               |
-| `services[]`       | `create` / `recreate` / `run` / `remove` — one-shot rows always `run`, observed services the declaration dropped are `remove` |
-| `migrations`       | pending names per engine, taken from `observed`                                                                               |
-| `env[]`            | `{key, services}` and a failure when the secret's keys are not exactly the declared surface                                   |
-| `artifacts`        | per-file SHA-256 plus a digest over the file list                                                                             |
-| `approvalRequired` | the identity's flag, or a migration-bearing row being created or recreated                                                    |
+| Path            | Content                                                             |
+| --------------- | ------------------------------------------------------------------- |
+| `Caddyfile`     | the edge config rendered above                                      |
+| `compose.yml`   | the rendered stack                                                  |
+| `env.keys.json` | the rendered env key surface                                        |
+| `release.json`  | the manifest: `schemaVersion`, `environment`, `approvalRequired`, … |
 
-`observed` carries what only the instance can know: running image references,
-`com.docker.compose.config-hash` labels, `docker compose config --hash` of the
-shipped artifacts, pending migrations and the secret's keys. `options.issuedAt`
-is an ISO-8601 instant passed in, never read from a clock, and `expiresAt` is
-that instant plus `ttlSeconds` (default one hour). The plan fails rather than
-degrade: an unrenderable release, a secret that disagrees with the rows, or an
-unparseable `issuedAt` yields issues, not an empty plan.
+`releaseId = sha256(canonicalJson([{path, sha256}, …]))` over those members
+sorted by path in byte order. The members are fixed, so an instance recomputes
+the same digest with `jq -S -c` and the bytes that were approved are the bytes
+that are applied. `assembleRelease` rejects a declaration that ships no edge
+row: a three-member bundle is not a release.
 
-Deciding whether a plan may execute (`apply`) is not in this package (ADR-097 D3).
+`release.json` is a projection, not a second source:
+
+| Field              | Content                                                                                                                                                                |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schemaVersion`    | `1`; the instance rejects a bundle carrying another version                                                                                                            |
+| `environment`      | `staging` or `production`                                                                                                                                              |
+| `approvalRequired` | the environment's policy when the bundle was assembled; the instance also applies its own `env.config.json`, so a bundle can only tighten the requirement (ADR-098 D4) |
+| `images[]`         | `{service, image}` per shipped row, **read back from `compose.yml`** — that file stays the source of truth for image digests, so the two cannot disagree               |
+| `migrations`       | `{postgres: [], clickhouse: []}`, the migrations the images carry (ADR-098 D8)                                                                                         |
+| `env[]`            | `{key, services}`, read back from `env.keys.json`                                                                                                                      |
+
+### `previewRelease(next, previous?)`
+
+Diffs a bundle against the previous release for the approval message
+(ADR-098 D2). Nothing executes from a preview, which is why it may be coarse:
+
+| Field        | Content                                                                                                                 |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `images[]`   | `{service, from, to}` for every digest that moves; `from` is null for a new row                                         |
+| `migrations` | `{added, removed}` per engine, relative to the previous release                                                         |
+| `env`        | `added`, `removed` and `changed` (`{key, from, to}` service lists)                                                      |
+| `compose`    | unified diff of `compose.yml`; empty when the file did not change, diffed against `/dev/null` without a previous bundle |
+
+Deciding whether a release may execute (`apply`) is not in this package
+(ADR-097 D3); the instance only sees the bundle and its `releaseId`.
 
 ### Types
 
 `StackRow`, `Relation`, `ImageSource`, `Migration`, `RestartPolicy`,
-`Healthcheck`, `RenderedFile`, `ValidatedDeclaration`,
-`EnvironmentIdentity`, `ReleaseFacts` — the declaration columns, the render
-inputs and the `{ path, content }` artifact shape. `isOneShot(row)` answers the
-`restart: "no"` question in one place; `isActiveRow(row, environment)` answers
-whether a row ships; `ARTIFACT_PATHS` names the three artifact files.
+`Healthcheck`, `RenderedFile`, `ValidatedDeclaration`, `EnvironmentIdentity`,
+`ReleaseFacts` — the declaration columns, the render inputs and the
+`{ path, content }` artifact shape. `ReleaseManifest`, `ReleaseBundle`,
+`ReleasePreview`, `MigrationChange` — the bundle contract. `isOneShot(row)`
+answers the `restart: "no"` question in one place; `isActiveRow(row,
+environment)` answers whether a row ships; `ARTIFACT_PATHS` names the three
+rendered files, `RELEASE_MEMBER_PATHS` the four bundle members.
 
 ## License
 

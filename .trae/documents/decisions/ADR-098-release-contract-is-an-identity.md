@@ -162,4 +162,5 @@ CI 从 build context（或镜像）读 `prisma/migrations` 与 `V*.sql`，写进
 
 - 2026-12-21 — 用户拍板「以 ADR-098 为定论」，状态转「已采纳」。同日执行待办 1：ADR-092（D2 的 plan 输出）、ADR-094（全文）、ADR-095（批准对象与 D4/D5/D7）、ADR-096（D6 三种拒绝、D9 阶段 3、D11）、ADR-097（`planRelease` 产出面）的状态行已按「部分取代」逐决策号改写，正文均未删改。
 - 2026-12-21 — 与 ADR-097 的关系补充：本 ADR 取代其 D2 表格中 `planRelease` 的返回面（`ReleasePlan` + `planId` → bundle + 预览 + `releaseId`），包边界与「校验 → 渲染 → 执行」的链式约束不变。
+- 2026-12-21 — 待办 2 代码落地（未发版）：`@devbie/deploy-stack` 1.2.0 以 `assembleRelease` / `previewRelease` 取代 `planRelease`（`release.json` 带 `schemaVersion`，`images[]` 由 `compose.yml` 投影得出），`@devbie/newbie-cli` 1.30.0 的 `deploy-stack plan` 改为 `deploy-stack release`。发版待用户确认；待办 3（newbie-starter）与待办 4（nightwatch）未动。
 - 2026-12-21 — 现行实现文档已加「被取代 / 待迁移」标注，不删正文：`environment-runbook.md` 的「发布变更方案」与「发布两段式」两节、`designs/deploy-release-target-form-design.md`、`packages/deploy-stack/README.md`、`newbie-starter` 的 `README.md`、`nightwatch-backend` 的 `production-runbook.md` §1.7。
