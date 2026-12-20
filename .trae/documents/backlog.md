@@ -258,7 +258,7 @@
 - [ ] **引擎镜像注入进 bundle**：`PENETRATION_TESTING_{NUCLEI,ZAP,SSLYZE,SQLMAP}_IMAGE` 的部署期注入（nightwatch-backend ADR-094）落地时，注入点必须写进 `release.json`——ADR-098 之后只有 bundle 一处口径，不再需要 plan/apply 双写对齐。
 - [ ] **平台阶段（ADR-094 B 案，按 ADR-098 口径）**：飞书卡片按钮 → 网关 → `workflow_dispatch`，输入收窄为 `environment` / `releaseId`（`planId`、`sha` 随 ADR-098 退役）。
 - [x] **`@devbie/deploy-stack` 1.2.0 与 `@devbie/newbie-cli` 1.30.1 已发版**（2026-12-21）：bundle 契约与 `newbie deploy-stack release` 上架，`latest` 与 tarball 均验证可下载；`newbie-starter` 已锁 1.30.1 + deploy-stack 1.2.0。宿主流水线切换仍待下面的实例侧条目与 nightwatch 条目。
-- [ ] **实例侧按 ADR-098 待办 3 收窄**：`newbie-starter` 的 `deploy.sh` 只剩 `--observe` / `--apply <releaseId>`（取回 bundle 为 apply 第一步），`deployed.json` 加 `container` / `secretDigest` 去掉 `artifacts`，并补 R114-08 的 `replay ≠ deployed.releaseId ⇒ rollback` 标注。
+- [x] **实例侧按 ADR-098 待办 3 收窄**（2026-12-21 完成）：`newbie-starter` 的 `deploy.sh` 只剩 `--observe` / `--apply <releaseId>`（取回 bundle 为 apply 第一步），`deployed.json` 加 `container` / `secretDigest` 去掉 `artifacts`，`events.jsonl` 记 `kind`（`apply` / `replay` / `rollback`，R114-08）；桶名走 secret 的 `RELEASE_BUCKET`，实例 `env.config.json` 增必填 `approvalRequired`。契约细节见 ADR-098 更新记录。
 - [ ] **nightwatch-backend 的 CLI 版本随待办 4 一并升**：其 `@devbie/newbie-cli` devDependency 仍是 `^1.27.0`（`^` 范围已允许 1.30.x，但锁在 1.27.0）；五条 deploy 流水线改写时升到 `^1.30.1` 并重生成锁，避免旧 CLI 的 `plan` 语法残留。
 
 ## 表化阶段 1 的实例侧落地（2026-12-21 入账，ADR-096 D5/D11）
