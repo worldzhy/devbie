@@ -67,9 +67,9 @@
     "@nestjs/core": "^12.6.3",
     "@types/express": "^5.0.0",
     "@types/node": "^22.20.8",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "rxjs": "^7.8.0",
-    "tsx": "^4.19.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3"
   },
   "engines": {
