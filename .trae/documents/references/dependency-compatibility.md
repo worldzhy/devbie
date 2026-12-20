@@ -9,8 +9,8 @@ ADR-093 把三个数据存储适配器拆成独立 npm 包后，`@devbie/newbie`
 | 包 | 版本 | 依赖主包 | NestJS peer | 运行时依赖 |
 | --- | --- | --- | --- | --- |
 | `@devbie/newbie` | 1.22.0 | — | `@nestjs/axios` `^4 \|\| ^12`、`common` `^11 \|\| ^12`、`config` `^4 \|\| ^12`、`core` `^11 \|\| ^12`、`platform-express` `^11 \|\| ^12`、`swagger` `^11 \|\| ^12`、`throttler` `^6` | Prisma 7（`@prisma/client`、`@prisma/adapter-pg`）、`express` `^5`、`reflect-metadata` `^0.1.12 \|\| ^0.2`、`rxjs` `^7` |
-| `@devbie/newbie-cli` | 1.29.0 | 独立（devDependency）；依赖 `@devbie/deploy-stack` `^1.0.0` | — | 模板装配与 `doctor` 校验；`deploy-stack render|plan` 命令组 |
-| `@devbie/deploy-stack` | 1.1.0 | 独立（被 CLI 依赖，CLI 声明 `^1.0.0`，安装时解析到本版） | — | `ajv` `^6.15.0`（列 schema）、`yaml` `^2.9.1`（声明解析）；产物为值，无文件/网络/`docker` I/O（ADR-097 D2）。1.1.0 起渲染 `read_only`、`tmpfs`、`stopGrace`、`ulimits` 四个形状列 |
+| `@devbie/newbie-cli` | 1.30.1 | 独立（devDependency）；依赖 `@devbie/deploy-stack` `^1.2.0` | — | 模板装配与 `doctor` 校验；`deploy-stack render|release` 命令组（1.30.0 起 `plan` 退役） |
+| `@devbie/deploy-stack` | 1.2.0 | 独立（被 CLI 依赖，CLI 声明 `^1.0.0`，安装时解析到本版） | — | `ajv` `^6.15.0`（列 schema）、`yaml` `^2.9.1`（声明解析）；产物为值，无文件/网络/`docker` I/O（ADR-097 D2）。1.1.0 起渲染 `read_only`、`tmpfs`、`stopGrace`、`ulimits` 四个形状列；1.2.0 起按 ADR-098 产出四成员 bundle 与 `releaseId`（`planRelease` / `planId` 删除） |
 | `@devbie/newbie-redis` | 1.0.0 | `^1.22.0` | `common` `^11 \|\| ^12`、`config` `^4 \|\| ^12` | `ioredis` `^6` |
 | `@devbie/newbie-mongo` | 1.0.0 | `^1.22.0` | `common` `^11 \|\| ^12`、`config` `^4 \|\| ^12` | `mongoose` `^7.8.12`、`@nestjs/mongoose` `^12.0.2` |
 | `@devbie/newbie-clickhouse` | 1.0.0 | `^1.22.0` | `common` `^11 \|\| ^12`、`config` `^4 \|\| ^12` | `@clickhouse/client` `^1.24.1` |
@@ -25,6 +25,8 @@ ADR-093 把三个数据存储适配器拆成独立 npm 包后，`@devbie/newbie`
 
 | `@devbie/newbie-cli` 1.29.0 + `@devbie/deploy-stack` 1.1.0（2026-12-21 发布） | nightwatch-backend dev `aa069a5d`（13 行 + 14 条边）+ newbie-starter dev `936aff0`（schema 四列） | 包级 26 个测试在干净 `node:24-alpine` 容器全绿；nightwatch 两环境 `deploy-stack render` 全通过、二次渲染字节一致（幂等），产物 `docker compose config -q` rc=0；`env.keys.json` 两侧键集相同。发布侧：packument 与 `latest` 约 5 分钟到位，`.tgz` 附件约 20 分钟后才可下载；期间误发过内容完全相同的 `1.1.1`，已 `deprecate`（消息指向 1.1.0）并把 `latest` 移回 1.1.0 |
 
+| `@devbie/newbie-cli` 1.30.1 + `@devbie/deploy-stack` 1.2.0（2026-12-21 发布，ADR-098） | devbie dev `4cde95ed`；包级测试 31（deploy-stack 全量）+ 277（newbie-cli 全量） | 干净重建后 `npm test -w` 两个包全绿，`prettier --check` / `eslint` / `tsc` 通过；bundle 契约行为测试覆盖四成员与 `releaseId` 复算、`release.json` 镜像投影与 `compose.yml` 一致、预览 diff（含无上一版与自身对比）；预览产出的统一 diff 逐 hunk 回放可精确重建新 `compose.yml`。发布侧：两个 `.tgz` 在约 6 分钟后可下载并成功解压，`latest` 分别指向 1.2.0 / 1.30.0，`1.1.1` 的 deprecate 消息仍在位 |
+
 其余组合（例如主包升到 1.23 后的搭配）目前**只有声明范围、没有实测证据**，不要当作已验证。
 
 ## CLI 能力门槛
@@ -36,6 +38,7 @@ ADR-093 把三个数据存储适配器拆成独立 npm 包后，`@devbie/newbie`
 | 模板归属登记 `deploy/stack.yml` / `deploy/stack.schema.json`（ADR-096） | 1.28.0 | 1.27.0 把这两个文件判为未登记，`npm run check:template` 报 `Template repository defect: template file(s) missing from the ownership registry`（2026-12-21 在 newbie-starter 实测） |
 | 渲染与方案：`newbie deploy-stack render|plan`、`doctor` 校验声明（ADR-096 D5/D6、ADR-097 D4） | 1.29.0 | 1.28.0 没有该命令组，宿主 CI 无法渲染发布产物，`doctor` 也不检查声明；需同时装 `@devbie/deploy-stack`（1.29.0 起为 CLI 的运行时依赖） |
 | 渲染 `read_only`、`tmpfs`、`stopGrace`、`ulimits` 四个形状列 | `@devbie/deploy-stack` 1.1.0 | 1.0.0 的列白名单不含这四列，声明校验直接失败；若绕过校验，渲染产物会丢掉加固项（`read_only` 缺失即容器可写根文件系统），所以这四列是"要么渲染出来、要么明确报错"，没有静默降级 |
+| 发布身份：`newbie deploy-stack release`（四成员 bundle + `releaseId`，ADR-098 D1/D2） | 1.30.1（`@devbie/deploy-stack` `^1.2.0`） | 1.29.0 只有 `plan`：`--observed` / `--issued-at` / `--ttl` 已随 1.30.x 删除，旧脚本调用 `plan` 会报未知命令；1.30.0 声明的是 `^1.0.0`，锁在旧版 deploy-stack 的消费者会拿到缺 `assembleRelease` 的 1.x，1.30.1 起收窄为 `^1.2.0`，按 ADR-098 切流水线必须用 1.30.1+ |
 
 ## 已知风险
 
