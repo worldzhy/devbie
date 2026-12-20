@@ -258,3 +258,10 @@
 - [ ] **nightwatch-frontend 同类改造**：前端发布仍是一条 run 收敛到底，尚未出方案与人工 apply。
 - [ ] **引擎镜像注入与方案口径对齐**：`PENETRATION_TESTING_{NUCLEI,ZAP,SSLYZE,SQLMAP}_IMAGE` 的部署期注入（nightwatch-backend ADR-094）落地时，注入点必须同时进 plan 与 apply，否则方案漏报由此引起的重建、`--apply` 会以漂移拒绝。
 - [ ] **平台阶段（ADR-094 B 案）**：飞书卡片按钮 → 网关 → `workflow_dispatch`，届时复用现有 `environment` / `planId` / `sha` 三个输入，不改契约。
+
+## 表化阶段 1 的实例侧落地（2026-12-21 入账，ADR-096 D5/D11）
+
+- [ ] **`@devbie/newbie-cli` 发版携带模板登记收缩**：`TEMPLATE_FILES` 已删去 `deploy/compose.{framework,application,datastores}.yml`、`deploy/Caddyfile.tmpl`、`deploy/scripts/{start,render-env}.sh`（35 个文件）。宿主跑 `newbie template update` 需要新版 CLI；旧版登记指向模板已不再提供的文件，更新会失败。发版顺序：先 CLI，再允许宿主升级模板。
+- [ ] **`datastore-compose.ts` 的校验对象退役**：该模块校验 `deploy/compose.datastores.yml`，而模板不再提供该文件（datastore 服务已是 `deploy/stack.yml` 的行）。`requires.resources` 的判定需改为读声明行，否则声明了 `redis` / `mongo` 的新宿主在 `newbie doctor` 会报缺文件。
+- [ ] **`backup.sh` 的 clickhouse 工具容器**：仍用 `$COMPOSE --profile backup run --rm <service>-backup`，但渲染后的模型不产出 profile，工具容器也不进行（ADR-096 补记）。需改为脚本直接 `docker run`，镜像引用移入环境身份或脚本。
+- [ ] **nightwatch 阶段 5**：`deploy.yml` / `deploy-staging.yml` / `deploy-apply.yml` 仍调用 `deploy.sh --plan`、读 `release-notes/` 与 `deploy-events.jsonl`，user-data 仍调用已删除的 `start.sh`；需改为 render（CI）→ 下发产物 → `--observe` → `plan` → 批准 → 下发 `plans/<id>.json` → `--apply`，并删除宿主的 compose 四文件与 dev 覆盖层。
