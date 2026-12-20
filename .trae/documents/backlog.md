@@ -263,7 +263,7 @@
 
 ## 表化阶段 1 的实例侧落地（2026-12-21 入账，ADR-096 D5/D11）
 
-- [ ] **`@devbie/newbie-cli` 发版携带模板登记收缩**：`TEMPLATE_FILES` 已删去 `deploy/compose.{framework,application,datastores}.yml`、`deploy/Caddyfile.tmpl`、`deploy/scripts/{start,render-env}.sh`（35 个文件）。宿主跑 `newbie template update` 需要新版 CLI；旧版登记指向模板已不再提供的文件，更新会失败。发版顺序：先 CLI，再允许宿主升级模板。
+- [ ] **`@devbie/newbie-cli` 下次发版携带模板登记收缩**（2026-12-21 核对结论）：源码 `TEMPLATE_FILES` 已收缩为 35 条（删去 `deploy/compose.{framework,application,datastores}.yml`、`deploy/Caddyfile.tmpl`、`deploy/scripts/{start,render-env}.sh`），但已发布的 1.30.1 仍是 41 条。核对代码后确认**不阻塞宿主升级**：`planTemplateUpdate` 遇到模板侧缺失的文件直接 `continue`，陈旧登记无副作用，发版仅为清理，随下一次常规 `newbie-cli` 发布带上。宿主升级模板的真正门槛是登记的**新增**项（`deploy/stack.yml`、`deploy/stack.schema.json`），`nightwatch-backend` 仍锁 1.27.0，须在待办 4 升到 `^1.30.1`。
 - [ ] **`datastore-compose.ts` 的校验对象退役**：该模块校验 `deploy/compose.datastores.yml`，而模板不再提供该文件（datastore 服务已是 `deploy/stack.yml` 的行）。`requires.resources` 的判定需改为读声明行，否则声明了 `redis` / `mongo` 的新宿主在 `newbie doctor` 会报缺文件。
 - [ ] **`backup.sh` 的 clickhouse 工具容器**：仍用 `$COMPOSE --profile backup run --rm <service>-backup`，但渲染后的模型不产出 profile，工具容器也不进行（ADR-096 补记）。需改为脚本直接 `docker run`，镜像引用移入环境身份或脚本。
 - [ ] **nightwatch 发布面迁移（ADR-098 待办 4）**：五条 deploy 流水线（backend `deploy.yml` / `deploy-staging.yml` / `deploy-apply.yml`，frontend `deploy.yml` / `deploy-staging.yml`）统一为 build → render → bundle → 预览 → 批准 → `apply <releaseId>`；S3 归档 `releases/<releaseId>/`（bundle + `source.json`）与保留策略；下线 backend 无参分支与 `--plan`、`deploy/scripts/start.sh` 及 UserData 调用、`render-env.sh` 与 compose 分层渲染；`plans/`、`.sha` 配对、`release-notes/` 不再产出。
