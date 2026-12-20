@@ -94,6 +94,32 @@ values stay `${KEY}` placeholders, and nothing here reads a file, calls
 `domain`, `acmeEmail`, `activeGroups`, `approvalRequired`); `ReleaseFacts`
 carries `images.built` and `images.pulled`.
 
+### `planRelease(declaration, environment, release, observed, options)`
+
+States what a release would change, sealed under its own content:
+`planId` is the SHA-256 of the plan's canonical JSON (sorted keys, no
+whitespace), so the plan that was approved and the plan that is applied cannot
+be two different documents.
+
+| Field              | Content                                                                                                                       |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `images[]`         | `{service, from, to}` for every row whose pinned digest changes                                                               |
+| `services[]`       | `create` / `recreate` / `run` / `remove` — one-shot rows always `run`, observed services the declaration dropped are `remove` |
+| `migrations`       | pending names per engine, taken from `observed`                                                                               |
+| `env[]`            | `{key, services}` and a failure when the secret's keys are not exactly the declared surface                                   |
+| `artifacts`        | per-file SHA-256 plus a digest over the file list                                                                             |
+| `approvalRequired` | the identity's flag, or a migration-bearing row being created or recreated                                                    |
+
+`observed` carries what only the instance can know: running image references,
+`com.docker.compose.config-hash` labels, `docker compose config --hash` of the
+shipped artifacts, pending migrations and the secret's keys. `options.issuedAt`
+is an ISO-8601 instant passed in, never read from a clock, and `expiresAt` is
+that instant plus `ttlSeconds` (default one hour). The plan fails rather than
+degrade: an unrenderable release, a secret that disagrees with the rows, or an
+unparseable `issuedAt` yields issues, not an empty plan.
+
+Deciding whether a plan may execute (`apply`) is not in this package (ADR-097 D3).
+
 ### Types
 
 `StackRow`, `Relation`, `ImageSource`, `Migration`, `RestartPolicy`,

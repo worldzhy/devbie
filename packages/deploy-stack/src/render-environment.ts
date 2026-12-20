@@ -12,6 +12,7 @@ import { stringify } from "yaml";
 
 import { type RenderedFile, type StackRow, type ValidatedDeclaration } from "./declaration";
 import { isActiveRow, type EnvironmentIdentity, type ReleaseFacts } from "./environment";
+import { resolveImage } from "./image";
 import type { DeclarationIssue } from "./validate-declaration";
 
 /**
@@ -46,27 +47,6 @@ export type RenderResult = { ok: true; files: RenderedFile[] } | { ok: false; is
 
 type ComposeService = Record<string, unknown>;
 
-/** Which cell of an image column this environment reads. */
-function imageCell(row: StackRow, environment: EnvironmentIdentity): { build: string } | { pull: string } {
-  const image = row.image as Record<string, unknown> & { build?: string; pull?: string };
-  if ("build" in image || "pull" in image) return image as { build: string } | { pull: string };
-  return image[environment.name] as { build: string } | { pull: string };
-}
-
-/**
- * Pin a row's image through the release facts. A missing entry is a release
- * package that does not cover the declaration, never a fallback tag.
- */
-function imageReference(
-  row: StackRow,
-  environment: EnvironmentIdentity,
-  release: ReleaseFacts,
-): { ok: true; reference: string } | { ok: false } {
-  const cell = imageCell(row, environment);
-  const reference = "build" in cell ? release.images.built[cell.build] : release.images.pulled[cell.pull];
-  return reference ? { ok: true, reference } : { ok: false };
-}
-
 /** Host ports, volumes and limits are shape facts: they pass through verbatim. */
 function composeService(
   name: string,
@@ -75,10 +55,10 @@ function composeService(
   release: ReleaseFacts,
   relationsOf: (service: string) => Record<string, { condition: string }>,
 ): ComposeService {
-  const reference = imageReference(row, environment, release);
+  const reference = resolveImage(row, environment, release);
   const service: ComposeService = {};
 
-  if (reference.ok) service.image = reference.reference;
+  if (reference) service.image = reference;
   if (row.restart) service.restart = row.restart;
   if (row.command) service.command = row.command;
   if (row.env?.length) {
@@ -183,7 +163,7 @@ export function renderEnvironment(
   for (const [name, row] of Object.entries(declaration.services)) {
     if (!isActiveRow(row, environment)) continue;
     rows[name] = row;
-    if (!imageReference(row, environment, release).ok) {
+    if (!resolveImage(row, environment, release)) {
       issues.push({
         path: `services.${name}.image`,
         message: `the release package pins no image for this row in ${environment.name}`,

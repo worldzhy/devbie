@@ -16,4 +16,13 @@ export {
 } from "./declaration";
 export { isActiveRow, type EnvironmentIdentity, type ReleaseFacts } from "./environment";
 export { ARTIFACT_PATHS, renderEnvironment, type RenderResult } from "./render-environment";
+export {
+  canonicalJson,
+  planRelease,
+  type ObservedState,
+  type PlanOptions,
+  type PlanResult,
+  type ReleaseAction,
+  type ReleasePlan,
+} from "./plan-release";
 export { validateDeclaration, type DeclarationIssue, type DeclarationValidation } from "./validate-declaration";
