@@ -247,3 +247,14 @@
 ## @devbie/newbie-mongo 的 mongoose 驱动 CVE（2026-12-19 入账）
 
 - [ ] **mongoose 7 → 9**：`npm audit --omit=dev --workspaces` 报 `mongodb`（`>=3.3.3 <7.8.0`）与 `mongoose`（`5.7.6 - 9.11.4`）两条 critical，属 SRV 校验缺陷（可把数据库流量重定向到域名外）。当前 `@devbie/newbie-mongo` 装 `mongoose@7.8.17`（`mongodb@5.9.2`）。发 `@devbie/newbie-cli@1.27.0` 时按"依赖 major 默认不做"豁免（宿主 `MONGO_URL` 是栈内直连、无 SRV），条目已登记在 `RELEASE_CHECKLIST.md`。修复动作：bump mongoose 到 >= 9.11.5 并核对 `@nestjs/mongoose@12` 支持范围（或评估改用原生 `mongodb` 驱动），落地后撤掉该豁免条目。
+
+## fewbie registry 快照待重生成（2026-12-20 入账）
+
+- [ ] **`registry:sync` 补 notification-center 3.0.0**：fewbie-modules dev 已到 `f204388`（`notification-center` 契约 3.0.0：删 `status`/`sourceType`/`alertCenterPath`/`openAlertCenter`，加 `isRecovered`/`resolveSecondaryAction`/`error` 态/`loadFailed`/`retry`；随后 P3 清理：无效时间戳回落 `—`、共享 60s 心跳、删死 hook `useOptionalNotificationPresentation`、投递原因失败上报）。devbie 内 `packages/fewbie-cli/registry/**` 快照仍是旧版；下一次发 `@devbie/fewbie-cli` 时按 `RELEASE_CHECKLIST.md` 用 `registry:sync` 重生成，并同步 `test/modules.test.ts` 的快照断言（不要手改快照）。两个宿主已各自升级：nightwatch-frontend `c7dfdf04`、crewbie-web `aa6aba5`。
+
+## 发布两段式（ADR-095）后续（2026-12-20 入账）
+
+- [ ] **nightwatch-backend 合并到 main 并验收**：三个 workflow 已在 dev（`e74604d2`）。`Deploy (apply)` 的输入框只在 workflow 文件位于默认分支时出现，合并前只能用 `gh workflow run` / API dispatch 或手工 SSM（须自带 `DEPLOY_APPROVED_BY` / `DEPLOY_APPROVAL_REF`，staging `approvalRequired` 已改 `true`）。合并后按 runbook「发布两段式」跑一次 staging plan → 飞书确认 → apply。
+- [ ] **nightwatch-frontend 同类改造**：前端发布仍是一条 run 收敛到底，尚未出方案与人工 apply。
+- [ ] **引擎镜像注入与方案口径对齐**：`PENETRATION_TESTING_{NUCLEI,ZAP,SSLYZE,SQLMAP}_IMAGE` 的部署期注入（nightwatch-backend ADR-094）落地时，注入点必须同时进 plan 与 apply，否则方案漏报由此引起的重建、`--apply` 会以漂移拒绝。
+- [ ] **平台阶段（ADR-094 B 案）**：飞书卡片按钮 → 网关 → `workflow_dispatch`，届时复用现有 `environment` / `planId` / `sha` 三个输入，不改契约。
