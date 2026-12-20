@@ -66,7 +66,11 @@ function composeService(
   }
   if (row.volumes?.length) service.volumes = row.volumes;
   if (row.ports?.length) service.ports = row.ports;
+  if (row.read_only !== undefined) service.read_only = row.read_only;
+  if (row.tmpfs?.length) service.tmpfs = row.tmpfs;
   if (row.limits?.memory) service.mem_limit = row.limits.memory;
+  if (row.ulimits) service.ulimits = row.ulimits;
+  if (row.stopGrace) service.stop_grace_period = row.stopGrace;
   if (row.backupEngine) service.labels = { "newbie.backup-engine": row.backupEngine };
   if (row.healthcheck) {
     const { test, interval, timeout, retries, start_period } = row.healthcheck;

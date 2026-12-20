@@ -148,3 +148,11 @@ Extends: ADR-091（部署身份仍单一真源）、ADR-092 D1/D2（整栈收敛
 ## 更新记录（2026-12-21）：关系表的编码定为边表
 
 用户拍板：`relations:` 的每条边写 `{ from, to, when }`，`from` 等待 `to` 的 `when`（`started` / `healthy` / `completed`）。D1 中"行间关系"的措辞由 `after` 改读为这条边的表达——`when: completed` 即 D8 所说的完成条件，方位不反转（`from` 依赖 `to`）。理由：同一份声明里行间关系只有一种住法，边表把"谁等谁、等什么"压在一行里，网络连接与激活组之外的边将来按同一形状扩展，不必在服务行里再开一个 `after` 键。D1–D10 的其余内容不变；newbie-starter 的 `deploy/stack.yml` 与 `deploy/stack.schema.json` 已按此编码，并为每行补上 `owner`。
+## 更新记录（2026-12-21）：表的边界、同一键一个取值、one-shot 的命名
+
+宿主侧表化（nightwatch）落地时暴露三处需要写住的判据，D1–D10 不变：
+
+- **表只装发布单元**。"一次容器起过就必须有行"约束的是 `up -d` 管理的整栈；由脚本按需起的工具容器（`clickhouse-backup`、扫描引擎容器）不进行——它们不参与发布、无法被方案批准或回滚，硬塞进行会让每次收敛都跑一次备份。工具容器由启动它的脚本直接 `docker run`，其镜像引用仍在环境身份或脚本里，不进 `image` 列。
+- **一把键只有一个取值**。环境 secret 是"每环境一份键值"，因此两行声明同名键必然拿到同一个值。两个容器需要不同取值（API 3000 / UI 3001）时，该端口不是环境变量而是镜像的形状事实：`PORT` 两行都不声明——API 走框架默认 `int(env.PORT, 3000)`，UI 由镜像 `ENV PORT` 烘死，各自在行内注明理由。出现无处安放的同名键时再加"字面量取值"列，不让镜像默认值承担语义。
+- **"哪些环境激活某组"是环境身份的事实，不是框架规则**。D8 原文"`db-seed` 仅 staging 激活"与 D3 的分工矛盾：行只说"属于哪个组"，环境身份说"激活哪些组"。nightwatch 的 production 同样激活 `seed`——自助注册只产出 `PENDING_APPROVAL`，没有首管账号就没有人能批准注册，production 会变成无人可管；种子本身幂等（已存在的 ADMIN 跳过、非 ADMIN 原位升级并清掉 `PENDING_APPROVAL`），每次发布重放无副作用；凭据为空时 seed 直接失败而不是静默跳过，于是"站点已在线但无人可管"这个状态不可表达——不想要首管的环境用"不激活该组"表达，而不是用空值表达。
+- **one-shot 的名字按作用域取，不按引擎取**。`db-seed` 写 Postgres（角色、权限组、首管、自观测站点、应用模板）与 Mongo（frontend-monitor `systems` 文档）两处，所以叫 `db-seed` 而不叫 `postgres-seed`；`postgres-migrate`、`clickhouse-migrate` 各自只作用于一个引擎，名字才带引擎。判据看这一行写哪里，不看前缀整齐。

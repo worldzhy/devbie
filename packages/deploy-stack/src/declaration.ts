@@ -44,6 +44,12 @@ export interface Healthcheck {
   start_period?: string;
 }
 
+/** A row's resource limits, e.g. the open-file ceiling a datastore needs. */
+export interface Ulimit {
+  soft: number;
+  hard: number;
+}
+
 /** One row of `services:`. */
 export interface StackRow {
   owner: RowOwner;
@@ -54,6 +60,12 @@ export interface StackRow {
   env?: string[];
   volumes?: string[];
   limits?: { memory?: string };
+  ulimits?: Record<string, Ulimit>;
+  /** Container filesystem is read-only; writable paths are listed in `tmpfs`. */
+  read_only?: boolean;
+  tmpfs?: string[];
+  /** Seconds the container gets between SIGTERM and SIGKILL, e.g. `30s`. */
+  stopGrace?: string;
   healthcheck?: Healthcheck;
   activationGroup?: string;
   backupEngine?: string;

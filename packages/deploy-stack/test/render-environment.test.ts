@@ -112,6 +112,30 @@ describe("renderEnvironment", () => {
     assert.match(renderedFiles(declaration, production, facts).get("compose.yml") as string, /image: prod@sha256:bb/);
   });
 
+  it("carries the shape facts a hardened row declares", () => {
+    const declaration = [
+      "services:",
+      "  scanner:",
+      "    owner: host",
+      "    image: { build: scanner }",
+      "    restart: unless-stopped",
+      "    read_only: true",
+      '    tmpfs: ["/tmp"]',
+      "    stopGrace: 30s",
+      "    ulimits:",
+      "      nofile: { soft: 262144, hard: 262144 }",
+      "    healthcheck:",
+      '      test: ["CMD", "true"]',
+    ].join("\n");
+    const facts: ReleaseFacts = { images: { built: { scanner: "scanner@sha256:cc" }, pulled: {} } };
+
+    const compose = renderedFiles(declaration, staging, facts).get(ARTIFACT_PATHS.compose) as string;
+    assert.match(compose, /read_only: true/);
+    assert.match(compose, /tmpfs:\n {6}- \/tmp/);
+    assert.match(compose, /stop_grace_period: 30s/);
+    assert.match(compose, /nofile:\n {8}soft: 262144\n {8}hard: 262144/);
+  });
+
   it("fails when the release package pins no image for a row", () => {
     const facts: ReleaseFacts = { images: { built: release.images.built, pulled: {} } };
     const result = render(goldenDeclaration, staging, facts);

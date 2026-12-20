@@ -108,6 +108,34 @@
           "additionalProperties": false,
           "properties": { "memory": { "type": "string", "pattern": "^[0-9]+(b|k|m|g)$" } }
         },
+        "ulimits": {
+          "description": "Resource ceilings the container needs, e.g. `{ nofile: { soft: 262144, hard: 262144 } }`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["soft", "hard"],
+            "properties": {
+              "soft": { "type": "integer", "minimum": 1 },
+              "hard": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "read_only": {
+          "description": "Mount the container filesystem read-only; the writable paths a row still needs belong in `tmpfs`.",
+          "type": "boolean"
+        },
+        "tmpfs": {
+          "description": "Writable in-memory paths a read-only row still needs, e.g. `[\"/tmp\"]`.",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^/" },
+          "uniqueItems": true
+        },
+        "stopGrace": {
+          "description": "Time between SIGTERM and SIGKILL, e.g. `30s`. Raise it for a row that drains connections.",
+          "type": "string",
+          "pattern": "^[0-9]+(ms|s|m)$"
+        },
         "healthcheck": { "$ref": "#/definitions/healthcheck" },
         "activationGroup": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
         "backupEngine": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
