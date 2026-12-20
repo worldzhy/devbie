@@ -63,7 +63,7 @@
     }
   },
   "devDependencies": {
-    "@nestjs/common": "^12.6.3",
+    "@nestjs/common": "^12.7.2",
     "@nestjs/core": "^12.6.3",
     "@types/express": "^5.0.0",
     "@types/node": "^22.20.8",
