@@ -251,3 +251,10 @@
 ## fewbie registry 快照待重生成（2026-12-20 入账）
 
 - [ ] **`registry:sync` 补 notification-center 3.0.0**：fewbie-modules dev 已到 `f204388`（`notification-center` 契约 3.0.0：删 `status`/`sourceType`/`alertCenterPath`/`openAlertCenter`，加 `isRecovered`/`resolveSecondaryAction`/`error` 态/`loadFailed`/`retry`；随后 P3 清理：无效时间戳回落 `—`、共享 60s 心跳、删死 hook `useOptionalNotificationPresentation`、投递原因失败上报）。devbie 内 `packages/fewbie-cli/registry/**` 快照仍是旧版；下一次发 `@devbie/fewbie-cli` 时按 `RELEASE_CHECKLIST.md` 用 `registry:sync` 重生成，并同步 `test/modules.test.ts` 的快照断言（不要手改快照）。两个宿主已各自升级：nightwatch-frontend `c7dfdf04`、crewbie-web `aa6aba5`。
+
+## 发布两段式（ADR-095）后续（2026-12-20 入账）
+
+- [ ] **nightwatch-backend 合并到 main 并验收**：三个 workflow 已在 dev（`e74604d2`）。`Deploy (apply)` 的输入框只在 workflow 文件位于默认分支时出现，合并前只能用 `gh workflow run` / API dispatch 或手工 SSM（须自带 `DEPLOY_APPROVED_BY` / `DEPLOY_APPROVAL_REF`，staging `approvalRequired` 已改 `true`）。合并后按 runbook「发布两段式」跑一次 staging plan → 飞书确认 → apply。
+- [ ] **nightwatch-frontend 同类改造**：前端发布仍是一条 run 收敛到底，尚未出方案与人工 apply。
+- [ ] **引擎镜像注入与方案口径对齐**：`PENETRATION_TESTING_{NUCLEI,ZAP,SSLYZE,SQLMAP}_IMAGE` 的部署期注入（nightwatch-backend ADR-094）落地时，注入点必须同时进 plan 与 apply，否则方案漏报由此引起的重建、`--apply` 会以漂移拒绝。
+- [ ] **平台阶段（ADR-094 B 案）**：飞书卡片按钮 → 网关 → `workflow_dispatch`，届时复用现有 `environment` / `planId` / `sha` 三个输入，不改契约。

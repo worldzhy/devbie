@@ -135,13 +135,39 @@ DEPLOY_APPROVED_BY=<approver> DEPLOY_APPROVAL_REF=<ticket-or-run-url> \
 - **事实来源**：镜像内 `prisma/migrations` 与 `clickhouse/migrations/V*.sql` 对比库内 `_prisma_migrations` / `_clickhouse_schema_migrations`；env 对比 Secrets Manager 键集与各服务解析后的 `environment`；重建范围来自 `compose config --hash` 与容器 `com.docker.compose.config-hash` label（不再解析 dry-run 文本）。任一读取失败即失败，不降级成空方案。
 - **模型口径**（ADR-094 补记 C）：`.env` 只是 secret 的渲染缓存，`--plan` / `--apply` 都在算模型前先按 secret 重新渲染它（`mktemp` + `mv` 原子替换，渲染失败则旧文件不变、run 立即中止）。服务哈希在**内联了解析后 `environment` 的模型**上计算（`env_file: !reset []`），与容器 label 同一事实，所以 env 键或值变化引起的重建会出现在 `services[]`，批准后 secret 再变会以"漂移"被 `--apply` 拒绝。注意：`docker compose config --hash` 本身对 `env_file` 服务不等于容器 label（它哈希解析前的定义），不要在别处直接用它做重建判定。
 - **`--apply` 的拒绝条件**（任一不满足即非零退出，且不写事件日志）：方案文件不存在；内容与 `planId` 不符；已过期（默认 1 小时，`DEPLOY_PLAN_TTL_SECONDS` 可调）；该 `planId` 已出现在 `deploy-events.jsonl`；当前 `deploy.config.json`、compose 模型、待应用迁移或 env 面与生成方案时不一致。
-- **审批是外部信号**：`env.config.json` 的 `approvalRequired` 决定 `--apply` 是否必须携带 `DEPLOY_APPROVED_BY` 与 `DEPLOY_APPROVAL_REF`（staging 显式 `false`、prod `true`；缺省 `true`，未声明即要求审批，代码里没有环境名分支）。执行记录写入 `deploy-events.jsonl` 的 `approval: {by, at, ref}`；无该字段表示该环境显式声明了不需要审批。
+- **审批是外部信号**：`env.config.json` 的 `approvalRequired` 决定 `--apply` 是否必须携带 `DEPLOY_APPROVED_BY` 与 `DEPLOY_APPROVAL_REF`（staging 与 prod 现均为 `true`；缺省 `true`，未声明即要求审批，代码里没有环境名分支）。执行记录写入 `deploy-events.jsonl` 的 `approval: {by, at, ref}`；无该字段表示该环境显式声明了不需要审批。
 - 无参 `deploy.sh` 仍是唯一发布动词；`--plan` / `--apply` 是同一收敛逻辑之上的"带方案"入口，不新增局部发布能力。栈停机（如数据库未起）时无参收敛仍可执行，此时事件日志中的迁移事实为空并告警；`--plan` / `--apply` 不会降级。
 - **staging 实测（2026-12-20，实例 `i-056eaa2ebfd32f8d1`，compose v5.8.1）**：`--plan` 输出 `planId` 后，`services` 只含 `clickhouse-migrate` / `db-seed` / `postgres-migrate` 三个 one-shot 的 `run`，不再恒列 `backend` / `postgres` 的 `recreate`；同机临时 compose 项目对拍：`env_file` 服务的模型哈希与容器 label 相等（`4a2cfdc4…`），只改 `.env` 值后该服务哈希变为 `357c9da4…`、不读 `env_file` 的服务哈希不变——env 值变化因此会进 `services[]`。
 - **staging 部署的前置门**（2026-12-20 实测）：`deploy-staging.yml` 的 "Verify the commit passed CI" 要求该 sha 上有名为 `verify` 且 `completed success` 的 check run，而 `ci.yml` 只在 dev → main 的 PR 上跑。刚推到 dev 的提交直接 dispatch staging 会以 `has no successful CI run (got: missing)` 失败；先 `POST /repos/worldzhy/<repo>/actions/workflows/ci.yml/dispatches {"ref":"dev"}` 跑一次 CI（job 名 `verify`），或等该提交进入 dev → main PR。
 - **生产门比的是 PR head，不是"上一次 staging 验证过的提交"**（2026-12-20 实测）：`deploy.yml` 的 "Verify the commit was verified and is live in staging" 同时要求 ① PR head sha 上 `staging-verified` 状态为 success，② `/nightwatch/staging/release` 的 `backend` 等于该 head sha。因此 merge 前必须对**将被 promote 的 dev head 本身**跑一次 staging（哪怕只多一个 docs 提交），且跑完尽快合并——之后 dev 再前进，PR head 变化就会让门重新变红。变红后的修法：对当前 PR head 重跑 `Deploy (staging)`，成功后 `POST /repos/worldzhy/<repo>/actions/runs/<id>/rerun-failed-jobs` 重跑生产作业（从失败步骤继续，会真的构建并发布）。
 - **secret 不得携带部署管道键**（staging 2026-12-19 实测）：`render-env.sh` 只把 secret 的键写进 `.env`，而 `env_file: ./.env` 的服务会原样继承；secret 里的 `APP_NAME`、`AWS_REGION` 之类孤儿键因此会进容器，就绪门按 ADR-093 D4 直接拒绝发布（`deployment plumbing reached the container env`）。这些键由入口脚本从 `deploy.config.json` export 供 compose 插值，不需要也不允许进 secret。
 - **通知只发摘要**（ADR-094 补记 B）：`deploy.sh` 在 `=== deploy report ===` 之后输出一行 `=== deploy summary ===`（JSON：`planId`、镜像数、实际重建服务、迁移数、env 键数）；宿主通知转发这一行，不转发整份方案。完整 plan/report 留在 SSM 输出与 `deploy-events.jsonl`。
+
+## 发布两段式：方案通知 → 人工 apply（ADR-095）
+
+`nightwatch-backend` 的发布不再"一条 run 收敛到底"：plan 段算方案并发飞书，人看过之后手动 dispatch apply 段并填 `planId`。
+
+| 段 | workflow | 触发 | 做什么 |
+| --- | --- | --- | --- |
+| plan | `Deploy (staging plan)` | 手动，输入 `sha` | 构建推送镜像 → 主机 `deploy.sh --plan` → 写 `/nightwatch/staging/release-plan` → 飞书发"待确认" |
+| plan | `Deploy (prod plan)` | push 到 `main` | 同上，另加 provenance 与 staging 门 → `/nightwatch/prod/release-plan` |
+| apply | `Deploy (apply)` | 手动，输入 `environment` / `planId` / `sha` | 指针配对 → 主机 `--apply` → 健康检查 → staging 侧写记录与 `staging-verified` → 飞书发结果 |
+
+```bash
+# 1) 出方案（staging，人主动触发）
+gh workflow run deploy-staging.yml -f sha=<40位 sha> --ref dev
+# 2) 读飞书消息：planId、影响面、有效期；全量方案在 run 摘要与主机 release-notes/<planId>.json
+# 3) 确认执行（environment 取 staging / prod）
+gh workflow run deploy-apply.yml -f environment=staging -f planId=<64位> -f sha=<40位> --ref main
+```
+
+- **plan 段不碰容器**：只构建推送镜像、`--plan`、写 plan 指针、发通知。`staging-verified` 与 `/nightwatch/staging/release` 只在 apply 段成功后写，所以"方案出来了"不等于"已验证"。
+- **输入框的可见性**：`workflow_dispatch` 的输入只在 workflow 文件位于默认分支（`main`）时出现在 Actions 页面。apply 合并到 `main` 之前只能用 `gh workflow run` / API dispatch，或退化为手工 SSM（此时必须自带 `DEPLOY_APPROVED_BY` / `DEPLOY_APPROVAL_REF`，staging 的 `approvalRequired` 已是 `true`）。
+- **plan 指针**：`/nightwatch/<env>/release-plan = {planId, sha, createdAt}`，每次 plan 覆盖。因此只有最近一次方案能 apply（喂旧 `planId` 会在配对校验就失败），而 `--apply` 自身仍是单次执行。
+- **有效期 6 小时**（`DEPLOY_PLAN_TTL_SECONDS=21600`）：过期重跑 plan。过期之外还有漂移校验——批准后有人改 `deploy.config.json`、手动 `docker compose up`、迁移被应用、secret 键集变化，`--apply` 都会拒绝并要求重算方案，所以放宽有效期的代价只是"可能白跑一次 plan"。
+- **apply 段不重复跑 provenance / staging 门**（ADR-095 D6）：两道门留在 plan 段，apply 执行的是人已批准的内容；重复跑会让"staging 后来被别的提交替换"阻塞一个已批准发布。
+- **破窗路径**：无参 `deploy.sh` 仍是整栈收敛入口，**不经过审批门**（`release_plan_approval` 只在 `--apply` 分支调用）。栈停机救援才用它，事后在 `deploy-events.jsonl` 与飞书补说明。
+- **并发**：同一环境内 plan 与 apply 共用 concurrency group `<env>-deploy-backend`，不会出现"方案正在 apply 时又算一份新方案"。
 
 ## Git 推送（三步 fallback 模板，跨仓通用）
 
