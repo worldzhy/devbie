@@ -252,16 +252,15 @@
 
 - [ ] **`registry:sync` 补 notification-center 3.0.0**：fewbie-modules dev 已到 `f204388`（`notification-center` 契约 3.0.0：删 `status`/`sourceType`/`alertCenterPath`/`openAlertCenter`，加 `isRecovered`/`resolveSecondaryAction`/`error` 态/`loadFailed`/`retry`；随后 P3 清理：无效时间戳回落 `—`、共享 60s 心跳、删死 hook `useOptionalNotificationPresentation`、投递原因失败上报）。devbie 内 `packages/fewbie-cli/registry/**` 快照仍是旧版；下一次发 `@devbie/fewbie-cli` 时按 `RELEASE_CHECKLIST.md` 用 `registry:sync` 重生成，并同步 `test/modules.test.ts` 的快照断言（不要手改快照）。两个宿主已各自升级：nightwatch-frontend `c7dfdf04`、crewbie-web `aa6aba5`。
 
-## 发布两段式（ADR-095）后续（2026-12-20 入账）
+## 发布两段式（ADR-095）后续（2026-12-20 入账；2026-12-21 起以 ADR-098 为口径）
 
-- [x] **nightwatch-backend 合并到 main 并验收**（2026-12-20 完成）：plan run 50595718863 / apply run 50596179836，planId `0a709b44…`、批准人 `worldzhy`、5 个服务重建、`staging-verified` + release 记录指向 `4d98e122`、健康 200；顺带修了 `Wait` 步骤 id、主机侧 `.sha` 配对与 `newbie-starter` #92 的 override 换行。`Deploy (apply)` 的输入框只在 workflow 文件位于默认分支时出现，合并前只能用 `gh workflow run` / API dispatch 或手工 SSM（须自带 `DEPLOY_APPROVED_BY` / `DEPLOY_APPROVAL_REF`，staging `approvalRequired` 已改 `true`）。合并后按 runbook「发布两段式」跑一次 staging plan → 飞书确认 → apply。
-- [ ] **nightwatch-frontend 同类改造**：前端发布仍是一条 run 收敛到底，尚未出方案与人工 apply。
-- [ ] **引擎镜像注入与方案口径对齐**：`PENETRATION_TESTING_{NUCLEI,ZAP,SSLYZE,SQLMAP}_IMAGE` 的部署期注入（nightwatch-backend ADR-094）落地时，注入点必须同时进 plan 与 apply，否则方案漏报由此引起的重建、`--apply` 会以漂移拒绝。
-- [ ] **平台阶段（ADR-094 B 案）**：飞书卡片按钮 → 网关 → `workflow_dispatch`，届时复用现有 `environment` / `planId` / `sha` 三个输入，不改契约。
+- [ ] **nightwatch-frontend 并入同一次发布**：前端两条流水线仍各自无参收敛整栈；按 ADR-098 D1/D3 改为把 frontend digest 并入同一次 bundle，一个 `releaseId`、一次 `apply <releaseId>`，不再单独做"出方案 + 人工 apply"。
+- [ ] **引擎镜像注入进 bundle**：`PENETRATION_TESTING_{NUCLEI,ZAP,SSLYZE,SQLMAP}_IMAGE` 的部署期注入（nightwatch-backend ADR-094）落地时，注入点必须写进 `release.json`——ADR-098 之后只有 bundle 一处口径，不再需要 plan/apply 双写对齐。
+- [ ] **平台阶段（ADR-094 B 案，按 ADR-098 口径）**：飞书卡片按钮 → 网关 → `workflow_dispatch`，输入收窄为 `environment` / `releaseId`（`planId`、`sha` 随 ADR-098 退役）。
 
 ## 表化阶段 1 的实例侧落地（2026-12-21 入账，ADR-096 D5/D11）
 
 - [ ] **`@devbie/newbie-cli` 发版携带模板登记收缩**：`TEMPLATE_FILES` 已删去 `deploy/compose.{framework,application,datastores}.yml`、`deploy/Caddyfile.tmpl`、`deploy/scripts/{start,render-env}.sh`（35 个文件）。宿主跑 `newbie template update` 需要新版 CLI；旧版登记指向模板已不再提供的文件，更新会失败。发版顺序：先 CLI，再允许宿主升级模板。
 - [ ] **`datastore-compose.ts` 的校验对象退役**：该模块校验 `deploy/compose.datastores.yml`，而模板不再提供该文件（datastore 服务已是 `deploy/stack.yml` 的行）。`requires.resources` 的判定需改为读声明行，否则声明了 `redis` / `mongo` 的新宿主在 `newbie doctor` 会报缺文件。
 - [ ] **`backup.sh` 的 clickhouse 工具容器**：仍用 `$COMPOSE --profile backup run --rm <service>-backup`，但渲染后的模型不产出 profile，工具容器也不进行（ADR-096 补记）。需改为脚本直接 `docker run`，镜像引用移入环境身份或脚本。
-- [ ] **nightwatch 阶段 5**：`deploy.yml` / `deploy-staging.yml` / `deploy-apply.yml` 仍调用 `deploy.sh --plan`、读 `release-notes/` 与 `deploy-events.jsonl`，user-data 仍调用已删除的 `start.sh`；需改为 render（CI）→ 下发产物 → `--observe` → `plan` → 批准 → 下发 `plans/<id>.json` → `--apply`，并删除宿主的 compose 四文件与 dev 覆盖层。
+- [ ] **nightwatch 发布面迁移（ADR-098 待办 4）**：五条 deploy 流水线（backend `deploy.yml` / `deploy-staging.yml` / `deploy-apply.yml`，frontend `deploy.yml` / `deploy-staging.yml`）统一为 build → render → bundle → 预览 → 批准 → `apply <releaseId>`；S3 归档 `releases/<releaseId>/`（bundle + `source.json`）与保留策略；下线 backend 无参分支与 `--plan`、`deploy/scripts/start.sh` 及 UserData 调用、`render-env.sh` 与 compose 分层渲染；`plans/`、`.sha` 配对、`release-notes/` 不再产出。

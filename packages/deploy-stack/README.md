@@ -7,6 +7,13 @@
 Validate a `deploy/stack.yml` declaration, render one environment's release
 artifacts and compute the release plan (devbie ADR-096, ADR-097).
 
+> **Contract transition (devbie ADR-098, adopted 2026-12-21).** The released 1.x
+> API still computes a release plan. ADR-098 replaces that contract: a release
+> is identified by `releaseId` over an immutable bundle, and the host exposes
+> only `--observe` / `--apply <releaseId>`. `planRelease` will be reduced to
+> bundle assembly plus preview in a later minor; do not build new integrations
+> on the plan surface.
+
 The declaration is the single hand-written description of what runs on a host:
 one row per service under `services:`, one entry per dependency edge under
 `relations:`, columns restricted to a whitelist carried by

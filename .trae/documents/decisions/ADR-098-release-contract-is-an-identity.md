@@ -1,9 +1,10 @@
 # ADR-098: 发布契约是身份，不是预测
 
-状态：提议中（待用户拍板后改为「已采纳」，届时一并翻转 ADR-092/094/095/096 的状态行）
+状态：已采纳（2026-12-21 用户拍板「以 ADR-098 为定论」）
+更新：2026-12-21 — ADR-092 / 094 / 095 / 096 的状态行已同步翻转（部分取代按决策号写明）；代码落地清单见文末「待办」
 日期：2026-12-21
 关联：ADR-092（整栈收敛唯一动词）、ADR-094（方案契约）、ADR-095（两段式审批）、ADR-096（单表声明与 CI 渲染）、ADR-097（deploy-stack 包边界）
-Supersedes（采纳后生效）：ADR-094 全文；ADR-096 D11；ADR-092 D2 的 plan 输出；ADR-095 的批准对象（planId → releaseId）
+Supersedes（采纳后生效）：ADR-094 全文；ADR-096 D11、D6 的三种非身份类拒绝、D9 阶段 3 的「无参收敛落盘」；ADR-092 D2 的 plan 输出；ADR-095 的批准对象（planId → releaseId）、D4 的 `.sha` 配对、D5 的方案有效期、D7 的破窗无参收敛
 
 ## 背景
 
@@ -28,9 +29,11 @@ ADR-094 走的是 Terraform 那一支：把差异算成一份**可执行的方�
 | `compose.yml` | 渲染产物 |
 | `Caddyfile` | 渲染产物 |
 | `env.keys.json` | 各服务的 env 键名清单 |
-| `release.json` | 每行的镜像 digest、迁移清单、`environment`、`approvalRequired` |
+| `release.json` | `schemaVersion`、每行的镜像 digest、迁移清单、`environment`、`approvalRequired` |
 
-`releaseId = sha256(按路径排序后的 bundle 文件集)`。人批准的宾语只有 `releaseId`：一个不可变、可重新校验的标识，而不是一份"将会发生什么"的文档。
+`releaseId = sha256(canonicalJson([{path, sha256}, …]))`：路径按**字节序**升序，成员固定为上表四个，实例用 `jq -S -c` 复算同一摘要（沿用 ADR-094 D1 的 planId 规范化形式，只是宾语从方案换成了 bundle）。`release.json` 带 `schemaVersion`，实例拒绝未知版本。人批准的宾语只有 `releaseId`：一个不可变、可重新校验的标识，而不是一份"将会发生什么"的文档。
+
+bundle 只装**内容**，**来源**不进 bundle：源码提交与 run url 由 CI 在归档时写成旁挂记录 `releases/<releaseId>/source.json`。`staging-verified` 一类按提交打的标记由流水线用 `releaseId` 反查该记录得到提交，实例不读它。
 
 判据：**批准之后到 apply 之前，发布内容一个字节都不会变**——因为它由哈希定义。
 
@@ -45,13 +48,15 @@ CI 用上一版 bundle 与新 bundle 生成预览：`compose.yml` 的 unified di
 | 动词 | 动作 | 写什么 |
 | --- | --- | --- |
 | `--observe` | 只读：每行运行中的镜像 digest、容器身份、数据库已应用迁移集合、`secretDigest` | 不写任何文件 |
-| `--apply <releaseId>` | 校验 bundle 摘要 == `releaseId`、环境相符、批准在（若 `approvalRequired`）→ `compose pull` → `up -d --remove-orphans` | `deployed.json`、`events.jsonl` |
+| `--apply <releaseId>` | 取回 bundle（S3，按 `releaseId`）→ 校验摘要 == `releaseId`、环境相符、批准在（D4）→ `compose pull` → `up -d --remove-orphans` | `deployed.json`、`events.jsonl` |
 
 `apply` 的产物只有 report（真实发生了什么）；不再产出 plan。plan 由 CI 作为预览生成，实例上没有它。
 
+取回是 `apply` 的第一步，因此**没有第二个写入口**：无参整栈收敛、`start.sh`、`--plan` 全部退役，ADR-095 D7 的破窗一并取消。实例重建或灾难恢复时，恢复动词就是「对当前 `releaseId` 执行一次 `--apply`」——它按 id 从 S3 取回同一份已批准内容，并同样写 `deployed.json` 与 `events.jsonl`。
+
 ### D4 拒绝只剩身份类
 
-`--apply` 只拒绝三类，全部关于身份：bundle 摘要不是被批准的那份、`environment` 不符、该有批准而没有。以下三类删除：
+`--apply` 只拒绝三类，全部关于身份：bundle 摘要不是被批准的那份、`environment` 不符、该有批准而没有。「该有批准」= 本机 `env.config.json` 的 `approvalRequired` **或** bundle 内 `release.json` 的 `approvalRequired`：策略归宿主，bundle 只能加严不能放宽（本机 `true`、bundle 写 `false` 时仍要批准）。以下三类删除：
 
 | 删除的拒绝 | 理由 |
 | --- | --- |
@@ -61,7 +66,7 @@ CI 用上一版 bundle 与新 bundle 生成预览：`compose.yml` 的 unified di
 
 ### D5 镜像在 apply 里才落到机器上
 
-`docker compose pull` 是 `--apply` 的第一个动作，批准之前机器上既没有产物文件也没有镜像层。拉取失败是干净的失败：容器一个没动，栈仍在旧版本。
+`--apply` 先按 `releaseId` 从 S3 取回 bundle，再 `docker compose pull`；批准之前机器上既没有该发布的产物文件，也没有镜像层。取回与拉取都是干净的失败：容器一个没动，栈仍在旧版本。
 
 两条现实约束随本决策一起成立：
 
@@ -94,8 +99,8 @@ CI 从 build context（或镜像）读 `prisma/migrations` 与 `V*.sql`，写进
 
 ### D10 判据
 
-1. `--apply` 的输入只有三种来源：bundle 内、`--observe` 实测、Secrets Manager；不存在第四种。
-2. 批准到 apply 之间，实例上不出现任何由该发布引入的文件或镜像层。
+1. `--apply` 的输入是穷尽的：bundle（随 apply 从 S3 取回）、`--observe` 实测、Secrets Manager、本机 `env.config.json`（环境身份与审批策略）、ECR 凭证（实例角色）；不存在第六种。
+2. **批准之前**，实例上不出现任何由该发布引入的字节或镜像层；批准之后 bundle 的落地只发生在 `--apply` 内部。
 3. 同一 `(releaseId, secret 内容)` 重复 apply 得到同一状态。
 4. 任意两次历史发布都能用两个 bundle 精确 diff。
 5. 契约与实例脚本里不出现 compose 的 `config-hash`。
@@ -117,9 +122,9 @@ CI 从 build context（或镜像）读 `prisma/migrations` 与 `V*.sql`，写进
 | --- | --- | --- |
 | bundle 与身份 | `release.json` 字段、`releaseId` 的算法、bundle 目录布局 | 只提供声明行、环境身份取值与镜像 digest |
 | 预览 | 生成 compose diff、迁移清单、env 键集变化；不参与执行 | 在飞书卡片里呈现预览并批准 |
-| 实例动词 | `--observe` / `--apply` 契约、`deployed.json` / `events.jsonl` 的格式与唯一写者、`secretDigest` 的算法 | 只提供 `env.config.json` 身份取值与批准凭据 |
+| 实例动词 | `--observe` / `--apply` 契约、bundle 取回（S3）与摘要校验、`deployed.json` / `events.jsonl` 的格式与唯一写者、`secretDigest` 的算法 | 只提供 `env.config.json` 身份与审批策略取值、批准凭据、S3 读权限 |
 | 镜像落地 | apply 内 pull；ECR 登录 | ECR 生命周期规则必须覆盖回滚窗口 |
-| 留存与回滚 | 无 | bundle 归档到 S3（按 `releaseId`），回滚 = 批准旧 id |
+| 留存与回滚 | 无 | bundle 归档到 S3（按 `releaseId`，留存期覆盖回滚窗口）；旁挂 `source.json` 记来源提交；回滚 = 批准旧 id |
 | 迁移 | 从镜像/build context 产出清单的口径；实例侧查询集合 | Prisma 迁移目录、ClickHouse 前向 SQL |
 
 ## 与既有 ADR 的关系
@@ -128,15 +133,15 @@ CI 从 build context（或镜像）读 `prisma/migrations` 与 `V*.sql`，写进
 | --- | --- |
 | ADR-092 | D1（整栈收敛唯一动词）继续生效；D2 的 plan 输出被 D2 预览取代 |
 | ADR-094 | 全文被取代：方案不再是执行依据，`services[]` 动作词汇消失；镜像/迁移/env 的取值口径保留为预览内容 |
-| ADR-095 | 两段式派发形态不变，批准对象由 `planId` 改为 `releaseId`；`plans/` 目录不再存在 |
-| ADR-096 | D1–D10 继续生效；D11 被取代（差异由 CI 计算 → 内容由 CI 打包并标识，实例不比较）；D5 的"渲染在 CI"扩展为"打包与标识也在 CI" |
+| ADR-095 | 两段式派发形态不变；批准对象由 `planId` 改为 `releaseId`；`plans/` 与 `.sha` 配对不再存在（来源提交改由 S3 旁挂 `source.json` 承载）；D5 的 6 小时方案有效期失效（没有预测就没有过期）；D7 的破窗无参收敛退役 |
+| ADR-096 | D1–D4、D7、D8、D10 继续生效；D5 的"渲染在 CI"扩展为"打包与标识也在 CI"；D6 的四种拒绝只保留"批准缺失"（其余三种见 D4）；D9 阶段 3 的"无参收敛落盘"退役；D11 被取代（差异由 CI 计算 → 内容由 CI 打包并标识，实例不比较） |
 | ADR-097 | 继续生效；包导出面随之收缩（`planRelease` → 预览 + bundle） |
 
 ## 影响
 
 - **devbie**：`@devbie/deploy-stack` 的 `planRelease` 退化为"生成预览 + 组装 bundle + 计算 `releaseId`"；`ObservedState` 去掉 `expectedConfigHashes` / `configHashes`，`ReleasePlan` 去掉 `services[]` 动作；CLI `deploy-stack plan` 改为 `release`（产出 bundle 目录与 id）。属公开契约变更，需发版。
-- **newbie-starter**：`deploy.sh` 收窄为 `--observe` / `--apply <releaseId>`；`lib.sh` 删除 `desired_service_hashes`、`drift_fields` 与哈希相关助手；`observe` 不再 pull 镜像；`deployed.json` 增列 `container` 与 `secretDigest`；`plans/` 目录取消。
-- **nightwatch**：三个 workflow 改为 build → render → bundle → 预览 → 批准 → 下发 bundle → apply；`plans/` 与 `.sha` 配对消失；新增 S3 bundle 归档与 ECR 保留策略；user-data 不再调用已删除的 `start.sh`。
+- **newbie-starter**：`deploy.sh` 收窄为 `--observe` / `--apply <releaseId>`（无参分支删除），`apply` 首步是按 `releaseId` 从 S3 取回 bundle；`lib.sh` 删除 `desired_service_hashes`、`drift_fields`、`is_one_shot` 的名字约定与哈希相关助手；`observe` 不再 pull 镜像；`deployed.json` 增列 `container` 与 `secretDigest`，去掉 `artifacts`（身份已由 `releaseId` 承载）；`plans/` 目录取消。
+- **nightwatch**：五条 deploy 流水线（backend `deploy.yml` / `deploy-staging.yml` / `deploy-apply.yml`，frontend `deploy.yml` / `deploy-staging.yml`）统一为 build → render → bundle → 预览 → 批准 → `apply <releaseId>`；前端发布不再无参收敛，而是把 frontend digest 并入同一次 bundle——一次发布仍只对应一个 `releaseId`、一次 `apply`。随之下线：backend `deploy.sh` 的无参分支与 `--plan`、`deploy/scripts/start.sh` 与 UserData 对它的调用、`render-env.sh` 与 compose 分层渲染（ADR-097 D7 承接）；`plans/` 与 `.sha` 配对消失，改为 S3 `releases/<releaseId>/`（bundle + `source.json`）；新增 S3 归档与 ECR 保留策略。
 
 ## 不做
 
@@ -144,10 +149,17 @@ CI 从 build context（或镜像）读 `prisma/migrations` 与 `V*.sql`，写进
 - 不做跨环境 bundle 比较工具。
 - 不以 CI 持有 secret 读权限为代价，换取"secret 轮换可审批"。
 - 不保留 `plans/`、`planId`、`--plan` 的兼容读写；发布产物可重建，不设迁移层。
+- **不保留破窗收敛**：无参 `deploy.sh`、`start.sh` 与 `--plan` 一并退役，恢复只走「对当前 `releaseId` 再 `--apply`」。破窗若保留，D1 的"批准=身份"在它身上不成立，因此不做例外。
 
 ## 待办（采纳后按序执行）
 
-1. 翻转 ADR-092 / 094 / 095 / 096 的状态行与 `Superseded by`。
-2. devbie：`deploy-stack` 契约与 CLI 改造，发版。
-3. newbie-starter：脚本回退与 `deployed.json` 字段调整。
-4. nightwatch：workflow、S3 归档、ECR 保留策略、模板更新。
+1. 翻转 ADR-092 / 094 / 095 / 096 的状态行与 `Superseded by`（按「部分取代」逐决策号写，不写「全文」）。
+2. devbie：`deploy-stack` 契约与 CLI 改造（bundle 组装、`releaseId` 算法、`schemaVersion`、`source.json` 写入口），发版。
+3. newbie-starter：`deploy.sh` / `lib.sh` 收窄（取回 → 校验 → pull → up）、`deployed.json` 字段调整、测试改写（拒绝只剩身份类）。
+4. nightwatch：五条 workflow 统一为 bundle 形态（含前端并入同一次发布）、S3 归档与 `source.json`、ECR/S3 保留策略、UserData 去 `start.sh`、`deploy/scripts` 删无参与 `--plan`、`render-env.sh` 与 compose 分层退役。
+
+## 更新记录
+
+- 2026-12-21 — 用户拍板「以 ADR-098 为定论」，状态转「已采纳」。同日执行待办 1：ADR-092（D2 的 plan 输出）、ADR-094（全文）、ADR-095（批准对象与 D4/D5/D7）、ADR-096（D6 三种拒绝、D9 阶段 3、D11）、ADR-097（`planRelease` 产出面）的状态行已按「部分取代」逐决策号改写，正文均未删改。
+- 2026-12-21 — 与 ADR-097 的关系补充：本 ADR 取代其 D2 表格中 `planRelease` 的返回面（`ReleasePlan` + `planId` → bundle + 预览 + `releaseId`），包边界与「校验 → 渲染 → 执行」的链式约束不变。
+- 2026-12-21 — 现行实现文档已加「被取代 / 待迁移」标注，不删正文：`environment-runbook.md` 的「发布变更方案」与「发布两段式」两节、`designs/deploy-release-target-form-design.md`、`packages/deploy-stack/README.md`、`newbie-starter` 的 `README.md`、`nightwatch-backend` 的 `production-runbook.md` §1.7。

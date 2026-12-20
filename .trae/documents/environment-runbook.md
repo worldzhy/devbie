@@ -119,6 +119,8 @@ docker builder prune --filter until=168h
 | crewbie | `crewbie-postgres-1` / `crewbie-redis-1`（入口 `compose/crewbie.yml`） | 数据库宿主 `127.0.0.1:3202 → 5432`，是唯一给宿主侧工具直连的例外；redis 不发布端口 |
 | crewbie | `crewbie-backend-1` / `crewbie-frontend-1`（入口 `compose/crewbie.yml`） | 控制面 API `npm run start:dev` 宿主 `3201 → 3000`；web `next dev --port 3001` 宿主 `3200 → 3001`，依赖在卷 `crewbie-web-node_modules` 里 |
 
+> **状态（2026-12-21）**：本节描述的是**现行实现**，其契约已被 [ADR-098](decisions/ADR-098-release-contract-is-an-identity.md) 取代（发布内容 = 一个 bundle + `releaseId`，实例动词收窄为 `--observe` / `--apply <releaseId>`，plan 只作预览）。代码迁移完成前按本节操作；迁移后本节整体失效，不得再作为契约引用。
+
 ## 发布变更方案：plan / approve / apply（ADR-094）
 
 需要"发布前先看这次会动到什么"时，走 `deploy.sh` 的方案契约，不另写脚本、不在 CI 侧复算：
@@ -142,6 +144,8 @@ DEPLOY_APPROVED_BY=<approver> DEPLOY_APPROVAL_REF=<ticket-or-run-url> \
 - **生产门比的是 PR head，不是"上一次 staging 验证过的提交"**（2026-12-20 实测）：`deploy.yml` 的 "Verify the commit was verified and is live in staging" 同时要求 ① PR head sha 上 `staging-verified` 状态为 success，② `/nightwatch/staging/release` 的 `backend` 等于该 head sha。因此 merge 前必须对**将被 promote 的 dev head 本身**跑一次 staging（哪怕只多一个 docs 提交），且跑完尽快合并——之后 dev 再前进，PR head 变化就会让门重新变红。变红后的修法：对当前 PR head 重跑 `Deploy (staging)`，成功后 `POST /repos/worldzhy/<repo>/actions/runs/<id>/rerun-failed-jobs` 重跑生产作业（从失败步骤继续，会真的构建并发布）。
 - **secret 不得携带部署管道键**（staging 2026-12-19 实测）：`render-env.sh` 只把 secret 的键写进 `.env`，而 `env_file: ./.env` 的服务会原样继承；secret 里的 `APP_NAME`、`AWS_REGION` 之类孤儿键因此会进容器，就绪门按 ADR-093 D4 直接拒绝发布（`deployment plumbing reached the container env`）。这些键由入口脚本从 `deploy.config.json` export 供 compose 插值，不需要也不允许进 secret。
 - **通知只发摘要**（ADR-094 补记 B）：`deploy.sh` 在 `=== deploy report ===` 之后输出一行 `=== deploy summary ===`（JSON：`planId`、镜像数、实际重建服务、迁移数、env 键数）；宿主通知转发这一行，不转发整份方案。完整 plan/report 留在 SSM 输出与 `deploy-events.jsonl`。
+
+> **状态（2026-12-21）**：两段式形态继续生效，但批准对象与输入由 [ADR-098](decisions/ADR-098-release-contract-is-an-identity.md) 改为 `releaseId`（不再有 `planId`、`.sha` 配对与方案有效期，前端流水线并入同一次发布）。下文 `planId` / `sha` 入参属现行实现。
 
 ## 发布两段式：方案通知 → 人工 apply（ADR-095）
 
