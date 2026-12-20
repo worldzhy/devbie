@@ -23,7 +23,7 @@ ADR-093 把三个数据存储适配器拆成独立 npm 包后，`@devbie/newbie`
 | newbie-starter `main@351eed11` + `@devbie/newbie-cli` 1.28.0 | 模板自带 `deploy/stack.yml` + `deploy/stack.schema.json` | 2026-12-21 用 CLI 1.28.0 跑 `npm run check:template`：`✓ Ownership registry is complete for every template file.`；`format:check` 绿；合并 main 后 `check:template-deps -w @devbie/newbie-cli` 输出 `No drift` |
 | `@devbie/newbie-cli` 1.29.0 + `@devbie/deploy-stack` 1.0.0（2026-12-21 发布） | devbie dev `eec61a77`；newbie-starter dev `4150a6d` 锁 CLI 1.29.0 | 库 25 个行为测试 + CLI 276 个测试全绿；真实二进制对 starter 声明渲染三份产物后 `docker compose config -q` rc=0；`plan` 输出 `planId 7690b02d…` 与摘要行（空实例：images 6、recreated backend/caddy/frontend/postgres、envKeys 10、approvalRequired true）；`NEWBIE_TEMPLATE_PATH=<starter> check:template-deps` 输出 `No drift`（模板 main 合并前属本地核对） |
 
-| `@devbie/newbie-cli` 1.29.0 + `@devbie/deploy-stack` 1.1.0（2026-12-21 发布） | nightwatch-backend dev `aa069a5d`（13 行 + 14 条边）+ newbie-starter dev `936aff0`（schema 四列） | 包级 26 个测试在干净 `node:24-alpine` 容器全绿；nightwatch 两环境 `deploy-stack render` 全通过、二次渲染字节一致（幂等），产物 `docker compose config -q` rc=0；`env.keys.json` 两侧键集相同 |
+| `@devbie/newbie-cli` 1.29.0 + `@devbie/deploy-stack` 1.1.0（2026-12-21 发布） | nightwatch-backend dev `aa069a5d`（13 行 + 14 条边）+ newbie-starter dev `936aff0`（schema 四列） | 包级 26 个测试在干净 `node:24-alpine` 容器全绿；nightwatch 两环境 `deploy-stack render` 全通过、二次渲染字节一致（幂等），产物 `docker compose config -q` rc=0；`env.keys.json` 两侧键集相同。发布侧：packument 与 `latest` 约 5 分钟到位，`.tgz` 附件约 20 分钟后才可下载；期间误发过内容完全相同的 `1.1.1`，已 `deprecate`（消息指向 1.1.0）并把 `latest` 移回 1.1.0 |
 
 其余组合（例如主包升到 1.23 后的搭配）目前**只有声明范围、没有实测证据**，不要当作已验证。
 
