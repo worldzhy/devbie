@@ -63,12 +63,45 @@ each addressed by a dotted path (`services.backend.healthcheck`).
 Accepted declarations are defaults-filled: `migration` becomes `none` when
 omitted, `relations` becomes `[]`.
 
+### `renderEnvironment(declaration, environment, release)`
+
+Produces the artifacts a release carries for one environment, as
+`{ path, content }` values:
+
+| Path            | Content                                                                  |
+| --------------- | ------------------------------------------------------------------------ |
+| `compose.yml`   | the whole stack: one service per active row, `depends_on` from relations |
+| `Caddyfile`     | the edge config, only when the declaration has a `caddy` row             |
+| `env.keys.json` | `{ services: { <service>: [<KEY>] } }`, sorted                           |
+
+Determinism is a contract, not an outcome: services and keys are sorted, env
+values stay `${KEY}` placeholders, and nothing here reads a file, calls
+`docker` or stamps a time, so two runs produce identical bytes.
+
+- **Activation** — a row ships when it belongs to no `activationGroup`, or to one
+  the environment's `activeGroups` lists. Rows that do not ship are absent from
+  the compose file and from the edge config; no `profiles:` are emitted, because
+  the instance would then have to know the group names.
+- **Images** — a `build:` or `pull:` cell is resolved through `release`, which
+  carries one digest-pinned reference per cell. A cell the release does not pin
+  fails the render with `services.<row>.image`; there is no tag fallback.
+- **Edge routes** — `/healthz` answers locally, `/api/*` strips its prefix and
+  reaches `backend:3000`, everything else is `frontend:3001` when that row ships
+  and `404` otherwise (ADR-012, ADR-034). A `caddy` row without a `backend` row
+  fails the render.
+
+`EnvironmentIdentity` carries what differs per environment (`name`, `appName`,
+`domain`, `acmeEmail`, `activeGroups`, `approvalRequired`); `ReleaseFacts`
+carries `images.built` and `images.pulled`.
+
 ### Types
 
 `StackRow`, `Relation`, `ImageSource`, `Migration`, `RestartPolicy`,
-`Healthcheck`, `RenderedFile`, `ValidatedDeclaration` — the declaration columns
-and the `{ path, content }` artifact shape. `isOneShot(row)` answers the
-`restart: "no"` question in one place.
+`Healthcheck`, `RenderedFile`, `ValidatedDeclaration`,
+`EnvironmentIdentity`, `ReleaseFacts` — the declaration columns, the render
+inputs and the `{ path, content }` artifact shape. `isOneShot(row)` answers the
+`restart: "no"` question in one place; `isActiveRow(row, environment)` answers
+whether a row ships; `ARTIFACT_PATHS` names the three artifact files.
 
 ## License
 

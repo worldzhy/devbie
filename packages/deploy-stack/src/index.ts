@@ -14,4 +14,6 @@ export {
   type StackRow,
   type ValidatedDeclaration,
 } from "./declaration";
+export { isActiveRow, type EnvironmentIdentity, type ReleaseFacts } from "./environment";
+export { ARTIFACT_PATHS, renderEnvironment, type RenderResult } from "./render-environment";
 export { validateDeclaration, type DeclarationIssue, type DeclarationValidation } from "./validate-declaration";

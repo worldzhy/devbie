@@ -6,3 +6,5 @@ node_modules
 .trae
 # GeoJSON map data assets (minified single-line); formatting them is pure churn
 **/maps/*.json
+# Rendered release artifacts pinned byte for byte by the deploy-stack golden tests
+packages/deploy-stack/test/fixtures/rendered
