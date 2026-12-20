@@ -58,17 +58,17 @@ function identicalMaps(): {
 
 describe("TEMPLATE_FILES ownership registry (ADR-009 D4)", () => {
   it("classifies every shipped template file exactly once", () => {
-    assert.equal(TEMPLATE_FILES.length, 39);
+    assert.equal(TEMPLATE_FILES.length, 41);
     const paths = TEMPLATE_FILES.map((file) => file.path);
     assert.equal(new Set(paths).size, paths.length, "duplicate registry path");
   });
 
   it("carries the documented per-ownership counts", () => {
     const count = (ownership: string) => TEMPLATE_FILES.filter((f) => f.ownership === ownership).length;
-    assert.equal(count("framework-whole-file"), 13);
+    assert.equal(count("framework-whole-file"), 14);
     assert.equal(count("framework-marker-block"), 4);
     assert.equal(count("generated"), 2);
-    assert.equal(count("template-shipped-host-owned"), 20);
+    assert.equal(count("template-shipped-host-owned"), 21);
   });
 
   it("ships the framework deploy stack as whole-file entries", () => {
@@ -84,6 +84,7 @@ describe("TEMPLATE_FILES ownership registry (ADR-009 D4)", () => {
       "deploy/scripts/start.sh",
       "deploy/scripts/backup.sh",
       "deploy/scripts/provision.sh",
+      "deploy/stack.schema.json",
     ]);
   });
 

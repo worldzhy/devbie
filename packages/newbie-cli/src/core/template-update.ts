@@ -64,7 +64,7 @@ export interface TemplateFile {
 }
 
 /**
- * Full ownership registry of the 39 tracked starter-template files
+ * Full ownership registry of the 41 tracked starter-template files
  * (package-lock.json is per-project by nature and excluded, see
  * TEMPLATE_SCAN_IGNORED_FILES).
  */
@@ -88,6 +88,9 @@ export const TEMPLATE_FILES: readonly TemplateFile[] = [
   { path: "deploy/scripts/start.sh", ownership: "framework-whole-file" },
   { path: "deploy/scripts/backup.sh", ownership: "framework-whole-file" },
   { path: "deploy/scripts/provision.sh", ownership: "framework-whole-file" },
+  // Column contract of the deployment declaration (ADR-096 D1): hosts validate
+  // their stack.yml against this schema, so it stays byte-identical everywhere.
+  { path: "deploy/stack.schema.json", ownership: "framework-whole-file" },
 
   // Framework block only; host content outside the markers is never touched.
   { path: ".env.example", ownership: "framework-marker-block", markerSyntax: "#" },
@@ -110,6 +113,10 @@ export const TEMPLATE_FILES: readonly TemplateFile[] = [
   // Datastore layer (ADR-093 D2): the template ships an initial copy and never
   // overwrites an existing one — the services a host runs are host decisions.
   { path: "deploy/compose.datastores.yml", ownership: "template-shipped-host-owned" },
+  // Deployment declaration (ADR-096): same semantics as the datastore layer —
+  // the template ships a complete, deployable stack and the host owns it after
+  // the first install. Framework changes to it arrive as PR patches (D2).
+  { path: "deploy/stack.yml", ownership: "template-shipped-host-owned" },
 
   // Shipped once by `newbie create`; the host owns them afterwards.
   { path: "package.json", ownership: "template-shipped-host-owned" },

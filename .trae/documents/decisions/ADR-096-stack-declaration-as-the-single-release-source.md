@@ -122,9 +122,11 @@ Extends: ADR-091（部署身份仍单一真源）、ADR-092 D1/D2（整栈收敛
 
 ## 影响
 
-- **newbie-starter**：新增 `deploy/stack.yml` 与 schema、CI 渲染步骤、渲染产物随发布包落地、`plan`/`apply` 增加渲染产物摘要校验、`.env.example` 移除四个引擎键。
+- **newbie-starter**：新增 `deploy/stack.yml` 与 `deploy/stack.schema.json`、CI 渲染步骤、渲染产物随发布包落地、`plan`/`apply` 增加渲染产物摘要校验、`.env.example` 移除四个引擎键。
 - **nightwatch-backend / frontend**：声明行迁入 `stack.yml`、环境身份迁入 `env.config.json`、删除 `deploy.config.json` 的镜像键、首发按新模型重建。
 - **devbie**：本文档与 design 记录；发布两段式 runbook 更新（看方案、批准、首发重建）。
+
+**声明文件的分发语义（2026-12-21 用户拍板）**：`deploy/stack.yml` 采用 `template-shipped-host-owned`——`newbie create` 首装一份**完整可部署**的声明，克隆新仓即可直接部署，之后文件归宿主所有；框架对行的改动仍按 D2 走 PR 补丁，不经模板同步。`deploy/stack.schema.json` 是列契约，采用 `framework-whole-file`，各宿主保持字节一致，否则同一份声明在不同宿主上有不同的合法性。此选择不改变 D2 的"框架不拥有文件"，只是明确"框架不拥有"不等于"框架不提供"。
 
 ## 不做
 
