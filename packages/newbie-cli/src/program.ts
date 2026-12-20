@@ -5,6 +5,8 @@ import { Command } from "commander";
 import pkg from "../package.json";
 
 import { runCreate } from "./commands/create";
+import { runDeployStackPlan } from "./commands/deploy-stack/plan";
+import { runDeployStackRender } from "./commands/deploy-stack/render";
 import { runDoctor } from "./commands/doctor";
 import { runAdd } from "./commands/modules/add";
 import { runApply } from "./commands/modules/apply";
@@ -99,6 +101,63 @@ export function buildProgram(): Command {
     .action(function (this: Command) {
       const flags = this.opts();
       return run(() => runStatus({ ...collectOptions(this), drift: Boolean(flags.drift) }));
+    });
+
+  // Deployment (ADR-096 D5/D6, ADR-097 D4): one noun for the package, the file
+  // and the command group, two verbs — render says what ships, plan says what
+  // changes. Apply stays on the instance, so it is not a command here.
+  const deployStack = program
+    .command("deploy-stack")
+    .description("Render a release's artifacts from deploy/stack.yml and plan the change");
+
+  deployStack.action(() => {
+    deployStack.outputHelp();
+  });
+
+  deployStack
+    .command("render")
+    .description("Render the compose file, edge config and env key lists one environment's release carries")
+    .requiredOption("--env <environment>", "staging or production (dev never renders)")
+    .requiredOption("--release <file>", "JSON file with the release's pinned image digests")
+    .option("--config <file>", "environment identity file (default deploy/environments/<env>/env.config.json)")
+    .option("--out <dir>", "artifact directory (default deploy/out/<env>)")
+    .action(function (this: Command) {
+      const flags = this.opts();
+      return run(() =>
+        runDeployStackRender({
+          ...collectOptions(this),
+          env: flags.env as string,
+          release: flags.release as string,
+          config: flags.config as string | undefined,
+          out: flags.out as string | undefined,
+        }),
+      );
+    });
+
+  deployStack
+    .command("plan")
+    .description("Compute the release plan against what the instance observes and write it under its plan id")
+    .requiredOption("--env <environment>", "staging or production")
+    .requiredOption("--release <file>", "JSON file with the release's pinned image digests")
+    .requiredOption("--observed <file>", "JSON file with the observed state (images, config hashes, migrations, keys)")
+    .option("--config <file>", "environment identity file (default deploy/environments/<env>/env.config.json)")
+    .option("--out <dir>", "plan directory (default deploy/plans)")
+    .option("--issued-at <iso>", "ISO-8601 instant to seal the plan with (default now)")
+    .option("--ttl <seconds>", "plan validity window in seconds (default 3600)")
+    .action(function (this: Command) {
+      const flags = this.opts();
+      return run(() =>
+        runDeployStackPlan({
+          ...collectOptions(this),
+          env: flags.env as string,
+          release: flags.release as string,
+          observed: flags.observed as string,
+          config: flags.config as string | undefined,
+          out: flags.out as string | undefined,
+          issuedAt: flags.issuedAt as string | undefined,
+          ttl: flags.ttl as string | undefined,
+        }),
+      );
     });
 
   const modules = program

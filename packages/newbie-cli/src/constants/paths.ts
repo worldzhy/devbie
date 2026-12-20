@@ -36,6 +36,15 @@ export const DEPLOY_COMPOSE_MODULES = "deploy/compose.modules.yml";
 /** Host-owned datastore layer (ADR-093 D2); scaffolded once, never rendered. */
 export const DEPLOY_DATASTORES = "deploy/compose.datastores.yml";
 
+/** The only hand-written description of what runs on a host (ADR-096 D1). */
+export const DEPLOY_STACK = "deploy/stack.yml";
+
+/** Column contract of the declaration, byte-identical across hosts (ADR-096). */
+export const DEPLOY_STACK_SCHEMA = "deploy/stack.schema.json";
+
+/** Environment identities: domain, approval requirement, activation groups (ADR-091, ADR-096 D2). */
+export const DEPLOY_ENVIRONMENTS = "deploy/environments";
+
 /** Layout of the newbie-modules registry monorepo. */
 export const REGISTRY_MODULES_DIR = "packages/modules";
 

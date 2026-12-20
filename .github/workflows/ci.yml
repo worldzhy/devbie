@@ -32,6 +32,8 @@ jobs:
       # symlinks, so their dist/ must exist beforehand.
       - run: npm run build -w @devbie/cli-kit
       - run: npm run build -w @devbie/modules-state
+      # newbie-cli imports the deploy renderer, so its dist/ must exist first.
+      - run: npm run build -w @devbie/deploy-stack
       - run: npm run build -w @devbie/heartbeat-sdk
       - run: npm run build -w @devbie/health-sdk
       - run: npm run build -w @devbie/backend-monitor-sdk
@@ -67,6 +69,7 @@ jobs:
       - run: npm test -w @devbie/cli-kit
       - run: npm test -w @devbie/aws-secrets-cli
       - run: npm test -w @devbie/modules-state
+      - run: npm test -w @devbie/deploy-stack
       - run: npm test -w @devbie/module-hub-cli
       - run: npm test -w @devbie/frontend-monitor-sdk
       - run: npm test -w @devbie/style-guide

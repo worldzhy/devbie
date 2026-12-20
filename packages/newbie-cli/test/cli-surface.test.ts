@@ -59,6 +59,33 @@ describe("newbie CLI surface", () => {
           commands: [],
         },
         {
+          name: "deploy-stack",
+          arguments: [],
+          options: [],
+          commands: [
+            {
+              name: "render",
+              arguments: [],
+              options: ["--env <environment>", "--release <file>", "--config <file>", "--out <dir>"],
+              commands: [],
+            },
+            {
+              name: "plan",
+              arguments: [],
+              options: [
+                "--env <environment>",
+                "--release <file>",
+                "--observed <file>",
+                "--config <file>",
+                "--out <dir>",
+                "--issued-at <iso>",
+                "--ttl <seconds>",
+              ],
+              commands: [],
+            },
+          ],
+        },
+        {
           name: "modules",
           arguments: [],
           options: ["--json"],

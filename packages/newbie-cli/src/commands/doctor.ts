@@ -10,7 +10,10 @@ import {
   PRISMA_SCHEMA_MAIN,
   PRISMA_SCHEMA_MODELS_DIR,
   DEPLOY_DATASTORES,
+  DEPLOY_STACK,
+  DEPLOY_STACK_SCHEMA,
 } from "../constants/paths";
+import { validateDeclaration } from "@devbie/deploy-stack";
 import { validateDatastoreCompose } from "../core/datastore-compose";
 import { diffSnapshots } from "../core/drift";
 import { filesToSnapshot, lockEntryFor } from "../core/module-lock";
@@ -261,6 +264,25 @@ export async function runDoctor(options: DoctorOptions): Promise<void> {
       error(
         `Orphan prisma fragment '${PRISMA_SCHEMA_MODELS_DIR}/${file}' (module '${orphanKey}' not enabled); run 'newbie modules apply' to remove it.`,
       );
+    }
+  }
+
+  // [check 7] deployment declaration (ADR-096 D1, ADR-097 D4): the same
+  // validator `deploy-stack render` runs, reported as findings instead of files.
+  const stack = await fs.readFile(path.resolve(cwd, DEPLOY_STACK), "utf8").catch(() => null);
+  if (stack === null) {
+    notice(`${DEPLOY_STACK} is absent; this project declares no stack yet, so nothing renders (ADR-096).`);
+  } else {
+    const schema = await fs.readFile(path.resolve(cwd, DEPLOY_STACK_SCHEMA), "utf8").catch(() => null);
+    if (schema === null) {
+      error(`${DEPLOY_STACK_SCHEMA} is missing; run 'newbie template update' so the declaration can be checked.`);
+    } else {
+      const validation = validateDeclaration(stack, schema);
+      if (!validation.ok) {
+        for (const issue of validation.issues) {
+          error(`${DEPLOY_STACK}: ${issue.path || "<document>"}: ${issue.message}`);
+        }
+      }
     }
   }
 
