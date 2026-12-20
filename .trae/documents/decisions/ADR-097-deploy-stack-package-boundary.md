@@ -50,7 +50,9 @@ ADR-096 定了"渲染在 CI 内执行、产物随发布包落地、实例不持�
 
 ### D4 命令面是唯一入口
 
-命令行新增命令组 `deploy`，只有两个命令 `newbie deploy render|plan`，只做参数解析、错误呈现与退出码。宿主 CI 一律经命令调用，**禁止**在宿主仓库里 `import` 库直接渲染。
+命令行新增命令组 `deploy-stack`，只有两个命令 `newbie deploy-stack render|plan`，只做参数解析、错误呈现与退出码。宿主 CI 一律经命令调用，**禁止**在宿主仓库里 `import` 库直接渲染。
+
+命令组名与包名取同一个词（`deploy-stack`）：同一概念的三种出现位置——npm 包名、命令组名、声明文件所在目录 `deploy/` 与文件名 `stack.yml`——只有一个拼法。不取 `deploy` 是因为它是动词，仓内组名惯例是名词（`modules add`、`template update`）；不取裸 `stack` 是因为该词在本仓已指 CloudFormation 栈（D1）。
 
 - 不设 `validate` 命令：ADR-096 D6 已给语义——`render` 任一步失败即整步失败，不得降级。再加一个 validate，CI 里就会出现"只校验不渲染"与"校验加渲染"两种写法，同一件事两种拼法；校验错误的唯一出口是 `render` 的失败输出（带声明内路径）。
 - 不设 `--check` 之类的模式开关：需要"只校验"的场合，调用方把产物目录指向临时目录后丢弃即可，命令本身不引入第二种行为。
@@ -84,7 +86,7 @@ ADR-096 定了"渲染在 CI 内执行、产物随发布包落地、实例不持�
 
 | 维度 | 契约 / 框架层（devbie） | 宿主层（nightwatch-backend / frontend、newbie-starter） |
 | --- | --- | --- |
-| 包边界 | `@devbie/deploy-stack` 的三个导出、纯函数与无 I/O 约束、"参数类型只接受上一环产物"、产物 `{ path, content }` 形状 | 不 import 库；只调用 `newbie deploy …` 命令 |
+| 包边界 | `@devbie/deploy-stack` 的三个导出、纯函数与无 I/O 约束、"参数类型只接受上一环产物"、产物 `{ path, content }` 形状 | 不 import 库；只调用 `newbie deploy-stack …` 命令 |
 | 列清单 | 消费宿主仓库的 `deploy/stack.schema.json`，不复制列 | 提供声明文件与 schema（schema 字节由框架同步） |
 | 跨行不变量 | 实现于 `validateDeclaration`，错误带声明内路径 | 不实现校验；CI 失败信息指向具体行与列 |
 | 环境身份 | 定义字段与激活组语义（ADR-091 命名真源不变） | 提供 `environments/<env>/env.config.json` 取值 |
@@ -105,7 +107,7 @@ ADR-096 定了"渲染在 CI 内执行、产物随发布包落地、实例不持�
 
 ## 影响
 
-- **devbie**：新增 `packages/deploy-stack`；`@devbie/newbie-cli` 增加对该包的依赖与 `deploy` 命令组；`RELEASE_CHECKLIST.md` 的包清单加入新包；兼容矩阵记录新包的首发版本与依赖方向。
+- **devbie**：新增 `packages/deploy-stack`；`@devbie/newbie-cli` 增加对该包的依赖与 `deploy-stack` 命令组；`RELEASE_CHECKLIST.md` 的包清单加入新包；兼容矩阵记录新包的首发版本与依赖方向。
 - **newbie-starter**：CI 用 `newbie doctor` 报告式校验声明（模板没有环境身份，按 ADR-096 D2 的 dev 不参与发布，因此不渲染）；`deploy/scripts/` 的 compose 生成逻辑删除。
 - **nightwatch-backend / frontend**：表化后删除 `compose.*.yml` 多文件与对应拼装脚本；CI 在发布流水线内渲染并把产物打进发布包。
 - 发布顺序：`@devbie/deploy-stack` 先于 `@devbie/newbie-cli` 发布（依赖方向）。
@@ -117,3 +119,7 @@ ADR-096 定了"渲染在 CI 内执行、产物随发布包落地、实例不持�
 - 不设独立的 `validate` 命令与模式开关（见 D4）。
 - 不在声明里留 raw compose 片段列（ADR-096 已否）。
 - 不在本 ADR 固定产物文件路径与 `deploy/README.md` 的列语义文档——那属阶段 1 的规格文件。
+
+## 更新记录（2026-12-21）：命令组名改为 `deploy-stack`
+
+用户拍板：命令组原写 `deploy`（`newbie deploy render|plan`），改为 `deploy-stack`，使命令组名、包名与声明文件三处只有一个拼法；`deploy` 是动词，既破仓内"名词组 + 动词子命令"的惯例（`modules add`、`template update`），也与包名 `@devbie/deploy-stack` 不一致。正文 D4 与 Cross-host check 已按此改写，其余决策不变。
