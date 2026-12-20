@@ -41,7 +41,7 @@
     "@nestjs/common": "^12.6.3",
     "@nestjs/config": "^12.1.1",
     "@types/node": "^22.20.8",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "typescript": "^5.9.3"
   },
   "engines": {

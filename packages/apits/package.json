@@ -40,9 +40,9 @@
     "json5": "^2.1.0",
     "openapi-types": "^7.0.1",
     "ora": "5.4.1",
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "prompts": "^2.0.4",
-    "tsx": "^4.20.5",
+    "tsx": "^4.23.16",
     "yargs": "^16.2.0"
   },
   "devDependencies": {
@@ -52,7 +52,7 @@
     "@types/node": "^22.20.8",
     "@types/prompts": "^1.0.4",
     "@types/yargs": "^16.0.1",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "typescript": "^5.9.3"
   },
   "engines": {
