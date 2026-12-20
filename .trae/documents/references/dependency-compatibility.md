@@ -19,7 +19,7 @@ ADR-093 把三个数据存储适配器拆成独立 npm 包后，`@devbie/newbie`
 | 宿主 | 组合 | 证据 |
 | --- | --- | --- |
 | nightwatch-backend `dev@238c9d48` | `@devbie/newbie` 1.22.0 + `@devbie/newbie-cli` 1.27.0 + 三个引擎包 1.0.0 | 2026-12-19 用 CLI 1.27.0 跑 `newbie doctor`：0 error（registry 检查因容器无 GitHub 通路跳过，仅有 1 条提示） |
-| newbie-starter `dev` + `@devbie/newbie-cli` 1.28.0 | 模板自带 `deploy/stack.yml` + `deploy/stack.schema.json` | 2026-12-21 用 CLI 1.28.0 跑 `npm run check:template`：`✓ Ownership registry is complete for every template file.`；`format:check` 绿 |
+| newbie-starter `main@351eed11` + `@devbie/newbie-cli` 1.28.0 | 模板自带 `deploy/stack.yml` + `deploy/stack.schema.json` | 2026-12-21 用 CLI 1.28.0 跑 `npm run check:template`：`✓ Ownership registry is complete for every template file.`；`format:check` 绿；合并 main 后 `check:template-deps -w @devbie/newbie-cli` 输出 `No drift` |
 
 其余组合（例如主包升到 1.23 后的搭配）目前**只有声明范围、没有实测证据**，不要当作已验证。
 
