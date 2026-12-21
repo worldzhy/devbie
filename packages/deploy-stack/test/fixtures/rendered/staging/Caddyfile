@@ -1,0 +1,35 @@
+# Rendered from deploy/stack.yml — the instance never regenerates this file.
+#
+# /healthz answers here, /api/* strips its prefix and reaches the backend,
+# everything else is the frontend on hosts that ship a UI (ADR-012, ADR-034).
+
+{
+	email ops@example.com
+}
+
+staging.example.com {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https: wss:; frame-src https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	handle /api/* {
+		uri strip_prefix /api
+		reverse_proxy backend:3000
+	}
+
+	handle {
+		reverse_proxy frontend:3001
+	}
+}

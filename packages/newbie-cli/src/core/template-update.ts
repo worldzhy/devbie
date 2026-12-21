@@ -64,7 +64,7 @@ export interface TemplateFile {
 }
 
 /**
- * Full ownership registry of the 41 tracked starter-template files
+ * Full ownership registry of the 35 tracked starter-template files
  * (package-lock.json is per-project by nature and excluded, see
  * TEMPLATE_SCAN_IGNORED_FILES).
  */
@@ -77,15 +77,12 @@ export const TEMPLATE_FILES: readonly TemplateFile[] = [
   { path: "prisma.config.ts", ownership: "framework-whole-file" },
 
   // Framework deploy stack (ADR-006 / ADR-008 D1): static files stay
-  // byte-identical. The Caddyfile is fully static: ADR-034 dropped
-  // `publicNamespace`, so the former @@newbie-modules route block is gone
-  // (ADR-008 D4 retired).
-  { path: "deploy/compose.framework.yml", ownership: "framework-whole-file" },
-  { path: "deploy/Caddyfile.tmpl", ownership: "framework-whole-file" },
+  // byte-identical. The compose model, the Caddyfile and the per-service env
+  // key lists are rendered in CI from `deploy/stack.yml` (ADR-096 D5), so the
+  // template ships no compose layer and no Caddyfile template any more; the
+  // instance-side scripts only observe, execute and record.
   { path: "deploy/scripts/lib.sh", ownership: "framework-whole-file" },
-  { path: "deploy/scripts/render-env.sh", ownership: "framework-whole-file" },
   { path: "deploy/scripts/deploy.sh", ownership: "framework-whole-file" },
-  { path: "deploy/scripts/start.sh", ownership: "framework-whole-file" },
   { path: "deploy/scripts/backup.sh", ownership: "framework-whole-file" },
   { path: "deploy/scripts/provision.sh", ownership: "framework-whole-file" },
   // Column contract of the deployment declaration (ADR-096 D1): hosts validate
@@ -110,12 +107,10 @@ export const TEMPLATE_FILES: readonly TemplateFile[] = [
   { path: "src/modules/modules.config.ts", ownership: "generated" },
   { path: "src/modules/modules.module.ts", ownership: "generated" },
 
-  // Datastore layer (ADR-093 D2): the template ships an initial copy and never
-  // overwrites an existing one — the services a host runs are host decisions.
-  { path: "deploy/compose.datastores.yml", ownership: "template-shipped-host-owned" },
-  // Deployment declaration (ADR-096): same semantics as the datastore layer —
-  // the template ships a complete, deployable stack and the host owns it after
-  // the first install. Framework changes to it arrive as PR patches (D2).
+  // Deployment declaration (ADR-096): the one hand-written description of what
+  // runs. `newbie create` ships a complete, deployable stack and the host owns
+  // it after the first install; framework changes to it arrive as PR patches
+  // (D2). It replaces the host-owned compose layers, so none of them ships.
   { path: "deploy/stack.yml", ownership: "template-shipped-host-owned" },
 
   // Shipped once by `newbie create`; the host owns them afterwards.
@@ -129,7 +124,6 @@ export const TEMPLATE_FILES: readonly TemplateFile[] = [
   { path: "prisma/seed.ts", ownership: "template-shipped-host-owned" },
   { path: "src/application/application.controller.ts", ownership: "template-shipped-host-owned" },
   { path: "src/application/application.module.ts", ownership: "template-shipped-host-owned" },
-  { path: "deploy/compose.application.yml", ownership: "template-shipped-host-owned" },
   // Build contract for the deploy stack. Shipped once: hosts layer in their
   // own secrets handling, health checks and migrations (see the Dockerfile
   // header), and existing hosts already carry their own image recipes.

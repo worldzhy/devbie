@@ -1,0 +1,164 @@
+# @devbie/deploy-stack
+
+[![npm version](https://img.shields.io/npm/v/@devbie/deploy-stack?style=flat-square)](https://www.npmjs.com/package/@devbie/deploy-stack)
+[![license](https://img.shields.io/npm/l/@devbie/deploy-stack?style=flat-square)](https://github.com/worldzhy/devbie/blob/dev/LICENSE)
+[![node](https://img.shields.io/node/v/@devbie/deploy-stack?style=flat-square)](https://www.npmjs.com/package/@devbie/deploy-stack)
+
+Validate a `deploy/stack.yml` declaration, render one environment's release
+artifacts and assemble the release bundle that identifies a release (devbie
+ADR-096, ADR-097, ADR-098).
+
+The declaration is the single hand-written description of what runs on a host:
+one row per service under `services:`, one entry per dependency edge under
+`relations:`, columns restricted to a whitelist carried by
+`deploy/stack.schema.json`.
+
+- **No hidden I/O** — every export takes values and returns values. File reads,
+  network calls and `docker` invocations belong to the caller (ADR-097 D2), so
+  rendering the same input twice produces identical bytes.
+- **One order, enforced by types** — `renderEnvironment` and `assembleRelease`
+  only accept a `ValidatedDeclaration`, which only `validateDeclaration`
+  produces. Skipping validation is not a mistake to avoid in review; it does
+  not compile.
+- **Consumed through the CLI** — `newbie deploy-stack render|release` is the
+  only entry point (ADR-097 D4). Hosts never import this package.
+
+## Requirements
+
+- Node.js `>= 20`
+
+## Installation
+
+```bash
+npm install @devbie/deploy-stack
+```
+
+## Usage
+
+```ts
+import { validateDeclaration } from "@devbie/deploy-stack";
+
+const result = validateDeclaration(declarationText, schemaText);
+if (!result.ok) {
+  for (const issue of result.issues) console.error(`${issue.path || "<document>"}: ${issue.message}`);
+}
+```
+
+## API
+
+### `validateDeclaration(declarationText, schemaText)`
+
+Column shape is decided by the schema text the caller passes in (unknown
+columns, disallowed values, per-environment cells missing an environment); rules
+that span rows live here:
+
+| Rule                 | Rejected when                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------ |
+| one-shot shape       | a row with `restart: "no"` declares a `healthcheck`, or a long-running row omits one |
+| row references       | a relation's `from` or `to` is not a row under `services`                            |
+| completion condition | `when: "completed"` points at a row that is not one-shot                             |
+
+Duplicate row names and broken YAML are reported with the parser's line and
+column. The result is total: a rejected declaration carries every issue found,
+each addressed by a dotted path (`services.backend.healthcheck`).
+
+Accepted declarations are defaults-filled: `migration` becomes `none` when
+omitted, `relations` becomes `[]`.
+
+### `renderEnvironment(declaration, environment, release)`
+
+Produces the artifacts a release carries for one environment, as
+`{ path, content }` values:
+
+| Path                  | Content                                                                  |
+| --------------------- | ------------------------------------------------------------------------ |
+| `compose.yml`         | the whole stack: one service per active row, `depends_on` from relations |
+| `Caddyfile`           | the edge config, only when the declaration has a `caddy` row             |
+| `env.keys.json`       | `{ services: { <service>: [<KEY>] } }`, sorted                           |
+| `runtime-images.json` | `{ <name>: <digest> }` for active `runtimeImages:` entries, sorted       |
+
+Determinism is a contract, not an outcome: services, keys and runtime image
+names are sorted, env values stay `${KEY}` placeholders, and nothing here reads
+a file, calls `docker` or stamps a time, so two runs produce identical bytes.
+
+- **Activation** — a row ships when it belongs to no `activationGroup`, or to one
+  the environment's `activeGroups` lists; `runtimeImages:` entries follow the
+  same rule (ADR-099 D7). Rows that do not ship are absent from
+  the compose file and from the edge config; no `profiles:` are emitted, because
+  the instance would then have to know the group names.
+- **Images** — a `build:` or `pull:` cell is resolved through `release`, which
+  carries one digest-pinned reference per cell. A cell the release does not pin
+  fails the render with `services.<row>.image`; there is no tag fallback.
+- **Edge routes** — `/healthz` answers locally, `/api/*` strips its prefix and
+  reaches `backend:3000`, everything else is `frontend:3001` when that row ships
+  and `404` otherwise (ADR-012, ADR-034). A `caddy` row without a `backend` row
+  fails the render.
+
+`EnvironmentIdentity` carries what differs per environment (`name`, `appName`,
+`domain`, `acmeEmail`, `activeGroups`, `approvalRequired`); `ReleaseFacts`
+carries `images.built`, `images.pulled`, the same two maps for `runtimeImages`
+(ADR-099) and the migrations the images carry.
+
+### `assembleRelease(declaration, environment, release)`
+
+Assembles the immutable bundle a release consists of and identifies it
+(ADR-098 D1, extended by ADR-099 D2). Five members, sorted by path, written as
+`{ path, content }`:
+
+| Path                  | Content                                                             |
+| --------------------- | ------------------------------------------------------------------- |
+| `Caddyfile`           | the edge config rendered above                                      |
+| `compose.yml`         | the rendered stack                                                  |
+| `env.keys.json`       | the rendered env key surface                                        |
+| `release.json`        | the manifest: `schemaVersion`, `environment`, `approvalRequired`, … |
+| `runtime-images.json` | `name → digest` for the images no row names (ADR-099)               |
+
+`releaseId = sha256(canonicalJson([{path, sha256}, …]))` over those members
+sorted by path in byte order. The members are fixed, so an instance recomputes
+the same digest with `jq -S -c` and the bytes that were approved are the bytes
+that are applied. `assembleRelease` rejects a declaration that ships no edge
+row: a shorter bundle is not a release.
+
+`release.json` is a projection, not a second source:
+
+| Field              | Content                                                                                                                                                                |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schemaVersion`    | `1`; the instance rejects a bundle carrying another version                                                                                                            |
+| `environment`      | `staging` or `production`                                                                                                                                              |
+| `approvalRequired` | the environment's policy when the bundle was assembled; the instance also applies its own `env.config.json`, so a bundle can only tighten the requirement (ADR-098 D4) |
+| `images[]`         | `{service, image}` per shipped row, **read back from `compose.yml`** — that file stays the source of truth for image digests, so the two cannot disagree               |
+| `runtimeImages[]`  | `{name, image}` per shipped runtime image, read back from `runtime-images.json` the same way (ADR-099 D3)                                                              |
+| `migrations`       | `{postgres: [], clickhouse: []}`, the migrations the images carry (ADR-098 D8)                                                                                         |
+| `env[]`            | `{key, services}`, read back from `env.keys.json`                                                                                                                      |
+
+### `previewRelease(next, previous?)`
+
+Diffs a bundle against the previous release for the approval message
+(ADR-098 D2). Nothing executes from a preview, which is why it may be coarse:
+
+| Field             | Content                                                                                                                 |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `images[]`        | `{service, from, to}` for every digest that moves; `from` is null for a new row                                         |
+| `runtimeImages[]` | `{name, from, to}` for every runtime image that moves; null on either end means installed / no longer run (ADR-099 D3)  |
+| `migrations`      | `{added, removed}` per engine, relative to the previous release                                                         |
+| `env`             | `added`, `removed` and `changed` (`{key, from, to}` service lists)                                                      |
+| `compose`         | unified diff of `compose.yml`; empty when the file did not change, diffed against `/dev/null` without a previous bundle |
+
+Deciding whether a release may execute (`apply`) is not in this package
+(ADR-097 D3); the instance only sees the bundle and its `releaseId`.
+
+### Types
+
+`StackRow`, `RuntimeImage`, `Relation`, `ImageSource`, `Migration`,
+`RestartPolicy`, `Healthcheck`, `RenderedFile`, `ValidatedDeclaration`,
+`EnvironmentIdentity`, `ReleaseFacts` — the declaration columns, the render
+inputs and the `{ path, content }` artifact shape. `ReleaseManifest`,
+`ReleaseBundle`, `ReleasePreview`, `MigrationChange` — the bundle contract.
+`isOneShot(row)` answers the `restart: "no"` question in one place;
+`isActiveRow(row, environment)` answers whether a row or a runtime image ships;
+`ARTIFACT_PATHS` names the four rendered files, `RELEASE_MEMBER_PATHS` the five
+bundle members.
+
+## License
+
+MIT

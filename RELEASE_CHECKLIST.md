@@ -1,6 +1,6 @@
 # Release Checklist
 
-Run through every step below before publishing any package in this repo (packages/newbie, packages/newbie-cli, packages/newbie-redis, packages/newbie-mongo, packages/newbie-clickhouse, packages/cli-kit, packages/modules-state, packages/heartbeat-sdk, packages/health-sdk, packages/frontend-monitor-sdk, packages/backend-monitor-sdk, packages/aws-secrets-cli, packages/module-hub-cli, packages/fewbie-cli, packages/apits, packages/worklog, packages/style-guide). Do not skip steps for "trivial" patches.
+Run through every step below before publishing any package in this repo (packages/newbie, packages/newbie-cli, packages/newbie-redis, packages/newbie-mongo, packages/newbie-clickhouse, packages/cli-kit, packages/modules-state, packages/deploy-stack, packages/heartbeat-sdk, packages/health-sdk, packages/frontend-monitor-sdk, packages/backend-monitor-sdk, packages/aws-secrets-cli, packages/module-hub-cli, packages/fewbie-cli, packages/apits, packages/worklog, packages/style-guide). Do not skip steps for "trivial" patches.
 
 1. `git status` — working tree is clean, all intended changes are committed.
 2. Clean build: remove `dist/` and `*.tsbuildinfo` for the package(s) being released, then rebuild. Never publish from a stale `dist/`.
@@ -20,6 +20,7 @@ Run through every step below before publishing any package in this repo (package
    - If any other non-zero exit → `curl https://registry.npmjs.org/@devbie%2F<package-name>` to inspect the live state before deciding whether to retry, bump, or report.
 
 7. **Do NOT use `npm view` for verification** — it has a local cache (TTL 1-3 min) that silently serves stale values. Instead:
+
    ```bash
    sleep 60  # npm global eventual consistency takes 30-60s
    curl -s "https://registry.npmjs.org/@devbie%2F<package-name>" | python3 -c "
@@ -32,7 +33,18 @@ Run through every step below before publishing any package in this repo (package
    print(f'OK: {latest} published, tarball exists')
    "
    ```
+
    Only after both assertions pass is the release confirmed. If `latest` still points to the old version after 60s, wait another 30s and re-check — never re-publish or bump.
+
+   **The tarball must download, not just be listed.** Metadata and attachment land separately: on 2026-12-21 `@devbie/deploy-stack@1.1.0` had its packument and `latest` within ~5 minutes while `…/-/deploy-stack-1.1.0.tgz` answered **404 for ~20 minutes**, and `npm install` fails during that window. So also run
+
+   ```bash
+   curl -sL -o /tmp/p.tgz -w '%{http_code}\n' "https://registry.npmjs.org/@devbie%2F<package-name>/-/<package-name>-<version>.tgz"
+   tar -tzf /tmp/p.tgz | head -1
+   ```
+
+   A 404 here means "still replicating", not "publish failed": wait, poll every minute, and never re-publish. Re-publishing produces a byte-identical second version (1.1.1 in that incident) which the checklist's hygiene rule counts as an accident — a granular token cannot unpublish it, so `npm dist-tag add <pkg>@<real-version> latest` to move `latest` back and `npm deprecate` the duplicate with a message naming the real version.
+
 8. If packages in this repo depend on each other, publish the dependencies first and the dependents last.
 9. Update consuming projects' dependency version and record the change in project memory.
 10. If any `@devbie/*` package was published in this release, update the starter template lockfile in the newbie-starter repo (commit to dev), then run `npm run check:template-deps -w @devbie/newbie-cli` from the repo root to confirm no drift remains. The script clones the template's default branch — the same source `newbie create` uses — so it only turns green once the dev changes have been merged into main. For `@devbie/fewbie-cli` releases the same applies to the fewbie-starter repo, verified with `npm run check:template-deps -w @devbie/fewbie-cli` (the `--check-deps` flag belongs to no script — `check:template-drift` only compares file drift and ignores it).

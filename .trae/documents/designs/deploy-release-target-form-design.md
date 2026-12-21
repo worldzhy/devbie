@@ -1,8 +1,8 @@
 # 部署与发布的终极形态（设计草案）
 
-状态：定稿（D1–D6 已定，2026-12-20）；待拆为 ADR 后进入实施
+状态：历史论证（设计草案，2026-12-20 定稿；2026-12-21 其决策已拆成 ADR-096 / ADR-097 / ADR-098 并全部采纳）
 日期：2026-12-20
-关系：独立讨论稿，不替代 ADR-090～095；落地时把这里的决策拆成新的 ADR，本文保留论证过程
+关系：**不是现行契约**。凡与 ADR-098（发布内容 = bundle + `releaseId`、实例两动词、plan 只作预览）不一致的段落，一律以 ADR-098 为准；本文保留论证过程与取证，勿直接引用为执行依据。
 
 ## 1. 问题（全部可取证的现状）
 
@@ -43,7 +43,7 @@
 `deploy/stack.yml` 只有两个顶层键：
 
 - `services:` 键是服务名（映射键天然禁止重复），值是属性；
-- `relations:` 只表达行间关系——`after`（含完成条件）、网络连接、profile 成员。
+- `relations:` 只表达行间关系，每条边写 `{ from, to, when }`——`from` 等待 `to` 的 `when`（`started` / `healthy` / `completed`）；网络连接与激活组之外的边将来按同一形状加入，不在服务行里再开一个 `after` 键。
 
 服务行的属性按"是否随发布变化"分两组：
 
@@ -52,7 +52,7 @@
 | 发布事实 | `image`（完整 digest 引用）、`migration`（`prisma` / `forward-sql` / `none`） | 进，且只进这两类 |
 | 形状事实 | `command`、env 面（键名清单）、`volumes`、`healthcheck`、`restart`、`limits`、`read_only`、`user`、`tmpfs`、`stopGrace` | 不进（方案只比较是否重建） |
 
-**一次性行（one-shot）**：`postgres-migrate`、`clickhouse-migrate`、`db-seed` 与长驻行用同一套列，不引入 `kind: job` 之类的行类型。它们只靠两个既有事实表达"一次性"：`restart: "no"`，以及在关系表里被 `after` 引用（例如后端 `after: postgres-migrate`）。`db-seed` 用激活组归属（`seed` 组，仅 staging 激活），不新造"是否启用"布尔列——否则"是否启用"与"激活组"会成为两条并行的开关语义。判据：方案是按服务计算的，任何不成为行的运行单元都无法被批准、被回滚、被归因。
+**一次性行（one-shot）**：`postgres-migrate`、`clickhouse-migrate`、`db-seed` 与长驻行用同一套列，不引入 `kind: job` 之类的行类型。它们只靠两个既有事实表达"一次性"：`restart: "no"`，以及在关系表里被别的行以 `completed` 条件等待（例如 `backend` 等待 `postgres-migrate` 的 `completed`）。`db-seed` 用激活组归属（`seed` 组，仅 staging 激活），不新造"是否启用"布尔列——否则"是否启用"与"激活组"会成为两条并行的开关语义。判据：方案是按服务计算的，任何不成为行的运行单元都无法被批准、被回滚、被归因。
 
 ### 3.3 两个维度
 

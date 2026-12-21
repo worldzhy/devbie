@@ -1,6 +1,6 @@
 # ADR-095: 发布审批由两段式 workflow_dispatch 承担
 
-状态：已采纳（2026-12-20 用户拍板：不升级 GitHub 付费计划，用 plan / apply 两段 dispatch 当"确认"）
+状态：已采纳（2026-12-20 用户拍板：不升级 GitHub 付费计划，用 plan / apply 两段 dispatch 当"确认"）；批准对象（`planId` → `releaseId`）、D4 的 `.sha` 配对、D5 的 6 小时方案有效期、D7 的破窗无参收敛由 ADR-098 取代（2026-12-21），两段式派发形态继续生效
 日期：2026-12-20
 
 ## 背景

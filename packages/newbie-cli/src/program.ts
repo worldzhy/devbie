@@ -5,6 +5,8 @@ import { Command } from "commander";
 import pkg from "../package.json";
 
 import { runCreate } from "./commands/create";
+import { runDeployStackRelease } from "./commands/deploy-stack/release";
+import { runDeployStackRender } from "./commands/deploy-stack/render";
 import { runDoctor } from "./commands/doctor";
 import { runAdd } from "./commands/modules/add";
 import { runApply } from "./commands/modules/apply";
@@ -99,6 +101,60 @@ export function buildProgram(): Command {
     .action(function (this: Command) {
       const flags = this.opts();
       return run(() => runStatus({ ...collectOptions(this), drift: Boolean(flags.drift) }));
+    });
+
+  // Deployment (ADR-098 D1/D2, ADR-097 D4): one noun for the package, the file
+  // and the command group, two verbs — render says which files a release
+  // carries, release assembles them into a bundle and identifies it. Apply
+  // stays on the instance, so it is not a command here.
+  const deployStack = program
+    .command("deploy-stack")
+    .description("Render a release's artifacts from deploy/stack.yml and assemble the release bundle");
+
+  deployStack.action(() => {
+    deployStack.outputHelp();
+  });
+
+  deployStack
+    .command("render")
+    .description("Render the compose file, edge config and env key lists one environment's release carries")
+    .requiredOption("--env <environment>", "staging or production (dev never renders)")
+    .requiredOption("--release <file>", "JSON file with the release's pinned image digests")
+    .option("--config <file>", "environment identity file (default deploy/environments/<env>/env.config.json)")
+    .option("--out <dir>", "artifact directory (default deploy/out/<env>)")
+    .action(function (this: Command) {
+      const flags = this.opts();
+      return run(() =>
+        runDeployStackRender({
+          ...collectOptions(this),
+          env: flags.env as string,
+          release: flags.release as string,
+          config: flags.config as string | undefined,
+          out: flags.out as string | undefined,
+        }),
+      );
+    });
+
+  deployStack
+    .command("release")
+    .description("Assemble the release bundle, identify it by releaseId and print its preview")
+    .requiredOption("--env <environment>", "staging or production (dev never releases)")
+    .requiredOption("--release <file>", "JSON file with the release's pinned image digests and migrations")
+    .option("--config <file>", "environment identity file (default deploy/environments/<env>/env.config.json)")
+    .option("--out <dir>", "bundle directory (default deploy/out/<env>/<releaseId>)")
+    .option("--previous <dir>", "previous release bundle to diff the preview against")
+    .action(function (this: Command) {
+      const flags = this.opts();
+      return run(() =>
+        runDeployStackRelease({
+          ...collectOptions(this),
+          env: flags.env as string,
+          release: flags.release as string,
+          config: flags.config as string | undefined,
+          out: flags.out as string | undefined,
+          previous: flags.previous as string | undefined,
+        }),
+      );
     });
 
   const modules = program

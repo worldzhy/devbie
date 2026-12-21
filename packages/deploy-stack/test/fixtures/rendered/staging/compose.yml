@@ -1,0 +1,117 @@
+name: example
+services:
+  backend:
+    image: ghcr.io/example/backend@sha256:1111111111111111111111111111111111111111111111111111111111111111
+    restart: unless-stopped
+    environment:
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
+      ENVIRONMENT: ${ENVIRONMENT}
+      PORT: ${PORT}
+      PRISMA_DATABASE_URL: ${PRISMA_DATABASE_URL}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - require('http').get('http://127.0.0.1:3000/',r=>process.exit(r.statusCode<500?0:1)).on('error',()=>process.exit(1))
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    depends_on:
+      db-seed:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      postgres-migrate:
+        condition: service_completed_successfully
+  caddy:
+    image: caddy@sha256:3333333333333333333333333333333333333333333333333333333333333333
+    restart: unless-stopped
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    ports:
+      - 80:80
+      - 443:443
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -q
+        - --spider
+        - http://127.0.0.1:2019/config/
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      backend:
+        condition: service_started
+  db-seed:
+    image: ghcr.io/example/backend@sha256:1111111111111111111111111111111111111111111111111111111111111111
+    restart: no
+    command:
+      - npx
+      - prisma
+      - db
+      - seed
+    environment:
+      PRISMA_DATABASE_URL: ${PRISMA_DATABASE_URL}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      postgres-migrate:
+        condition: service_completed_successfully
+  frontend:
+    image: ghcr.io/example/frontend@sha256:2222222222222222222222222222222222222222222222222222222222222222
+    restart: unless-stopped
+    environment:
+      HEARTBEAT_ENDPOINT: ${HEARTBEAT_ENDPOINT}
+      HEARTBEAT_TOKEN: ${HEARTBEAT_TOKEN}
+      HOSTNAME: ${HOSTNAME}
+      PORT: ${PORT}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - require('http').get('http://127.0.0.1:3001/',r=>process.exit(r.statusCode<500?0:1)).on('error',()=>process.exit(1))
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+  postgres:
+    image: postgres@sha256:4444444444444444444444444444444444444444444444444444444444444444
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_USER: ${POSTGRES_USER}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    labels:
+      newbie.backup-engine: postgres
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  postgres-migrate:
+    image: ghcr.io/example/backend@sha256:1111111111111111111111111111111111111111111111111111111111111111
+    restart: no
+    command:
+      - npx
+      - prisma
+      - migrate
+      - deploy
+    environment:
+      PRISMA_DATABASE_URL: ${PRISMA_DATABASE_URL}
+    depends_on:
+      postgres:
+        condition: service_healthy
+volumes:
+  caddy_config: {}
+  caddy_data: {}

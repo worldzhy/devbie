@@ -1226,3 +1226,40 @@ carry-over 重验（round36）：R34-13（`/iam/scopes` 权限错配）命令复
 - 与修复同会话（用户即席要求复核）：全部关键结论升级为 executed，本批未出现仅靠 static 的 P1。
 - 未连接 staging/prod 实例：compose 版本差异（宿主 `config --hash` 是否解析 `env_file`）待宿主实测确认，R113-02 的修复需先定口径。
 
+## Round 114（2026-12-21，scope=`plan`，devbie ADR-098 发布契约是身份）
+
+报告：`.trae/documents/reviews/expert-review-2026-12-21-round114-adr098.md`。
+
+| ID      | 仓              | 标题                                                                                                     | 严重度 | 暴露面        | 可达性                       | 状态 |
+| ------- | --------------- | -------------------------------------------------------------------------------------------------------- | ------ | ------------- | ---------------------------- | ---- |
+| R114-01 | devbie          | D1 的 `releaseId` 未写逐文件编码（路径/分隔/长度/mode），跨工具复算缺一句规范；`canonicalJson` 用 `localeCompare` 非字节序 | P3 | docs | 实施本 ADR 的开发者 | fixed（2026-12-21 ADR 修订）：D1 写明 `sha256(canonicalJson([{path, sha256}]))`、字节序、`schemaVersion` |
+| R114-02 | devbie / nightwatch | 审批要求的权威源与取值时刻未写：两仓现状已分裂（模板读自述、宿主读 `env.config.json` 默认 true） | P2 | docs | 实施者 | fixed（ADR 修订）：D4 定为「本机 `env.config.json` **或** bundle，bundle 只能加严」 |
+| R114-03 | devbie / nightwatch | `.sha` 消失后 `{releaseId → commit}` 的落点未写 | P2 | docs | 实施者 | fixed（ADR 修订）：D1 定为 S3 旁挂 `releases/<releaseId>/source.json`，`staging-verified` 由流水线反查 |
+| R114-04 | devbie / nightwatch 两仓 | 影响清单覆盖面不足：漏前端 2 条 deploy 流水线（`deploy.yml:180` 调无参 `deploy.sh`），且未表态 ADR-095 D7 破窗保留还是退役 | P2 | docs | 实施者 | fixed（ADR 修订）：影响改「五条 deploy 流水线」且前端并入同一次 bundle；「不做」明确破窗退役，恢复 = 对当前 `releaseId` 再 apply |
+| R114-05 | devbie          | D10.1/D10.2 的边界与输入清单未写死：bundle 取回归属（apply 内还是 apply 前）、`env.config.json`/S3/ECR 是否属输入来源未定 | P2 | docs | 实施者 | fixed（ADR 修订）：D3/D5 定「取回是 apply 第一步」；D10.1 改穷尽清单；D10.2 改「批准**之前**」 |
+| R114-06 | devbie / nightwatch | S3 bundle 留存期未定义：D10.4（任意两次历史发布可 diff）与回滚都依赖它，而留存要求只对 ECR 提出 | P2 | docs | 实施者 | fixed（ADR 修订）：Cross-host「留存与回滚」写明留存期覆盖回滚窗口（实际生命周期数值待落地时定） |
+| R114-07 | devbie | ADR-098 自述「ADR-096 D1–D10 继续生效」与 D4 删除 D6 三种拒绝不自洽；Supersedes 清单不全，翻状态行会留悬空条款 | P3 | docs | 决策者 | fixed（ADR 修订）：Supersedes 与关系表改为逐决策号，ADR-096 只保留 D1–D4/D7/D8/D10，ADR-095 的 D4/D5/D7 显式取代 |
+| R114-08 | devbie / newbie-starter | 允许重放引入「重试即回退」：对已被更新发布覆盖的旧 `releaseId` 重放 = 静默降级，apply 不再比较当前状态 | P2 | docs / template | 发布操作者（CI 重试） | open（归属实例）：契约侧无可判输入（历史顺序只有实例知道），按 ADR-098「至少写进 report 与告警」在 `newbie-starter` 的 `--apply` report 里标 `replay: <releaseId> ≠ deployed.releaseId ⇒ rollback`，随待办 3 关闭 |
+| R114-09 | devbie | ~~D8 的 checksum 判据缺输入~~ | — | docs | 实施者 | **withdrawn（2026-12-21 追记 5）**：判据输入是 apply 时本地镜像里的 `migration.sql`，与今天同源（D8：「`--apply` 是机器上唯一会拉镜像的动作」），原判定读漏该句 |
+| R114-10 | devbie / newbie-starter | ~~一次性行判定标记来源未写~~ | — | docs / template | 实施者 | **withdrawn（2026-12-21 追记 5）**：D9 已写明 `restart: "no"` 渲染进 compose；长驻行省略 restart 的不可分辨属 ADR-096 D10 与校验器边界。`lib.sh:251-258` 名字约定为代码侧 debt，另记 backlog |
+| R114-11 | devbie / newbie-starter | `deployed.json` 的 `artifacts` 字段去向未写（D6 重定义后留否未定） | P3 | docs | 实施者 | fixed（ADR 修订）：影响写明 `deployed.json` 去掉 `artifacts`（身份已由 `releaseId` 承载） |
+| R114-12 | devbie | ~~「ADR-094 全文被取代」留下 17 处活引用无新家~~ | — | docs / template | 实施者 | **merged into R114-07（2026-12-21 追记 5）**：同为「全文取代 + 活引用无新家」 |
+| R114-13 | devbie          | `release.json` 规格不足：无 `schemaVersion`（已修）；镜像 digest 与 `compose.yml` 双来源不一致时无判据 | P3 | docs / code | 实施者 | fixed（代码落地 2026-12-21）：`schemaVersion` 随 D1 加入；双来源定「`compose.yml` 是镜像真源、`release.json` 只做投影」并由 `packages/deploy-stack/src/release.ts` 的实现固定——`images[]` 由渲染后的 `compose.yml` 解析得出（`imageDigests`），`env[]` 由 `env.keys.json` 解析得出，测试 `projects the compose image digests into the manifest` 断言两者一致 |
+| R114-14 | devbie | ~~`secretDigest` 告警无阈值、无责任方、无落点~~ | — | docs | 运维者 | **withdrawn（2026-12-21 追记 5）**：ADR 明写「这是告警，不是拒绝」，阈值与落点属运维策略，不在发布契约范围 |
+
+#### Round 114 备注
+
+- 锚点：devbie `f270517c`、newbie-starter `e5b2f8d`、nightwatch-backend `40d395bd`、nightwatch-frontend `ae31e910`，四仓 dirty=0。
+- 驳回：R114-01 由 P1 降 P2（「双端无法复算」被 `plan-release.ts:111,163` + `lib.sh:639-643,676` 的既有跨工具复算推翻，缺口只剩「写进契约」一句）；R114-02 的「两处实现都不依赖该字段」一句撤回重写，finding 维持 P1。
+- 交付后更正（2026-12-21，用户指出）：R114-04 由 P1 降 P2——D3 属「决策」段的目标态规定，不是现状断言，用线上三动词证伪它属范畴错误；`start.sh` 在模板侧确已删除，「user-data 不再调用已删除的 start.sh」按目标态成立。剩余为影响清单完整性（漏前端 2 条流水线、未表态破窗）。
+- 交付后更正 2（2026-12-21，用户指出）：R114-02 由 P1 降 P2——`approvalRequired` 是声明推导值（ADR-096 D7 + `plan-release.ts:158-162`），改它即改变 releaseId 需重新批准，门禁本体是人触发 dispatch；剩余为「权威源与取值时刻未写」。
+- 交付后更正 3（2026-12-21，用户指出）：R114-03 由 P1 降 P2——`.sha` 守的是操作员手填的 sha 输入，输入收窄为只有 releaseId 后该错法消失；提交不进发布内容是 ADR-094 D4 既有决策。剩余为「`{releaseId → commit}` 落点未写」。
+- 交付后更正 4（2026-12-21，用户指出）：R114-05 由 P1 降 P2——D10.2 意图是「批准前不落地」，bundle 属已批准内容；「下发 bundle → apply」可读成一次调用的两步，属边界未写死而非矛盾。**本轮 P1 归零**，未闭合项为 10 条 P2 + 2 条 P3。
+- 方法教训（写入下轮前置）：四条撤回的 P1 同源——把「决策/目标态/意图」当成「现状或字面断言」证伪。下轮 plan scope 的主张表须加「类型」列（现状陈述 / 目标态决策 / 判据），只有第一类可用线上事实证明伪。
+- 交付后更正 5（2026-12-21，用户问「其余 P2 是否也都不成立」）：逐条按类型重审，**撤回 3**（R114-09 checksum 输入来自 apply 本地镜像；R114-10 已由 D9 写明、长驻行 restart 属 ADR-096/校验器；R114-14 告警阈值不在契约范围），**收窄 2**（R114-06 只留 S3 留存期、R114-11 只留 `deployed.json.artifacts`），**并入 1**（R114-12 → R114-07）。
+- 交付后更正 6（2026-12-21，用户指出 R114-07 的依据问题）：R114-07 由 P2 降 P3——ADR-096 已被 ADR-098 取代，其 D6 不是独立权威，不能当「被违反的条文」；剩余仅为 ADR-098 自述「D1–D10 继续生效」与 D4 删除不自洽的文案问题。ADR-095 D7 破窗归属并入 R114-04。
+- 决策落地（2026-12-21，用户拍板「破窗退役」）：按 ADR 主旨逐条定案并写入 ADR-098 正文——D1 钉 `releaseId` 算法（`canonicalJson([{path,sha256}])` + 字节序 + `schemaVersion`）与旁挂 `source.json`；D3/D5 定「取回 bundle 是 apply 第一步」；D4 审批取「本机 `env.config.json` 或 bundle，bundle 只能加严」；D10.1 改穷尽清单、D10.2 改「批准之前」；影响改「五条 deploy 流水线」并列入 `start.sh`/无参/`--plan`/`render-env.sh` 退役；「不做」新增破窗退役；待办按四仓重写。据此 R114-01/02/03/04/05/06/07/11 关闭，R114-13 部分关闭，R114-08 与 R114-13 的双来源仍 open。ADR 仍为「提议中」，未翻状态行、未改代码。**最终合计：P0 = 0、P1 = 0、P2 = 4（02/03/04/05）、P3 = 5（01/07/08/11/13）**。
+- 全部结论为 static（读码 + 计数命令），未连接实例；`start.sh` 在实例上的实际调用后果（重跑会收敛到旧 `compose.yml`）待实例取证。
+- 本轮不修代码、不改 ADR（评审与修复分离）；ADR-098 仍为「提议中」。
+- 待办 2 落地并发版（2026-12-21，`@devbie/deploy-stack` 1.2.0 + `@devbie/newbie-cli` 1.30.1）：`planRelease` / `ObservedState` / `ReleasePlan` 删除，改为 `assembleRelease`（四成员 bundle + `releaseId` + `release.json`）与 `previewRelease`（对上一版 bundle 做镜像/迁移/env/compose diff）；CLI `deploy-stack plan` 改为 `deploy-stack release`（不带 `--observed` / `--issued-at` / `--ttl`）。两项实现口径在代码里定死：①镜像真源是 `compose.yml`（见 R114-13）；②「成员固定四个」按字面执行——声明不发行 caddy 行时 `assembleRelease` 直接报 `services.caddy` 失败，而不是产出三成员 bundle（ADR-098 D1 的实例复算依赖固定成员表）。1.30.0 的 `@devbie/deploy-stack` 依赖仍写 `^1.0.0`，已由 1.30.1 收窄为 `^1.2.0`（旧锁会拿到缺 `assembleRelease` 的 1.x）。R114-08 属实例侧，随待办 3 关闭。
+
