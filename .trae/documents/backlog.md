@@ -269,7 +269,7 @@
 - [x] **`backup.sh` 的 clickhouse 工具容器**（2026-12-21 修复）：改为一律 `docker run --rm --network <clickhouse 所在网络> --env-file <0600 临时文件> altinity/clickhouse-backup:2.8.1`，凭据不进 argv。staging 实测 `clickhouse: success 41.4 MB`，四引擎全绿。
 - [x] **prod 主机脚本已刷新**（2026-12-21）：`refresh_host_scripts` 不能自救——旧 `deploy.sh` 里没有它，所以第一台老主机只能靠 `bootstrap.sh` 从 `:<env>` 镜像解包。prod 上直接跑一次 `bootstrap.sh` 后脚本变为新版（`backup.sh` 13094 / `lib.sh` 42020 / `deploy.sh` 9379），随后 `./scripts/backup.sh` 四引擎全绿（`clickhouse 17.7 MB`）。之后每次 apply 自更新。
 - [ ] **待查的观测**：prod 上第一次重放 user-data（01:35Z）产出的仍是旧脚本，紧接着手动跑 `bootstrap.sh` 却拿到新版；同一个 tag、同一份 `docker cp` 逻辑。怀疑 ECR tag 传播或 retag 时序，未复现，记录下来以备后续再遇到时对比。
-- [ ] **僵尸 run `50708836133`**：`Deploy (apply)` prod 派发后长期 `queued` 且没有 job，`cancel` 与 `force-cancel` 都返回 409。后补的 `50710732017` 正常跑完，并发组未被阻塞。若它日后自行启动，会用同一 `releaseId` 变成一次幂等 replay（记录为 `kind: replay`），无需干预。
+- [x] **僵尸 run `50708836133` 已自行消解**：`Deploy (apply)` prod 派发后长期 `queued` 且没有 job，`cancel` 与 `force-cancel` 都返回 409。后补的 `50710732017` 正常跑完，并发组未被阻塞。2026-12-21 复核该 run 已是 `completed / success`（01:38Z），按原预期以同一 `releaseId` 走成一次幂等 replay（记录为 `kind: replay`），未产生额外变更，无需干预。
 - [x] **飞书消息格式**（2026-12-21）：正文改 `printf` 逐行（消除 YAML 缩进串进正文），影响面固定三行、标点统一，发布后用「执行结果」而非复用「影响面」；随 PR #89 进 main，两个环境都生效。
 - [x] **nightwatch 发布面迁移（ADR-098 待办 4）后端三条流水线**（2026-12-21，`9b2f6e7a`）：`deploy.yml` / `deploy-staging.yml` / `deploy-apply.yml` 改为 build → `release-facts.mjs` → `newbie deploy-stack release` → 归档 `releases/<releaseId>/` + `source.json` → 预览通知；apply 输入收窄为 `environment` + `releaseId`，成功后写 `/nightwatch/<identity>/release-id` 与 staging 记录（`releaseId` + 两个 sha）。
 - [x] **nightwatch 前端两条流水线并入同一次发布**（2026-12-21 完成，见上一条）：两条流水线只剩构建与打标签，生产前端只随 backend 的 prod bundle 上线。
