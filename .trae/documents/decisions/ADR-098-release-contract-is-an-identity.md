@@ -83,7 +83,7 @@ CI 用上一版 bundle 与新 bundle 生成预览：`compose.yml` 的 unified di
 
 - 只改值不产生新的 `releaseId`，也不出现在预览里（D2 只有键名）。
 - 收敛手段：对当前 `releaseId` 再 `--apply` 一次（D4 允许重放）。重新渲染 `.env` → `pull` 命中本地层 → `up -d` 只重建声明了该键的行 → report 记真实结果。
-- 可观测性：`--observe` 报 `secretDigest`（secret 规范化 JSON 的 sha256，不含值），与 `deployed.json` 记的比；不等即"改了值但没重新收敛"，出告警。这是告警，不是拒绝。
+- 可观测性有两条，都在 `--observe` 的实测里：`secretDigest`（secret 规范化 JSON 的 sha256，不含值）与 `deployed.json` 记的比，不等即"改了值但没重新收敛"；`secretValueChanges`（`changed` / `added` / `removed` 三组键名）把当前 secret 与 `--apply` 渲染到装机根的 `.env` 逐键比，回答"哪些键变了"。前者是告警，后者是定位；两者都不是拒绝。取值永不离宿主，键名不是秘密——`secretKeys` 本来就随 observe 出宿主，所以通知里可以点名键，但永不出现取值。
 - 回滚到旧 `releaseId` 时用的仍是当前 secret：secret 不随发布回退。
 - 因此幂等性的准确表述是：同一 `(releaseId, secret 内容)` 组合重复 apply 得到同一状态。
 
@@ -168,3 +168,4 @@ CI 从 build context（或镜像）读 `prisma/migrations` 与 `V*.sql`，写进
 - 2026-12-21 — 前端镜像的解析规则落定（方案 A，用户拍板），命名同期定口径：**镜像 tag 是发布指针，用短词 `prod` / `staging`；环境身份与 SSM 参数用全称 `production`**（ADR-096 D2 只约束参数名，不约束 tag，backend 自有镜像的 `RELEASE_TAG` 一直是 `prod`）。规则：release 只解析**本环境**的 tag（prod → `prod`，staging → `staging`），再用 `describe-images` 返回的 tag 集合证明该 digest 是期望 commit 构建的——staging 构建打 `<sha>`+`staging`，prod 构建打 `<main sha>`+`<PR head>`+`prod`。这样两个环境不再抢同一个 commit tag；release 早于构建完成时，环境 tag 仍指向上一个镜像，校验以"镜像实际由哪个 commit 构建"的措辞失败而不是静默放行（`nightwatch-backend` `38da5f8f`，前端仅注释随 `d436e12b`）。`<sha>` 标签降级为可追溯性，不再被任何 release 消费。
 - 2026-12-21 — 待办 4 遗留两处未收口：① **prod 前端标签竞态**——同一 `<sha>` 先由 staging 构建写入、再由 prod 构建覆盖，两条流水线并发时 backend release 可能先解析到 staging 配置的 digest（收口方向二选一：backend 改解析 `prod` 标签，或前端把 prod 构建的 `{sha,digest}` 写到 backend 可读的 SSM 参数）；② **production-runbook §0 的实例侧 compose 命令**仍写三层 `-f`，实例现在只有 bundle 的 `compose.yml`。平台阶段的"飞书卡片 → 网关 → `workflow_dispatch`"按 ADR-094 B 案独立排期，2026-12-21 用户决定暂跳过。
 - 2026-12-21 — D7 的 `secretDigest` 补上消费方（`nightwatch-backend` `b285b620`）：取值变化不移动任何键，所以 `env` 轴（只记键面）在一次"只改值"的发布里读作全 0，飞书通知与预览都会看起来像空发布——2026-12-21 的 `ENVIRONMENT` 改动正是这样被漏读的。现在两条 release 流水线在 observe 时用 `deployed.json` 的 `secretDigest`（**宿主真正应用过的**取值哈希）与当前 secret 的规范化哈希对比，预览与通知多一行"密钥取值: 已变更（未应用）/ 未变 / 未知"。只能回答"变没变"：取值不离宿主，键名/取值都不进消息（D7 红线）。取证：staging 临时加一个未声明的探针键后发一次 release，通知显示 `环境变量: 新增 0、删除 0、变更 0` + `密钥取值: 已变更（未应用）`；删掉探针后 secret 哈希回到已应用值 `1012e71d…`。
+- 2026-12-21 — D7 的观测面从"变没变"推进到"哪些键变了"（用户拍板：比对做在宿主脚本里，取值永不出宿主）。`lib.sh` 新增 `secret_value_changes_json`，把当前 secret 与 `--apply` 渲染到装机根的 `.env` 用同一个 `render_env_file` 转义逐键比，`--observe` 的实测因此多 `secretValueChanges: {changed, added, removed}`（键名，排序，无取值）；装机根还没有 `.env` 时给 `null`，不允许把"答不出"读成"未变"。上一轮记的"键名/取值都不进消息"只在 `secretDigest` 那一行成立：键名不是秘密（`secretKeys` 本就随 observe 出宿主），取值仍是红线。过渡期：新字段要到下一次 apply 把新脚本落到机器上才出现，两条流水线在此之前回退到 `secretDigest` 的整体比对，该回退在此后的独立提交里删除。
