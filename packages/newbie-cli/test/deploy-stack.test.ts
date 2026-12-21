@@ -50,11 +50,11 @@ describe("deploy-stack commands", () => {
     console.info = () => undefined;
   });
 
-  it("writes the three artifacts a release carries", async () => {
+  it("writes the four artifacts a release carries", async () => {
     await runDeployStackRender({ cwd: project, dryRun: false, env: "staging", release: "release.json" });
     const out = path.join(project, "deploy/out/staging");
     const written = (await fs.readdir(out)).sort();
-    assert.deepEqual(written, ["Caddyfile", "compose.yml", "env.keys.json"]);
+    assert.deepEqual(written, ["Caddyfile", "compose.yml", "env.keys.json", "runtime-images.json"]);
     assert.match(await fs.readFile(path.join(out, "Caddyfile"), "utf8"), /staging\.example\.com \{/);
   });
 
@@ -85,7 +85,13 @@ describe("deploy-stack commands", () => {
     const out = path.join(project, printed[0].slice(0, printed[0].lastIndexOf("/")));
     const releaseId = out.split("/").pop() as string;
     assert.match(releaseId, /^[0-9a-f]{64}$/);
-    assert.deepEqual((await fs.readdir(out)).sort(), ["Caddyfile", "compose.yml", "env.keys.json", "release.json"]);
+    assert.deepEqual((await fs.readdir(out)).sort(), [
+      "Caddyfile",
+      "compose.yml",
+      "env.keys.json",
+      "release.json",
+      "runtime-images.json",
+    ]);
 
     const manifest = JSON.parse(await fs.readFile(path.join(out, "release.json"), "utf8")) as {
       schemaVersion: number;
