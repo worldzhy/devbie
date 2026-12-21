@@ -1,15 +1,15 @@
 # Product-level compose entry for nightwatch.
 #
 # One product, one compose project, one description of the runtime: this file
-# does not define services, it orders the files that do. The three deployment
-# layers of the backend repository are the only description of what an instance
-# runs, and compose.override.dev.yml adds what a workstation needs on top of
-# them. A developer therefore gets the same datastores, module wiring and
-# startup order as production instead of a hand-maintained copy.
+# does not define services, it names the one file that does.
+# `nightwatch-backend/deploy/compose.dev.yml` is the workstation-only
+# composition; an instance runs the release bundle rendered from that
+# repository's `deploy/stack.yml` instead (ADR-096 D1), so nothing here can
+# drift into production.
 #
-# The backend repository's untracked .env supplies the values the layers
-# interpolate (an instance renders deploy/.env instead); published ports and
-# source mounts come from the overlay, container names from compose itself.
+# The backend repository's untracked .env supplies the values the file
+# interpolates (an instance renders deploy/.env instead); published ports and
+# source mounts come from the file, container names from compose itself.
 #
 # Run it from this directory: `docker compose -f compose/nightwatch.yml up -d`.
 # The toolchain container `nightwatch-shell` stays outside this project, so a
@@ -19,9 +19,6 @@ name: nightwatch
 
 include:
   - path:
-      - ../../nightwatch-backend/deploy/compose.framework.yml
-      - ../../nightwatch-backend/deploy/compose.datastores.yml
-      - ../../nightwatch-backend/deploy/compose.application.yml
-      - ../../nightwatch-backend/deploy/compose.override.dev.yml
+      - ../../nightwatch-backend/deploy/compose.dev.yml
     env_file:
       - ../../nightwatch-backend/.env
