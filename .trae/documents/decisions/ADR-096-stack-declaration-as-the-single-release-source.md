@@ -186,3 +186,11 @@ Extends: ADR-091（部署身份仍单一真源）、ADR-092 D1/D2（整栈收敛
 - **为什么拒绝判在实例**：从批准到执行之间实际态可能变，只有执行方能看到当下状态；四条拒绝因此留在 `apply`。
 - **D4 措辞澄清**：`plans/` 的家与唯一写者不变（`plan` 这个动作），改的只是执行地点。
 - **对脚本的影响**：`deploy.sh` 提供 `--observe`（只读导出）与 `--apply <planId>`，不提供 `--plan`；`lib.sh` 的 compose 拼装与四层合并随之删除。
+
+## 更新记录（2026-12-21）：doctor 的数据存储校验改读声明行
+
+ADR-093 D5 让 `doctor` 校验宿主自有的 `deploy/compose.datastores.yml`（七项齐全、`environment` 与引擎白名单相等、拒绝 `env_file`）。该文件随 D1 的行表退役，`newbie-cli` 的扫描器（`core/datastore-compose.ts`）随之删除，校验改写在声明的行上：
+
+- **行存在**：`resources[]` 里的每个引擎必须有同名 `services` 行；`postgres` 是框架行，在所有宿主校验（与退役前"postgres 恒需"同口径）。
+- **备份目标**：行必须写 `backupEngine`，`backup.sh` 由它发现备份目标（ADR-093 D5 保留的那半条）。
+- **退场的部分**：七项齐全与 `env_file` 拒绝由列 schema 与跨行不变量接管（`healthcheck` 长驻必填、one-shot 禁填）；`environment` 白名单相等与 `env_file` 同源，行只声明键名、值来自环境 secret，声明了 secret 缺的键会让发布在键面校验处失败（D2 行 `env` 列），所以不再由 `doctor` 二次扫描。

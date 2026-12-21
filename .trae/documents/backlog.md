@@ -264,7 +264,7 @@
 ## 表化阶段 1 的实例侧落地（2026-12-21 入账，ADR-096 D5/D11）
 
 - [ ] **`@devbie/newbie-cli` 下次发版携带模板登记收缩**（2026-12-21 核对结论）：源码 `TEMPLATE_FILES` 已收缩为 35 条（删去 `deploy/compose.{framework,application,datastores}.yml`、`deploy/Caddyfile.tmpl`、`deploy/scripts/{start,render-env}.sh`），但已发布的 1.30.1 仍是 41 条。核对代码后确认**不阻塞宿主升级**：`planTemplateUpdate` 遇到模板侧缺失的文件直接 `continue`，陈旧登记无副作用，发版仅为清理，随下一次常规 `newbie-cli` 发布带上。宿主升级模板的真正门槛是登记的**新增**项（`deploy/stack.yml`、`deploy/stack.schema.json`），`nightwatch-backend` 仍锁 1.27.0，须在待办 4 升到 `^1.30.1`。
-- [ ] **`datastore-compose.ts` 的校验对象退役**：该模块校验 `deploy/compose.datastores.yml`，而模板不再提供该文件（datastore 服务已是 `deploy/stack.yml` 的行）。`requires.resources` 的判定需改为读声明行，否则声明了 `redis` / `mongo` 的新宿主在 `newbie doctor` 会报缺文件。
+- [ ] **`requires.resources` 的行校验已落地、随下次发版生效**（2026-12-21）：`core/datastore-compose.ts` 已删除，改为读 `deploy/stack.yml` 的同名行并要求 `backupEngine`（ADR-096 更新记录「doctor 的数据存储校验改读声明行」）；已发布的 1.30.1 仍在扫 `compose.datastores.yml`，宿主升级到下一次 `newbie-cli` 时才切换口径。
 - [x] **`backup.sh` 的 clickhouse 工具容器**（2026-12-21 修复）：改为一律 `docker run --rm --network <clickhouse 所在网络> --env-file <0600 临时文件> altinity/clickhouse-backup:2.8.1`，凭据不进 argv。staging 实测 `clickhouse: success 41.4 MB`，四引擎全绿。
 - [x] **prod 主机脚本已刷新**（2026-12-21）：`refresh_host_scripts` 不能自救——旧 `deploy.sh` 里没有它，所以第一台老主机只能靠 `bootstrap.sh` 从 `:<env>` 镜像解包。prod 上直接跑一次 `bootstrap.sh` 后脚本变为新版（`backup.sh` 13094 / `lib.sh` 42020 / `deploy.sh` 9379），随后 `./scripts/backup.sh` 四引擎全绿（`clickhouse 17.7 MB`）。之后每次 apply 自更新。
 - [ ] **待查的观测**：prod 上第一次重放 user-data（01:35Z）产出的仍是旧脚本，紧接着手动跑 `bootstrap.sh` 却拿到新版；同一个 tag、同一份 `docker cp` 逻辑。怀疑 ECR tag 传播或 retag 时序，未复现，记录下来以备后续再遇到时对比。

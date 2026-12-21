@@ -6,10 +6,11 @@ import { afterEach, describe, it } from "node:test";
 
 import { assembleEnv, assembleEnvExample } from "../src/assemble/env";
 import { assembleNestJsModules } from "../src/assemble/modules";
-import { validateDatastoreCompose } from "../src/core/datastore-compose";
+import { datastoreRowFindings } from "../src/core/datastore-rows";
 import { DATASTORE_RESOURCES, knownResources } from "../src/core/resource-registry";
 import { IssueBag } from "../src/lib/issues";
 import { createSink } from "../src/lib/sink";
+import { validateDeclaration } from "@devbie/deploy-stack";
 
 const directories: string[] = [];
 
@@ -80,83 +81,57 @@ describe("datastore resource wiring", () => {
   });
 });
 
-describe("datastore compose validation", () => {
-  /** `${KEY}` — spelled out so the fixture stays readable inside templates. */
-  const ref = (key: string): string => "$" + "{" + key + "}";
-
-  const envBlock = (keys: readonly string[]): string =>
-    keys.length === 0
-      ? "    environment: []\n"
-      : "    environment:\n" + keys.map((key) => `      ${key}: "${ref(key)}"\n`).join("");
-
-  const block = (key: string, env: readonly string[] = [], extra = ""): string => `  ${key}:
-    image: "engine:1"
-    volumes:
-      - "./data/${key}:/data"
-${envBlock(env)}    healthcheck:
-      test: ["CMD", "true"]
-    labels:
-      "newbie.backup-engine": "${key}"
-    # migrate: none
-    # limits: none
-${extra}`;
-
-  /** postgres is framework-required, so every fixture carries it and its migrator. */
-  const postgres = (extra = ""): string =>
-    `services:\n${block("postgres", ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"])}` +
-    `  postgres-migrate:\n    image: "backend:1"\n${envBlock(["PRISMA_DATABASE_URL"])}${extra}`;
-
-  it("accepts a service stating all seven facts", () => {
-    const yaml = `${postgres()}${block("redis")}`;
-    assert.deepEqual(validateDatastoreCompose(yaml, ["redis"]), []);
+describe("datastore rows in the declaration", () => {
+  /**
+   * Deliberately permissive: the row shape is the column schema's business
+   * (`deploy/stack.schema.json`), and this check only reads row presence and the
+   * engine each row backs up.
+   */
+  const SCHEMA = JSON.stringify({
+    type: "object",
+    required: ["services"],
+    properties: {
+      services: { type: "object", additionalProperties: { type: "object" } },
+      relations: { type: "array" },
+    },
   });
 
-  it("accepts a sibling migrator instead of the migrate comment", () => {
-    const service = block("clickhouse", ["CLICKHOUSE_DB", "CLICKHOUSE_USER", "CLICKHOUSE_PASSWORD"]).replace(
-      "    # migrate: none\n",
-      "",
-    );
-    const yaml = `${postgres()}${service}  clickhouse-migrate:\n    image: "backend:1"\n`;
-    assert.deepEqual(validateDatastoreCompose(yaml, ["clickhouse"]), []);
+  /**
+   * One `services:` row per entry; a null engine states no backupEngine. Every
+   * fixture row is long-running, so each carries the probe the declaration's
+   * cross-row rule demands.
+   */
+  const rows = (entries: Record<string, string | null>): string =>
+    "services:\n" +
+    Object.entries(entries)
+      .map(
+        ([key, engine]) =>
+          `  ${key}:\n    restart: unless-stopped\n    healthcheck:\n      test: ["CMD", "true"]\n` +
+          (engine === null ? "" : `    backupEngine: ${engine}\n`),
+      )
+      .join("");
+
+  const declared = (text: string) => {
+    const validation = validateDeclaration(text, SCHEMA);
+    assert.ok(validation.ok, `fixture rejected: ${JSON.stringify(validation)}`);
+    return validation.declaration;
+  };
+
+  it("accepts a row for every declared resource", () => {
+    const findings = datastoreRowFindings(declared(rows({ postgres: "postgres", redis: "redis" })), ["redis"]);
+    assert.deepEqual(findings, []);
   });
 
-  it("names the missing facts and unknown services", () => {
-    const yaml = `services:\n${postgres()}  redis:\n    image: "redis:8"\n`;
-    const findings = validateDatastoreCompose(yaml, ["redis", "mongo"]);
+  it("names the missing row and the row that states no backupEngine", () => {
+    const findings = datastoreRowFindings(declared(rows({ postgres: "postgres", redis: null })), ["redis", "mongo"]);
     assert.equal(findings.length, 2);
-    assert.match(findings[0].message, /service 'redis' does not state: volumes, environment, healthcheck/);
-    assert.match(findings[1].message, /defines no 'mongo' service/);
+    assert.match(findings[0], /row 'redis' states no backupEngine/);
+    assert.match(findings[1], /defines no 'mongo' row/);
   });
 
   it("requires postgres even when resources[] does not mention it", () => {
-    const findings = validateDatastoreCompose('services:\n  redis:\n    image: "redis:8"\n', ["redis"]);
-    assert.ok(findings.some((finding) => finding.service === "postgres"));
-  });
-
-  it("accepts the engine contract on the postgres pair", () => {
-    assert.deepEqual(validateDatastoreCompose(postgres(), []), []);
-  });
-
-  it("rejects keys outside the engine contract and keys it omits", () => {
-    const yaml = `services:\n${block("postgres", [
-      "POSTGRES_USER",
-      "POSTGRES_DB",
-      "LLM_API_KEY",
-    ])}  postgres-migrate:\n    image: "backend:1"\n${envBlock(["PRISMA_DATABASE_URL"])}`;
-    const findings = validateDatastoreCompose(yaml, []);
+    const findings = datastoreRowFindings(declared(rows({ redis: "redis" })), ["redis"]);
     assert.equal(findings.length, 1);
-    assert.match(findings[0].message, /not allowed: LLM_API_KEY/);
-    assert.match(findings[0].message, /not declared: POSTGRES_PASSWORD/);
-  });
-
-  it("rejects env_file on an engine service", () => {
-    const yaml = `services:\n  postgres:\n    image: "postgres:16"\n    env_file:\n      - ./.env\n`;
-    const findings = validateDatastoreCompose(yaml, []);
-    assert.ok(findings.some((finding) => /reads its env from env_file/.test(finding.message)));
-  });
-
-  it("leaves host-private services outside the engine contract", () => {
-    const yaml = `services:\n${postgres()}  clickhouse-backup:\n    image: "helper:1"\n    env_file:\n      - ./.env\n    environment:\n      S3_BUCKET: "x"\n`;
-    assert.deepEqual(validateDatastoreCompose(yaml, []), []);
+    assert.match(findings[0], /defines no 'postgres' row/);
   });
 });

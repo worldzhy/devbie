@@ -9,12 +9,11 @@ import {
   MODULES_MODULE_TS,
   PRISMA_SCHEMA_MAIN,
   PRISMA_SCHEMA_MODELS_DIR,
-  DEPLOY_DATASTORES,
   DEPLOY_STACK,
   DEPLOY_STACK_SCHEMA,
 } from "../constants/paths";
 import { validateDeclaration } from "@devbie/deploy-stack";
-import { validateDatastoreCompose } from "../core/datastore-compose";
+import { datastoreRowFindings } from "../core/datastore-rows";
 import { diffSnapshots } from "../core/drift";
 import { filesToSnapshot, lockEntryFor } from "../core/module-lock";
 import { findMissingEnabledModules } from "../core/module-closure";
@@ -92,8 +91,17 @@ export async function runDoctor(options: DoctorOptions): Promise<void> {
     }
   }
 
+  // The declaration is read once: [check 2b] needs its rows and [check 7]
+  // reports whatever keeps it from being trusted.
+  const stackText = await fs.readFile(path.resolve(cwd, DEPLOY_STACK), "utf8").catch(() => null);
+  const stackSchema =
+    stackText === null ? null : await fs.readFile(path.resolve(cwd, DEPLOY_STACK_SCHEMA), "utf8").catch(() => null);
+  const stackValidation =
+    stackText === null || stackSchema === null ? null : validateDeclaration(stackText, stackSchema);
+
   // [check 2b] datastore resources (ADR-093): declared here, wired by the CLI,
-  // defined only in the host-owned compose layer.
+  // and given a row in the declaration — the compose layer that used to carry
+  // them retired with ADR-096 D1.
   for (const key of unknownResources(state.resources)) {
     error(
       `${MODULES_JSON} declares unknown datastore resource '${key}'; known resources: ${Object.keys(
@@ -131,19 +139,18 @@ export async function runDoctor(options: DoctorOptions): Promise<void> {
     );
   }
   if (resources.length > 0) {
-    const compose = await fs.readFile(path.resolve(cwd, DEPLOY_DATASTORES), "utf8").catch(() => null);
-    if (compose === null) {
+    if (stackText === null) {
       error(
-        `${DEPLOY_DATASTORES} is missing; a host running ${resources
+        `${DEPLOY_STACK} is missing; a host running ${resources
           .map((resource) => resource.key)
-          .join(", ")} defines those services there (ADR-093 D2).`,
+          .join(", ")} declares those datastores as rows there (ADR-096 D1).`,
       );
-    } else {
-      for (const finding of validateDatastoreCompose(
-        compose,
+    } else if (stackValidation?.ok) {
+      for (const message of datastoreRowFindings(
+        stackValidation.declaration,
         resources.map((resource) => resource.key),
       )) {
-        error(finding.message);
+        error(message);
       }
     }
   }
@@ -269,20 +276,13 @@ export async function runDoctor(options: DoctorOptions): Promise<void> {
 
   // [check 7] deployment declaration (ADR-096 D1, ADR-097 D4): the same
   // validator `deploy-stack render` runs, reported as findings instead of files.
-  const stack = await fs.readFile(path.resolve(cwd, DEPLOY_STACK), "utf8").catch(() => null);
-  if (stack === null) {
+  if (stackText === null) {
     notice(`${DEPLOY_STACK} is absent; this project declares no stack yet, so nothing renders (ADR-096).`);
-  } else {
-    const schema = await fs.readFile(path.resolve(cwd, DEPLOY_STACK_SCHEMA), "utf8").catch(() => null);
-    if (schema === null) {
-      error(`${DEPLOY_STACK_SCHEMA} is missing; run 'newbie template update' so the declaration can be checked.`);
-    } else {
-      const validation = validateDeclaration(stack, schema);
-      if (!validation.ok) {
-        for (const issue of validation.issues) {
-          error(`${DEPLOY_STACK}: ${issue.path || "<document>"}: ${issue.message}`);
-        }
-      }
+  } else if (stackSchema === null) {
+    error(`${DEPLOY_STACK_SCHEMA} is missing; run 'newbie template update' so the declaration can be checked.`);
+  } else if (stackValidation && !stackValidation.ok) {
+    for (const issue of stackValidation.issues) {
+      error(`${DEPLOY_STACK}: ${issue.path || "<document>"}: ${issue.message}`);
     }
   }
 
