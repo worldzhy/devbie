@@ -5,7 +5,7 @@
  * and the release package, the library only computes (ADR-097 D2).
  */
 
-import type { ReleaseEnvironment, StackRow } from "./declaration";
+import type { ReleaseEnvironment } from "./declaration";
 
 /** The environment identity of `deploy/environments/<env>/env.config.json` (ADR-091). */
 export interface EnvironmentIdentity {
@@ -32,13 +32,24 @@ export interface ReleaseFacts {
     pulled: Record<string, string>;
   };
   /**
+   * The same two maps for `runtimeImages:` entries, which compose cannot name
+   * (ADR-099 D2). Absent means the release package pins no runtime image.
+   */
+  runtimeImages?: {
+    built: Record<string, string>;
+    pulled: Record<string, string>;
+  };
+  /**
    * Migrations the images carry, read from the build context by CI (ADR-098 D8).
    * The instance subtracts the ones the database already applied.
    */
   migrations?: { postgres?: string[]; clickhouse?: string[] };
 }
 
-/** A row ships when it belongs to no activation group, or to one the environment activates. */
-export function isActiveRow(row: StackRow, environment: EnvironmentIdentity): boolean {
+/**
+ * A row ships when it belongs to no activation group, or to one the environment
+ * activates. `runtimeImages:` entries follow the same rule (ADR-099 D7).
+ */
+export function isActiveRow(row: { activationGroup?: string }, environment: EnvironmentIdentity): boolean {
   return row.activationGroup === undefined || environment.activeGroups.includes(row.activationGroup);
 }

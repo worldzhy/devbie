@@ -13,12 +13,36 @@
       "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
       "additionalProperties": { "$ref": "#/definitions/service" }
     },
+    "runtimeImages": {
+      "description": "Images that some row's code creates at run time, so compose cannot name them (ADR-099). Each entry's digest ships in the bundle's runtime-images.json.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
+      "additionalProperties": { "$ref": "#/definitions/runtimeImage" }
+    },
     "relations": {
       "type": "array",
       "items": { "$ref": "#/definitions/relation" }
     }
   },
   "definitions": {
+    "runtimeImage": {
+      "description": "One runtime image: the same owner and image columns as a row, and nothing else — the container's shape is the creating code's decision.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner", "image"],
+      "properties": {
+        "owner": {
+          "description": "Who may change this entry: `framework` entries arrive as change patches (PR) from the framework, `host` entries are edited here (ADR-096 D2).",
+          "enum": ["framework", "host"]
+        },
+        "image": { "$ref": "#/definitions/image" },
+        "activationGroup": {
+          "description": "The entry ships only when the environment identity lists this group in `activeGroups` (ADR-096 D3, ADR-099 D7).",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        }
+      }
+    },
     "imageCell": {
       "oneOf": [
         {
@@ -93,7 +117,7 @@
         "restart": { "enum": ["no", "always", "unless-stopped", "on-failure"] },
         "command": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
         "env": {
-          "description": "Keys this container reads. Values come from the environment secret; a declared key the secret lacks fails the plan, so optional keys stay out of the list.",
+          "description": "Keys this container reads. Values come from the environment secret; a declared key the secret lacks fails the release, so optional keys stay out of the list.",
           "type": "array",
           "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
           "uniqueItems": true

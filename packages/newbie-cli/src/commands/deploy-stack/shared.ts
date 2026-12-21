@@ -85,9 +85,11 @@ export function toEnvironmentIdentity(
   };
 }
 
-/** The release package pins one digest reference per image source (ADR-096 D5). */
+/** The release package pins one digest reference per image source (ADR-096 D5, ADR-099 D2). */
 export interface ReleaseFile {
   images?: Partial<ReleaseFacts["images"]>;
+  /** The same two maps for `runtimeImages:` entries, which compose cannot name. */
+  runtimeImages?: { built?: Record<string, string>; pulled?: Record<string, string> };
   /** Migrations the images carry, read from the build context by CI (ADR-098 D8). */
   migrations?: { postgres?: string[]; clickhouse?: string[] };
 }
@@ -95,8 +97,19 @@ export interface ReleaseFile {
 export function toReleaseFacts(release: ReleaseFile, source: string): ReleaseFacts {
   const built = release.images?.built ?? {};
   const pulled = release.images?.pulled ?? {};
-  if (Object.keys(built).length === 0 && Object.keys(pulled).length === 0) {
+  const runtimeBuilt = release.runtimeImages?.built ?? {};
+  const runtimePulled = release.runtimeImages?.pulled ?? {};
+  const pins =
+    Object.keys(built).length +
+    Object.keys(pulled).length +
+    Object.keys(runtimeBuilt).length +
+    Object.keys(runtimePulled).length;
+  if (pins === 0) {
     throw new CliError(`${source} pins no images; rendering would have nothing to put in the rows.`);
   }
-  return { images: { built, pulled }, migrations: release.migrations };
+  return {
+    images: { built, pulled },
+    runtimeImages: { built: runtimeBuilt, pulled: runtimePulled },
+    migrations: release.migrations,
+  };
 }

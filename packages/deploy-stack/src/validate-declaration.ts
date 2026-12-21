@@ -11,7 +11,7 @@
 import Ajv from "ajv";
 import { parse } from "yaml";
 
-import { isOneShot, type Relation, type StackRow, type ValidatedDeclaration } from "./declaration";
+import { isOneShot, type Relation, type RuntimeImage, type StackRow, type ValidatedDeclaration } from "./declaration";
 
 /** One problem, addressed by its path inside the declaration text. */
 export interface DeclarationIssue {
@@ -148,12 +148,20 @@ function invariantIssues(services: Record<string, StackRow>, relations: Relation
 }
 
 /** Fill the defaults the renderer relies on, so no caller re-derives them. */
-function normalize(data: { services: Record<string, StackRow>; relations?: Relation[] }): ValidatedDeclaration {
+function normalize(data: {
+  services: Record<string, StackRow>;
+  relations?: Relation[];
+  runtimeImages?: Record<string, RuntimeImage>;
+}): ValidatedDeclaration {
   const services: Record<string, StackRow> = {};
   for (const [name, row] of Object.entries(data.services)) {
     services[name] = { ...row, migration: row.migration ?? "none" };
   }
-  return { services, relations: data.relations ?? [] } as unknown as ValidatedDeclaration;
+  return {
+    services,
+    relations: data.relations ?? [],
+    runtimeImages: data.runtimeImages ?? {},
+  } as unknown as ValidatedDeclaration;
 }
 
 /**
@@ -169,7 +177,11 @@ export function validateDeclaration(declarationText: string, schemaText: string)
   const fromSchema = schemaIssues(parsed.data, schemaText);
   if (fromSchema.length > 0) return { ok: false, issues: fromSchema };
 
-  const data = parsed.data as { services: Record<string, StackRow>; relations?: Relation[] };
+  const data = parsed.data as {
+    services: Record<string, StackRow>;
+    relations?: Relation[];
+    runtimeImages?: Record<string, RuntimeImage>;
+  };
   const fromInvariants = invariantIssues(data.services, data.relations ?? []);
   if (fromInvariants.length > 0) return { ok: false, issues: fromInvariants };
 

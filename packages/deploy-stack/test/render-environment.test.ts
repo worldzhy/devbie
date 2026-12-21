@@ -66,7 +66,10 @@ function renderedFiles(text: string, environment = staging, facts = release): Ma
 describe("renderEnvironment", () => {
   it("matches the golden artifacts of the staging release byte for byte", () => {
     const files = renderedFiles(goldenDeclaration);
-    assert.deepEqual([...files.keys()], [ARTIFACT_PATHS.caddyfile, ARTIFACT_PATHS.compose, ARTIFACT_PATHS.envKeys]);
+    assert.deepEqual(
+      [...files.keys()],
+      [ARTIFACT_PATHS.caddyfile, ARTIFACT_PATHS.compose, ARTIFACT_PATHS.envKeys, ARTIFACT_PATHS.runtimeImages],
+    );
 
     const golden = path.join(fixtures, "rendered", "staging");
     for (const name of fs.readdirSync(golden)) {
@@ -144,6 +147,78 @@ describe("renderEnvironment", () => {
     assert.deepEqual(
       result.issues.map((issue) => issue.path),
       ["services.caddy.image", "services.postgres.image"],
+    );
+  });
+
+  it("pins runtime images into their own file, sorted, and drops inactive groups", () => {
+    const declaration = [
+      "services:",
+      "  backend:",
+      "    owner: framework",
+      "    image: { build: backend }",
+      "    restart: unless-stopped",
+      "    healthcheck:",
+      '      test: ["CMD", "true"]',
+      "runtimeImages:",
+      "  zap:",
+      "    owner: host",
+      '    image: { pull: "ghcr.io/zaproxy/zap-stable:latest" }',
+      "    activationGroup: scanning",
+      "  nuclei:",
+      "    owner: host",
+      "    image: { build: nuclei }",
+      "    activationGroup: scanning",
+      "  common:",
+      "    owner: framework",
+      "    image: { build: common }",
+    ].join("\n");
+    const facts: ReleaseFacts = {
+      images: release.images,
+      runtimeImages: {
+        built: { nuclei: "registry/nuclei@sha256:aa", common: "registry/common@sha256:cc" },
+        pulled: { "ghcr.io/zaproxy/zap-stable:latest": "ghcr.io/zaproxy/zap-stable@sha256:bb" },
+      },
+    };
+
+    assert.deepEqual(
+      JSON.parse(
+        renderedFiles(declaration, { ...staging, activeGroups: ["ui", "seed", "scanning"] }, facts).get(
+          ARTIFACT_PATHS.runtimeImages,
+        ) as string,
+      ),
+      {
+        common: "registry/common@sha256:cc",
+        nuclei: "registry/nuclei@sha256:aa",
+        zap: "ghcr.io/zaproxy/zap-stable@sha256:bb",
+      },
+    );
+    // `production` activates no group, so only the ungrouped entry ships.
+    assert.deepEqual(
+      JSON.parse(renderedFiles(declaration, production, facts).get(ARTIFACT_PATHS.runtimeImages) as string),
+      { common: "registry/common@sha256:cc" },
+    );
+  });
+
+  it("fails when the release package pins no digest for an active runtime image", () => {
+    const declaration = [
+      "services:",
+      "  backend:",
+      "    owner: framework",
+      "    image: { build: backend }",
+      "    restart: unless-stopped",
+      "    healthcheck:",
+      '      test: ["CMD", "true"]',
+      "runtimeImages:",
+      "  nuclei:",
+      "    owner: host",
+      "    image: { build: nuclei }",
+    ].join("\n");
+    const result = render(declaration, staging, { images: release.images });
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.deepEqual(
+      result.issues.map((issue) => issue.path),
+      ["runtimeImages.nuclei.image"],
     );
   });
 

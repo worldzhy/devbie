@@ -2,10 +2,11 @@
  * `assembleRelease`: turn a validated declaration into the immutable bundle a
  * release consists of, and identify it (devbie ADR-098 D1).
  *
- * A bundle is content, not a prediction: four fixed members, no clock, no I/O.
+ * A bundle is content, not a prediction: five fixed members, no clock, no I/O.
  * `releaseId` is the SHA-256 of the canonical list of `{path, sha256}` pairs
  * sorted by path, so the instance can recompute it with `jq -S -c` and the
- * bytes that were approved are the bytes that are applied.
+ * bytes that were approved are the bytes that are applied (extended to five
+ * members by ADR-099 D2).
  *
  * `previewRelease` answers "approve or not" by diffing a bundle against the
  * previous one (ADR-098 D2). Nothing executes from the preview, which is why it
@@ -29,14 +30,16 @@ export const RELEASE_MANIFEST_PATH = "release.json";
 
 /**
  * Members of every release bundle, in the byte order `releaseId` hashes them
- * (ADR-098 D1). A release without an edge row has no `Caddyfile` to carry, so
- * `assembleRelease` rejects it rather than ship a three-member bundle.
+ * (ADR-098 D1 as extended by ADR-099 D2). A release without an edge row has no
+ * `Caddyfile` to carry, so `assembleRelease` rejects it rather than ship a
+ * shorter bundle.
  */
 export const RELEASE_MEMBER_PATHS = [
   ARTIFACT_PATHS.caddyfile,
   ARTIFACT_PATHS.compose,
   ARTIFACT_PATHS.envKeys,
   RELEASE_MANIFEST_PATH,
+  ARTIFACT_PATHS.runtimeImages,
 ] as const;
 
 /**
@@ -44,9 +47,10 @@ export const RELEASE_MEMBER_PATHS = [
  *
  * `images` is a readable projection of `compose.yml`: that file stays the source
  * of truth for image digests, and this list is derived from it, so the two
- * cannot disagree (round-114 R114-13). `migrations` lists what the images carry,
- * read from the build context by CI; the instance subtracts what the databases
- * already applied.
+ * cannot disagree (round-114 R114-13). `runtimeImages` projects
+ * `runtime-images.json` the same way for the containers compose cannot name
+ * (ADR-099 D3). `migrations` lists what the images carry, read from the build
+ * context by CI; the instance subtracts what the databases already applied.
  */
 export interface ReleaseManifest {
   schemaVersion: typeof RELEASE_SCHEMA_VERSION;
@@ -59,6 +63,8 @@ export interface ReleaseManifest {
   approvalRequired: boolean;
   /** One entry per shipped row, sorted by service, taken from `compose.yml`. */
   images: { service: string; image: string }[];
+  /** One entry per shipped runtime image, sorted by name (ADR-099 D3). */
+  runtimeImages: { name: string; image: string }[];
   migrations: { postgres: string[]; clickhouse: string[] };
   /** Declared env key → the services that read it, sorted. */
   env: { key: string; services: string[] }[];
@@ -91,6 +97,12 @@ export interface ReleasePreview {
   approvalRequired: boolean;
   /** Image digests that move, `{service, from, to}`; `from` is null for a new row. */
   images: { service: string; from: string | null; to: string }[];
+  /**
+   * Runtime image digests that move (ADR-099 D3). Unlike a row, a runtime image
+   * has no `compose.yml` line to disappear from, so both ends are reported:
+   * `from` null = installed by this release, `to` null = no longer run by it.
+   */
+  runtimeImages: { name: string; from: string | null; to: string | null }[];
   migrations: { postgres: MigrationChange; clickhouse: MigrationChange };
   /** Env key surface: keys the release adds, drops, or gives to other services. */
   env: { added: string[]; removed: string[]; changed: { key: string; from: string[]; to: string[] }[] };
@@ -145,6 +157,17 @@ function imageDigests(compose: string): { service: string; image: string }[] {
     .map((service) => ({ service, image: services[service].image as string }));
 }
 
+/**
+ * The runtime image digests the bundle carries, read back from
+ * `runtime-images.json` (ADR-099 D3): the projection, not a second source.
+ */
+function runtimeImageDigests(text: string): { name: string; image: string }[] {
+  const parsed = JSON.parse(text) as Record<string, string>;
+  return Object.keys(parsed)
+    .sort()
+    .map((name) => ({ name, image: parsed[name] }));
+}
+
 /** The env key surface the bundle carries, read back from `env.keys.json`. */
 function envSurface(envKeys: string): { key: string; services: string[] }[] {
   const parsed = JSON.parse(envKeys) as { services?: Record<string, string[]> };
@@ -173,6 +196,21 @@ function imageChanges(before: ReleaseManifest["images"], after: ReleaseManifest[
     // A dropped row is reported by the compose diff, not as an image change.
     if (next === undefined || from.get(service) === next) continue;
     changes.push({ service, from: from.get(service) ?? null, to: next });
+  }
+  return changes;
+}
+
+function runtimeImageChanges(
+  before: ReleaseManifest["runtimeImages"],
+  after: ReleaseManifest["runtimeImages"],
+): ReleasePreview["runtimeImages"] {
+  const from = new Map(before.map((entry) => [entry.name, entry.image]));
+  const to = new Map(after.map((entry) => [entry.name, entry.image]));
+  const names = [...new Set([...from.keys(), ...to.keys()])].sort();
+  const changes: ReleasePreview["runtimeImages"] = [];
+  for (const name of names) {
+    if (from.get(name) === to.get(name)) continue;
+    changes.push({ name, from: from.get(name) ?? null, to: to.get(name) ?? null });
   }
   return changes;
 }
@@ -309,6 +347,7 @@ export function assembleRelease(
     environment: environment.name,
     approvalRequired: environment.approvalRequired,
     images: imageDigests((members.get(ARTIFACT_PATHS.compose) as RenderedFile).content),
+    runtimeImages: runtimeImageDigests((members.get(ARTIFACT_PATHS.runtimeImages) as RenderedFile).content),
     migrations: {
       postgres: uniqueSorted(release.migrations?.postgres),
       clickhouse: uniqueSorted(release.migrations?.clickhouse),
@@ -338,6 +377,7 @@ export function previewRelease(next: ReleaseBundle, previous?: ReleaseBundle): R
     environment: next.environment,
     approvalRequired: next.manifest.approvalRequired,
     images: imageChanges(before?.images ?? [], next.manifest.images),
+    runtimeImages: runtimeImageChanges(before?.runtimeImages ?? [], next.manifest.runtimeImages),
     migrations: {
       postgres: migrationChange(before?.migrations.postgres ?? [], next.manifest.migrations.postgres),
       clickhouse: migrationChange(before?.migrations.clickhouse ?? [], next.manifest.migrations.clickhouse),

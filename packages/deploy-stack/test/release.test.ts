@@ -65,12 +65,13 @@ function member(bundle: ReleaseBundle, name: string): string {
 }
 
 describe("assembleRelease", () => {
-  it("carries exactly the four members of a bundle, sorted by path", () => {
+  it("carries exactly the members of a bundle, sorted by path", () => {
     const bundle = assemble();
     assert.deepEqual(
       bundle.files.map((file) => file.path),
       [...RELEASE_MEMBER_PATHS],
     );
+    assert.equal(RELEASE_MEMBER_PATHS.length, 5);
     assert.equal(bundle.releaseId.length, 64);
   });
 
@@ -97,6 +98,29 @@ describe("assembleRelease", () => {
     assert.deepEqual(
       bundle.manifest.images.map((entry) => entry.service),
       ["backend", "caddy", "db-seed", "frontend", "postgres", "postgres-migrate"],
+    );
+    assert.deepEqual(bundle.manifest.runtimeImages, [], "a stack with no runtime image projects an empty list");
+  });
+
+  it("projects the runtime image refs into the manifest and the identity", () => {
+    const declaration = `${goldenDeclaration}\nruntimeImages:\n  nuclei:\n    owner: host\n    image: { build: nuclei }\n`;
+    const facts: ReleaseFacts = {
+      images: release.images,
+      runtimeImages: { built: { nuclei: "registry/nuclei@sha256:aa" }, pulled: {} },
+    };
+    const result = assembleRelease(validate(declaration), staging, facts);
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+
+    assert.deepEqual(result.bundle.manifest.runtimeImages, [{ name: "nuclei", image: "registry/nuclei@sha256:aa" }]);
+    assert.equal(member(result.bundle, "runtime-images.json"), '{\n  "nuclei": "registry/nuclei@sha256:aa"\n}\n');
+    // The digest is content: a package that does not pin it cannot assemble.
+    const unpinned = assembleRelease(validate(declaration), staging, { images: release.images });
+    assert.equal(unpinned.ok, false);
+    if (unpinned.ok) return;
+    assert.deepEqual(
+      unpinned.issues.map((issue) => issue.path),
+      ["runtimeImages.nuclei.image"],
     );
   });
 
@@ -227,8 +251,41 @@ describe("previewRelease", () => {
 
     assert.equal(preview.compose, "");
     assert.deepEqual(preview.images, []);
+    assert.deepEqual(preview.runtimeImages, []);
     assert.deepEqual(preview.migrations.postgres, { added: [], removed: [] });
     assert.deepEqual(preview.env, { added: [], removed: [], changed: [] });
+  });
+
+  it("reports runtime images this release installs, moves or stops running", () => {
+    const withEngines = (cells: string[]) => `${goldenDeclaration}\nruntimeImages:\n${cells.join("\n")}\n`;
+    const previous = assemble(
+      {
+        images: release.images,
+        runtimeImages: { built: {}, pulled: { "nuclei:3": "nuclei@sha256:33", "sqlmap:1": "sqlmap@sha256:11" } },
+        migrations: release.migrations,
+      },
+      withEngines([
+        "  sqlmap:",
+        "    owner: host",
+        '    image: { pull: "sqlmap:1" }',
+        "  nuclei:",
+        "    owner: host",
+        '    image: { pull: "nuclei:3" }',
+      ]),
+    );
+    const next = assemble(
+      {
+        images: release.images,
+        runtimeImages: { built: {}, pulled: { "nuclei:4": "nuclei@sha256:44" } },
+        migrations: release.migrations,
+      },
+      withEngines(["  nuclei:", "    owner: host", '    image: { pull: "nuclei:4" }']),
+    );
+
+    assert.deepEqual(previewRelease(next, previous).runtimeImages, [
+      { name: "nuclei", from: "nuclei@sha256:33", to: "nuclei@sha256:44" },
+      { name: "sqlmap", from: "sqlmap@sha256:11", to: null },
+    ]);
   });
 
   it("reports migrations the release no longer carries", () => {

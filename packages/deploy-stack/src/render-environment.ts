@@ -12,7 +12,7 @@ import { stringify } from "yaml";
 
 import { type RenderedFile, type StackRow, type ValidatedDeclaration } from "./declaration";
 import { isActiveRow, type EnvironmentIdentity, type ReleaseFacts } from "./environment";
-import { resolveImage } from "./image";
+import { resolveImage, resolveRuntimeImage } from "./image";
 import type { DeclarationIssue } from "./validate-declaration";
 
 /**
@@ -41,6 +41,7 @@ export const ARTIFACT_PATHS = {
   compose: "compose.yml",
   caddyfile: "Caddyfile",
   envKeys: "env.keys.json",
+  runtimeImages: "runtime-images.json",
 } as const;
 
 export type RenderResult = { ok: true; files: RenderedFile[] } | { ok: false; issues: DeclarationIssue[] };
@@ -153,8 +154,24 @@ function envKeys(rows: Record<string, StackRow>): string {
 }
 
 /**
- * Render one environment's artifacts: the compose file, the edge config and the
- * per-service env key lists. Inactive activation groups do not ship (ADR-096 D3).
+ * Runtime images as `name → digest` (ADR-099 D2): the containers a row's code
+ * creates are not compose services, so their refs need a file of their own. The
+ * file always ships — an environment that runs none carries `{}` — because the
+ * bundle's member list is fixed.
+ */
+function runtimeImageRefs(refs: Record<string, string>): string {
+  const sorted = Object.fromEntries(
+    Object.keys(refs)
+      .sort()
+      .map((name) => [name, refs[name]]),
+  );
+  return `${JSON.stringify(sorted, null, 2)}\n`;
+}
+
+/**
+ * Render one environment's artifacts: the compose file, the edge config, the
+ * per-service env key lists and the runtime image refs. Inactive activation
+ * groups do not ship (ADR-096 D3, ADR-099 D7).
  */
 export function renderEnvironment(
   declaration: ValidatedDeclaration,
@@ -180,6 +197,22 @@ export function renderEnvironment(
       path: `services.${CADDY_SERVICE}`,
       message: `ships in ${environment.name} but no ${BACKEND_SERVICE} row does, and the edge proxies /api to it`,
     });
+  }
+
+  // Runtime images follow the row rule: an active entry the release package does
+  // not pin is a package that does not cover the declaration (ADR-099 D3).
+  const runtimeRefs: Record<string, string> = {};
+  for (const [name, entry] of Object.entries(declaration.runtimeImages)) {
+    if (!isActiveRow(entry, environment)) continue;
+    const reference = resolveRuntimeImage(entry, environment, release);
+    if (reference === undefined) {
+      issues.push({
+        path: `runtimeImages.${name}.image`,
+        message: `the release package pins no runtime image for this entry in ${environment.name}`,
+      });
+      continue;
+    }
+    runtimeRefs[name] = reference;
   }
   if (issues.length > 0) return { ok: false, issues };
 
@@ -216,6 +249,7 @@ export function renderEnvironment(
     files.push({ path: ARTIFACT_PATHS.caddyfile, content: caddyfile(rows, environment) });
   }
   files.push({ path: ARTIFACT_PATHS.envKeys, content: envKeys(rows) });
+  files.push({ path: ARTIFACT_PATHS.runtimeImages, content: runtimeImageRefs(runtimeRefs) });
 
   return { ok: true, files: files.sort((a, b) => a.path.localeCompare(b.path)) };
 }

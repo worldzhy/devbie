@@ -70,18 +70,20 @@ omitted, `relations` becomes `[]`.
 Produces the artifacts a release carries for one environment, as
 `{ path, content }` values:
 
-| Path            | Content                                                                  |
-| --------------- | ------------------------------------------------------------------------ |
-| `compose.yml`   | the whole stack: one service per active row, `depends_on` from relations |
-| `Caddyfile`     | the edge config, only when the declaration has a `caddy` row             |
-| `env.keys.json` | `{ services: { <service>: [<KEY>] } }`, sorted                           |
+| Path                  | Content                                                                  |
+| --------------------- | ------------------------------------------------------------------------ |
+| `compose.yml`         | the whole stack: one service per active row, `depends_on` from relations |
+| `Caddyfile`           | the edge config, only when the declaration has a `caddy` row             |
+| `env.keys.json`       | `{ services: { <service>: [<KEY>] } }`, sorted                           |
+| `runtime-images.json` | `{ <name>: <digest> }` for active `runtimeImages:` entries, sorted       |
 
-Determinism is a contract, not an outcome: services and keys are sorted, env
-values stay `${KEY}` placeholders, and nothing here reads a file, calls
-`docker` or stamps a time, so two runs produce identical bytes.
+Determinism is a contract, not an outcome: services, keys and runtime image
+names are sorted, env values stay `${KEY}` placeholders, and nothing here reads
+a file, calls `docker` or stamps a time, so two runs produce identical bytes.
 
 - **Activation** — a row ships when it belongs to no `activationGroup`, or to one
-  the environment's `activeGroups` lists. Rows that do not ship are absent from
+  the environment's `activeGroups` lists; `runtimeImages:` entries follow the
+  same rule (ADR-099 D7). Rows that do not ship are absent from
   the compose file and from the edge config; no `profiles:` are emitted, because
   the instance would then have to know the group names.
 - **Images** — a `build:` or `pull:` cell is resolved through `release`, which
@@ -94,25 +96,28 @@ values stay `${KEY}` placeholders, and nothing here reads a file, calls
 
 `EnvironmentIdentity` carries what differs per environment (`name`, `appName`,
 `domain`, `acmeEmail`, `activeGroups`, `approvalRequired`); `ReleaseFacts`
-carries `images.built`, `images.pulled` and the migrations the images carry.
+carries `images.built`, `images.pulled`, the same two maps for `runtimeImages`
+(ADR-099) and the migrations the images carry.
 
 ### `assembleRelease(declaration, environment, release)`
 
 Assembles the immutable bundle a release consists of and identifies it
-(ADR-098 D1). Four members, sorted by path, written as `{ path, content }`:
+(ADR-098 D1, extended by ADR-099 D2). Five members, sorted by path, written as
+`{ path, content }`:
 
-| Path            | Content                                                             |
-| --------------- | ------------------------------------------------------------------- |
-| `Caddyfile`     | the edge config rendered above                                      |
-| `compose.yml`   | the rendered stack                                                  |
-| `env.keys.json` | the rendered env key surface                                        |
-| `release.json`  | the manifest: `schemaVersion`, `environment`, `approvalRequired`, … |
+| Path                  | Content                                                             |
+| --------------------- | ------------------------------------------------------------------- |
+| `Caddyfile`           | the edge config rendered above                                      |
+| `compose.yml`         | the rendered stack                                                  |
+| `env.keys.json`       | the rendered env key surface                                        |
+| `release.json`        | the manifest: `schemaVersion`, `environment`, `approvalRequired`, … |
+| `runtime-images.json` | `name → digest` for the images no row names (ADR-099)               |
 
 `releaseId = sha256(canonicalJson([{path, sha256}, …]))` over those members
 sorted by path in byte order. The members are fixed, so an instance recomputes
 the same digest with `jq -S -c` and the bytes that were approved are the bytes
 that are applied. `assembleRelease` rejects a declaration that ships no edge
-row: a three-member bundle is not a release.
+row: a shorter bundle is not a release.
 
 `release.json` is a projection, not a second source:
 
@@ -122,6 +127,7 @@ row: a three-member bundle is not a release.
 | `environment`      | `staging` or `production`                                                                                                                                              |
 | `approvalRequired` | the environment's policy when the bundle was assembled; the instance also applies its own `env.config.json`, so a bundle can only tighten the requirement (ADR-098 D4) |
 | `images[]`         | `{service, image}` per shipped row, **read back from `compose.yml`** — that file stays the source of truth for image digests, so the two cannot disagree               |
+| `runtimeImages[]`  | `{name, image}` per shipped runtime image, read back from `runtime-images.json` the same way (ADR-099 D3)                                                              |
 | `migrations`       | `{postgres: [], clickhouse: []}`, the migrations the images carry (ADR-098 D8)                                                                                         |
 | `env[]`            | `{key, services}`, read back from `env.keys.json`                                                                                                                      |
 
@@ -130,26 +136,28 @@ row: a three-member bundle is not a release.
 Diffs a bundle against the previous release for the approval message
 (ADR-098 D2). Nothing executes from a preview, which is why it may be coarse:
 
-| Field        | Content                                                                                                                 |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `images[]`   | `{service, from, to}` for every digest that moves; `from` is null for a new row                                         |
-| `migrations` | `{added, removed}` per engine, relative to the previous release                                                         |
-| `env`        | `added`, `removed` and `changed` (`{key, from, to}` service lists)                                                      |
-| `compose`    | unified diff of `compose.yml`; empty when the file did not change, diffed against `/dev/null` without a previous bundle |
+| Field             | Content                                                                                                                 |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `images[]`        | `{service, from, to}` for every digest that moves; `from` is null for a new row                                         |
+| `runtimeImages[]` | `{name, from, to}` for every runtime image that moves; null on either end means installed / no longer run (ADR-099 D3)  |
+| `migrations`      | `{added, removed}` per engine, relative to the previous release                                                         |
+| `env`             | `added`, `removed` and `changed` (`{key, from, to}` service lists)                                                      |
+| `compose`         | unified diff of `compose.yml`; empty when the file did not change, diffed against `/dev/null` without a previous bundle |
 
 Deciding whether a release may execute (`apply`) is not in this package
 (ADR-097 D3); the instance only sees the bundle and its `releaseId`.
 
 ### Types
 
-`StackRow`, `Relation`, `ImageSource`, `Migration`, `RestartPolicy`,
-`Healthcheck`, `RenderedFile`, `ValidatedDeclaration`, `EnvironmentIdentity`,
-`ReleaseFacts` — the declaration columns, the render inputs and the
-`{ path, content }` artifact shape. `ReleaseManifest`, `ReleaseBundle`,
-`ReleasePreview`, `MigrationChange` — the bundle contract. `isOneShot(row)`
-answers the `restart: "no"` question in one place; `isActiveRow(row,
-environment)` answers whether a row ships; `ARTIFACT_PATHS` names the three
-rendered files, `RELEASE_MEMBER_PATHS` the four bundle members.
+`StackRow`, `RuntimeImage`, `Relation`, `ImageSource`, `Migration`,
+`RestartPolicy`, `Healthcheck`, `RenderedFile`, `ValidatedDeclaration`,
+`EnvironmentIdentity`, `ReleaseFacts` — the declaration columns, the render
+inputs and the `{ path, content }` artifact shape. `ReleaseManifest`,
+`ReleaseBundle`, `ReleasePreview`, `MigrationChange` — the bundle contract.
+`isOneShot(row)` answers the `restart: "no"` question in one place;
+`isActiveRow(row, environment)` answers whether a row or a runtime image ships;
+`ARTIFACT_PATHS` names the four rendered files, `RELEASE_MEMBER_PATHS` the five
+bundle members.
 
 ## License
 

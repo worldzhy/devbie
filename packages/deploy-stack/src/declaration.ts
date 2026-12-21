@@ -32,6 +32,11 @@ export type ImageSource = ImageCell | { dev: ImageCell; staging: ImageCell; prod
 /** What a row does to stored data when its image changes (ADR-096 D7). */
 export type Migration = "prisma" | "forward-sql" | "none";
 
+/** Anything the release pins an image for: a row, or a runtime image (ADR-099 D1). */
+export interface ImageSourceBearer {
+  image: ImageSource;
+}
+
 /** Compose restart policy; `"no"` marks a one-shot row (ADR-096 D8). */
 export type RestartPolicy = "no" | "always" | "unless-stopped" | "on-failure";
 
@@ -51,9 +56,8 @@ export interface Ulimit {
 }
 
 /** One row of `services:`. */
-export interface StackRow {
+export interface StackRow extends ImageSourceBearer {
   owner: RowOwner;
-  image: ImageSource;
   migration?: Migration;
   restart?: RestartPolicy;
   command?: string[];
@@ -70,6 +74,17 @@ export interface StackRow {
   activationGroup?: string;
   backupEngine?: string;
   ports?: string[];
+}
+
+/**
+ * One entry of `runtimeImages:` (ADR-099 D1): an image that some row's code
+ * creates at run time, so `compose.yml` cannot name it. It carries the same
+ * `image` and `owner` columns as a row and no shape columns — the container's
+ * shape is the creating code's decision, not a human's per environment.
+ */
+export interface RuntimeImage extends ImageSourceBearer {
+  owner: RowOwner;
+  activationGroup?: string;
 }
 
 /** The condition the dependent row waits for (ADR-096 D1, 2026-12-21 update record). */
@@ -96,12 +111,14 @@ declare const validatedDeclaration: unique symbol;
 
 /**
  * A declaration that passed schema and cross-row validation. Its columns are
- * defaults-filled (`migration` is `none` when omitted, `relations` is `[]`).
+ * defaults-filled (`migration` is `none` when omitted, `relations` and
+ * `runtimeImages` are empty when omitted).
  */
 export interface ValidatedDeclaration {
   readonly [validatedDeclaration]: true;
   readonly services: Readonly<Record<string, StackRow>>;
   readonly relations: readonly Relation[];
+  readonly runtimeImages: Readonly<Record<string, RuntimeImage>>;
 }
 
 /** A file the release package carries; `content` is the exact bytes (ADR-097 D6). */

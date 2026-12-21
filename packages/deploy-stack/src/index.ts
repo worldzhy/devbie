@@ -4,6 +4,7 @@ export {
   type Healthcheck,
   type ImageCell,
   type ImageSource,
+  type ImageSourceBearer,
   type Migration,
   type Relation,
   type RelationCondition,
@@ -11,6 +12,7 @@ export {
   type RenderedFile,
   type RestartPolicy,
   type RowOwner,
+  type RuntimeImage,
   type StackRow,
   type ValidatedDeclaration,
 } from "./declaration";

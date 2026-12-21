@@ -42,7 +42,27 @@ describe("validateDeclaration", () => {
     assert.equal(result.declaration.services.backend.migration, "prisma");
     assert.equal(result.declaration.services.caddy.migration, "none");
     assert.equal(result.declaration.relations.length, 7);
+    assert.deepEqual(result.declaration.runtimeImages, {});
     assert.equal(isOneShot(result.declaration.services["db-seed"]), true);
+  });
+
+  it("keeps the runtime image section to its three columns", () => {
+    const issues = reject(
+      [
+        "services:",
+        "  migrate:",
+        "    owner: framework",
+        "    image: { build: backend }",
+        '    restart: "no"',
+        "runtimeImages:",
+        "  engine:",
+        "    owner: host",
+        "    image: { build: engine }",
+        "    restart: always",
+      ].join("\n"),
+    );
+    assert.deepEqual(issuePaths(issues), ["runtimeImages.engine"]);
+    assert.match(issues[0].message, /additional properties/);
   });
 
   it("rejects a row declared twice", () => {
