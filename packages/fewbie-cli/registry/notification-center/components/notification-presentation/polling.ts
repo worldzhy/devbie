@@ -54,3 +54,18 @@ export function usePolled<T>(load: () => Promise<T>, intervalMs: number, enabled
   const reload = useCallback(() => setNonce((value) => value + 1), []);
   return { data, loading, error, reload };
 }
+
+/**
+ * Reports a poll failure to the host once per error object. Polling keeps
+ * retrying, so without the identity check a rejected request would reach
+ * `onError` on every interval.
+ */
+export function useReportedPollError(error: unknown, onError?: (error: unknown) => void): void {
+  const reported = useRef<unknown>(undefined);
+
+  useEffect(() => {
+    if (error === undefined || error === null || error === reported.current) return;
+    reported.current = error;
+    onError?.(error);
+  }, [error, onError]);
+}

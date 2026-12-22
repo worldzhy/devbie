@@ -17,7 +17,7 @@ export function RecoveredBadge({ className }: { className?: string }) {
   const { labels } = useNotificationPresentation();
   return (
     <Badge variant="outline" className={`border-success/30 bg-success/10 text-success ${className ?? ""}`}>
-      {labels.badgeAlertRecovered}
+      {labels.badgeRecovered}
     </Badge>
   );
 }

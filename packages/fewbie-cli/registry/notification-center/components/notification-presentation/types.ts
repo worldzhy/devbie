@@ -12,7 +12,6 @@ export interface NotificationPresentationLabels {
   sourceLabel: string;
   detailLabel: string;
   contextLabel: string;
-  openAlertCenter: string;
   openLinkedPage: string;
   deliveryReasonLabel: string;
   deliveryReasonMissing: string;
@@ -25,7 +24,7 @@ export interface NotificationPresentationLabels {
   severityMedium: string;
   severityLow: string;
   severityUnknown: string;
-  badgeAlertRecovered: string;
+  badgeRecovered: string;
   read: string;
   unread: string;
   pushFailedOne: string;
@@ -39,11 +38,8 @@ export interface NotificationRecord {
   title: string;
   detail?: string | null;
   severity: string;
-  /** Lifecycle status; `resolved` renders the recovered badge instead of severity. */
-  status: string;
   read: boolean;
   link?: string | null;
-  sourceType?: string | null;
   payload?: unknown;
   createdAt: string;
 }
@@ -106,7 +102,18 @@ export interface NotificationPresentationConfig {
   locale?: string;
   /** IANA display zone for absolute timestamps; defaults to the runtime zone. */
   timeZone?: string;
-  alertCenterPath?: string;
+  /**
+   * Whether a record reads as recovered rather than as an active alert level.
+   * The lifecycle vocabulary belongs to the host; without this hook the severity
+   * badge is always rendered.
+   */
+  isRecovered?: (notification: NotificationRecord) => boolean;
+  /**
+   * Secondary entry beside the linked page (e.g. the host's own alert console).
+   * The host owns both the label and the route; `null` renders nothing, so a
+   * missing hook never navigates anywhere.
+   */
+  resolveSecondaryAction?: (notification: NotificationRecord) => { label: string; path: string } | null;
   /** Host-owned navigation; the item never imports a router. */
   onNavigate?: (path: string) => void;
   onOpenLink?: (link: string) => void;

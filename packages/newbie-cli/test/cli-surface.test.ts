@@ -81,6 +81,12 @@ describe("newbie CLI surface", () => {
               ],
               commands: [],
             },
+            {
+              name: "image-reference",
+              arguments: [],
+              options: ["--repository <repository>", "--platform <platform>"],
+              commands: [],
+            },
           ],
         },
         {

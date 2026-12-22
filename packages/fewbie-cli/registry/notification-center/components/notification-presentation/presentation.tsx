@@ -28,22 +28,45 @@ export function useNotificationPresentation(): NotificationPresentationConfig {
   return value;
 }
 
-/**
- * Optional variant of `useNotificationPresentation`. Returns null when the
- * consumer is not wrapped in a provider, allowing surfaces that can fall
- * back to host defaults (e.g. locale from next-intl) to work standalone.
- */
-export function useOptionalNotificationPresentation(): NotificationPresentationConfig | null {
-  return useContext(NotificationPresentationContext);
+interface Ticker {
+  timer: ReturnType<typeof setInterval>;
+  subscribers: Set<(now: Date) => void>;
 }
 
-/** Current time, refreshed periodically so relative labels do not go stale. */
+const tickers = new Map<number, Ticker>();
+
+function startTicker(intervalMs: number): Ticker {
+  const ticker: Ticker = {
+    subscribers: new Set(),
+    timer: setInterval(() => {
+      const current = new Date();
+      ticker.subscribers.forEach((notify) => notify(current));
+    }, intervalMs),
+  };
+  tickers.set(intervalMs, ticker);
+  return ticker;
+}
+
+/**
+ * Current time, refreshed periodically so relative labels do not go stale.
+ * Every label on screen shares one timer per interval, so a full page keeps a
+ * single interval instead of one per row; it stops with the last subscriber.
+ */
 export function useNow(intervalMs = 60_000): Date {
   const [now, setNow] = useState(() => new Date());
+
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), intervalMs);
-    return () => window.clearInterval(timer);
+    const ticker = tickers.get(intervalMs) ?? startTicker(intervalMs);
+    ticker.subscribers.add(setNow);
+    return () => {
+      ticker.subscribers.delete(setNow);
+      if (ticker.subscribers.size === 0) {
+        clearInterval(ticker.timer);
+        tickers.delete(intervalMs);
+      }
+    };
   }, [intervalMs]);
+
   return now;
 }
 

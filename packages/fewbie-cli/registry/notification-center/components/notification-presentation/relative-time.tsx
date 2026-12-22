@@ -1,6 +1,6 @@
 "use client";
 
-import { formatRelativeTime, formatTimestamp, resolveLocale } from "./format";
+import { formatRelativeTime, formatTimestamp, parseTimestamp, resolveLocale } from "./format";
 import { useNow } from "./presentation";
 
 /**
@@ -29,9 +29,11 @@ export function RelativeTime({
 }) {
   const resolvedLocale = resolveLocale(locale);
   const now = useNow(60_000);
+  // An unparseable timestamp keeps no machine-readable value; both labels degrade to a dash.
+  const parsed = parseTimestamp(value);
   return (
     <time
-      dateTime={value}
+      dateTime={parsed ? value : undefined}
       title={title ?? formatTimestamp(value, resolvedLocale, "medium", timeZone)}
       className={className}
     >

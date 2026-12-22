@@ -20,11 +20,12 @@ export function NotificationRow({
   selected: boolean;
   onSelect: (group: NotificationGroup) => void;
 }) {
-  const { resolveMeta, resolveSource } = useNotificationPresentation();
+  const { resolveMeta, resolveSource, isRecovered, locale, timeZone } = useNotificationPresentation();
   const notification = group.latest;
   const meta = resolveMeta(notification.notificationKey);
   const source = resolveSource?.(notification) ?? null;
   const unread = group.unreadIds.length > 0;
+  const recovered = isRecovered?.(notification) ?? false;
 
   return (
     <button
@@ -51,10 +52,15 @@ export function NotificationRow({
               {`×${group.records.length}`}
             </span>
           ) : null}
-          <RelativeTime value={notification.createdAt} className="ml-auto shrink-0 text-xs text-muted-foreground" />
+          <RelativeTime
+            value={notification.createdAt}
+            locale={locale}
+            timeZone={timeZone}
+            className="ml-auto shrink-0 text-xs text-muted-foreground"
+          />
         </span>
         <span className="mt-1 flex items-center gap-2">
-          {notification.status === "resolved" ? (
+          {recovered ? (
             <RecoveredBadge className="h-5 px-1.5 text-[10px]" />
           ) : (
             <SeverityBadge severity={notification.severity} className="h-5 px-1.5 text-[10px]" />

@@ -35,7 +35,7 @@ export function NotificationTicker({
   onOpen: (notification: NotificationRecord) => void;
   className?: string;
 }) {
-  const { resolveMeta, categoryVisuals, fallbackVisual } = useNotificationPresentation();
+  const { resolveMeta, categoryVisuals, fallbackVisual, locale, timeZone } = useNotificationPresentation();
   const base = cn(
     "hidden min-w-0 max-w-[320px] items-center gap-1.5 rounded-full px-2 py-1 text-xs xl:flex",
     className,
@@ -63,7 +63,12 @@ export function NotificationTicker({
         {createElement(visual.icon, { className: "size-3" })}
       </span>
       <span className="truncate text-foreground">{stripTitleMarker(notification.title)}</span>
-      <RelativeTime value={notification.createdAt} className="shrink-0 text-muted-foreground" />
+      <RelativeTime
+        value={notification.createdAt}
+        locale={locale}
+        timeZone={timeZone}
+        className="shrink-0 text-muted-foreground"
+      />
     </button>
   );
 }

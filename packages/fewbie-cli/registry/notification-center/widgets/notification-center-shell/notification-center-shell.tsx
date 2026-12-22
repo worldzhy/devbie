@@ -7,6 +7,7 @@ import {
   useNotificationPresentation,
   useOpenNotification,
   usePolled,
+  useReportedPollError,
   type NotificationPresentationConfig,
   type NotificationRecord,
 } from "@/fewbie/modules/notification-center/components/notification-presentation";
@@ -39,6 +40,7 @@ function NotificationCenterShellBody(props: NotificationCenterShellProps) {
     const [count, unread] = await Promise.all([props.port.fetchUnreadCount(), props.port.fetchUnread(1)]);
     return { count, latest: unread[0] ?? null };
   }, props.pollIntervalMs ?? 60_000);
+  useReportedPollError(state.error, props.presentation.onError);
 
   const { data, loading, reload } = state;
   const unreadCount = data?.count ?? 0;

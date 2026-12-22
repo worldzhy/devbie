@@ -21,6 +21,9 @@ export interface NotificationCenterLabels {
   ariaScope: string;
   allScopes: string;
   emptyFiltered: string;
+  /** Shown when the page request rejects; the retry action re-runs it. */
+  loadFailed: string;
+  retry: string;
   dayToday: string;
   dayYesterday: string;
   totalNotifications: (count: number) => string;
@@ -42,6 +45,10 @@ export interface NotificationCenterQuery {
 
 /** One page of records plus the counters the toolbar renders. */
 export interface NotificationCenterPage {
+  /**
+   * Rows in newest-first order. Merged rows show their first record's time, so
+   * the order is part of the port contract, not a host preference.
+   */
   records: NotificationRecord[];
   total: number;
   unreadCount: number;

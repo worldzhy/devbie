@@ -17,6 +17,14 @@ export {
   type ValidatedDeclaration,
 } from "./declaration";
 export { isActiveRow, type EnvironmentIdentity, type ReleaseFacts } from "./environment";
+export {
+  imageReferenceFromIndex,
+  isImageReference,
+  parseImagePlatform,
+  type ImageIndex,
+  type ImageIndexEntry,
+  type ImagePlatform,
+} from "./image-reference";
 export { ARTIFACT_PATHS, renderEnvironment, type RenderResult } from "./render-environment";
 export {
   assembleRelease,

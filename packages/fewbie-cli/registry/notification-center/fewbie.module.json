@@ -28,7 +28,7 @@
   ],
   "registryDependencies": [],
   "contract": {
-    "version": "2.0.0",
+    "version": "3.0.0",
     "framework": "^1.20.0",
     "entry": "src/fewbie/modules/notification-center/features/notification-list/index.ts",
     "labels": [
@@ -43,7 +43,9 @@
       "dayYesterday",
       "emptyFiltered",
       "keyboardHint",
+      "loadFailed",
       "markAllRead",
+      "retry",
       "severityAll",
       "tabAll",
       "tabUnread",
@@ -56,7 +58,7 @@
       "greetingInboxZero",
       "greetingNoAlerts",
       "greetingNothingToDo",
-      "badgeAlertRecovered",
+      "badgeRecovered",
       "contextLabel",
       "deliveryReasonDeliver",
       "deliveryReasonLabel",
@@ -68,7 +70,6 @@
       "detailsLabel",
       "occurrencesCount",
       "occurrencesLabel",
-      "openAlertCenter",
       "openLinkedPage",
       "pushFailedMany",
       "pushFailedOne",
@@ -92,7 +93,7 @@
       "fetchUnread"
     ],
     "ui": ["badge", "button", "select", "separator", "sheet", "tabs", "tooltip"],
-    "states": ["loading", "empty", "ready"],
+    "states": ["loading", "empty", "error", "ready"],
     "layers": [
       {
         "layer": "features",
@@ -109,7 +110,9 @@
           "dayYesterday",
           "emptyFiltered",
           "keyboardHint",
+          "loadFailed",
           "markAllRead",
+          "retry",
           "severityAll",
           "tabAll",
           "tabUnread",
@@ -117,7 +120,7 @@
           "totalNotifications"
         ],
         "ports": ["fetchPage", "markRead", "markAllRead", "fetchPushFailures", "fetchDeliveryAttempt"],
-        "states": ["loading", "empty", "ready"]
+        "states": ["loading", "empty", "error", "ready"]
       },
       {
         "layer": "widgets",
@@ -138,7 +141,7 @@
         "layer": "components",
         "types": "src/fewbie/modules/notification-center/components/notification-presentation/types.ts",
         "labels": [
-          "badgeAlertRecovered",
+          "badgeRecovered",
           "contextLabel",
           "deliveryReasonDeliver",
           "deliveryReasonLabel",
@@ -150,7 +153,6 @@
           "detailsLabel",
           "occurrencesCount",
           "occurrencesLabel",
-          "openAlertCenter",
           "openLinkedPage",
           "pushFailedMany",
           "pushFailedOne",
