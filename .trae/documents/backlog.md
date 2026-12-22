@@ -5,6 +5,12 @@
 
 来源标记：`[安全评审 round2 2026-10-30]` 指 `expert-review-2026-10-30-round2.md`（本仓 `.trae/documents/`，已入库）。
 
+## 当前状态（2026-12-22 关闭式审计）
+
+- **主线在途**：ADR-100 框架侧已发版（deploy-stack 1.4.0 / newbie-cli 1.31.0），宿主侧阶段 2–5 已落地并取证（nightwatch-backend `6ef68bf7`，A2–A4）；下次 `newbie-cli` / `fewbie-cli` 发版顺带三条——本文件「`requires.resources` 行校验」「模板登记收缩」「registry 快照补 notification-center 3.0.0」。
+- **需决策**：组三能力上收（StateSurface / R108-05/06/07/09，每个都要求先出 ADR）。
+- **条件触发**：inhibition、infra runner、crewbie 相关（仓不在工作区）、严格 CSP、`text-[…]` 门禁。
+
 ## P0（未修复）
 
 （暂无）
@@ -20,8 +26,6 @@
 > 2026-11-23 发布：`@devbie/cli-kit` 1.1.0、`@devbie/modules-state` 1.3.0、`@devbie/newbie-cli` 1.21.1、`@devbie/newbie` 1.20.0、`@devbie/module-hub-cli` 1.2.0、`@devbie/fewbie-cli` 1.15.2。newbie-starter / fewbie-starter / nightwatch-backend / nightwatch-frontend / crewbie-console-frontend / crewbie-console-backend 已升 pin；两个 starter 的 dev→main PR 已合并，`check:template-deps` 双栈均无漂移。
 
 > 本节 6 条已于 2026-11-23 全部关闭，取证见 `findings.md` 的「发布收尾债清零」节。要点：nightwatch-frontend 与 crewbie-console-frontend 已把框架文件拉齐到模板（cf 走 `--adopt` 建基线，随后按 R2/R3/R4/R7 改造宿主代码）；crewbie-console-backend 把两处只存在于宿主的模块改动（task 详情交付事实、`Task.heartbeatAt` 列）回灌 newbie-modules main `1acf07c` 后完成 ADR-041 锁迁移；四个宿主的 dev→main PR（nb #70、nwf #51、cf #3、cb #3）均已合并；fewbie-modules dev 已快进到 main；nightwatch-world 升 `@devbie/style-guide@^1.8.0`。顺带修复 newbie-starter CI 顺序缺陷（`prisma generate` 必须早于 lint，否则类型感知 DTO 规则误报），证据 newbie-starter #70。
-
-- [ ] **crewbie-console-backend `modules adapters --check` 不可用**：newbie 栈没有 `adapters` 子命令（该门禁只存在于 fewbie 栈），CI 未引用，无需处理；若后续加模块 i18n 门禁需另设计。
 
 > 本轮 11 条已于 2026-10-30 全部关闭，证据为 dev 分支提交 `6c85bbee`（newbie）、`8ada5196`/`4aba8d19`（newbie-cli）、`1daf36df`（worklog）、`6109cc5f`（web-monitor-sdk）、`cf8bee5c`（aws-secrets-cli）。其中 documentdb 一项改为「默认用运行时信任库、可用 `DOCUMENTDB_CA_FILE` 指向自备 CA 包」，未把 CA PEM 直接入库。
 
@@ -63,7 +67,7 @@
 
 - （已完成）外部 registry 验证：`@devbie/fewbie-cli` 1.12.0 已发布，nwf 升级后 `modules apply/update/adapters --check` 全绿并挂进 CI（`1d5978c` + `8584cbc`）。crewbie 不在工作区，其 pin 升级仍由下文条目跟踪。
 
-- [ ] `[2026-11-12 ADR-044 遗留]` **frontend-monitor 手机号读路径清尾（P3）**：写入链路已删除，`phone` 列恒为空但读侧仍在——DTO 的 `phone` 查询参数、`ilike(phone, …)`（`error.service.ts`）、analysis `$match.phone`、前端错误页「按手机号搜索」输入框与详情页手机号展示。下一步：确认无人依赖后一次性移除，或改为展示层明确标注「已停止采集」。
+- [ ] `[2026-11-12 ADR-044 遗留]` **frontend-monitor 手机号读路径清尾（P3）**：写入链路已删除，`phone` 列恒为空但读侧仍在——2026-12-22 复核：后端仍有 `custom/environment/error` DTO 的 `phone` 查询参数、`error.service.ts` 的 `ilike(phone, …)`、`analysis.service.ts:22` 的 `$match.phone`、`pvuvip.service.ts:179` 的 `$group.phone`；前端仍有 `frontend-monitor/user-traces/page.tsx` 的手机号搜索输入、`components/detail-shared.tsx:69` 的手机号展示。下一步：确认无人依赖后一次性移除，或改为展示层明确标注「已停止采集」。
 
 - [ ] **严格 CSP（nonce 化）**（R23-01 后续，2026-11-08）：`deploy/Caddyfile.tmpl` 已落地基线安全头，但 `script-src/style-src` 仍为 `'unsafe-inline'`（Next.js bootstrap 与 theme 内联脚本所需）。后续方向：proxy.ts（Next 16 proxy 约定）生成 per-request nonce 注入 CSP 头与内联脚本，或 theme 脚本外部化 + Next nonce 支持就绪后收紧为 `script-src 'self' 'nonce-…'`。涉及 newbie-starter（Caddyfile）与 fewbie-starter（layout/proxy 模板）。
 
@@ -86,9 +90,7 @@
 ## ADR-046/ADR-056 实现收尾（2026-11-13）
 
 - [ ] **接入页浏览器端到端验证**：nightwatch-frontend 两段式接入页（接入账户 → 保存角色 → rotation ARN / 解绑）已完成 lint/build 与接口面核对（OpenAPI 已暴露 `/accounts`、`/consumers`，本地迁移后 1 binding / 1 usage 数据完好），但尚未做浏览器点击级验证。
-- [ ] **生产环境确认 AWS Accounts 权限组**：该组已从手工数据改为 seed 代码声明（nightwatch-backend `f339f54`：`routePath=/aws-accounts`、HEADER_NAVIGATION、navOrder=2 紧随 Projects、navIcon=Cloud，`module/aws-identity` 命名空间派生 AwsCrossAccountBinding / AwsCrossAccountBindingUsage × List/Get/Create/Update/Delete 共 10 条原子），生产下次部署执行 seed 即自动种入并按 seed 的 MEMBER 绑定规则生效，无需手工 SQL。收口判据：生产库出现该组，且 `/aws-accounts` 顶部入口可见、直接访问不再落到无权限面板。
-- [ ] **前端 build 未在本轮取证**：`npm run build` 在 devbie-work 容器内稳定失败于 `Module not found: @vercel/turbopack-next/internal/font/google/font`（容器出口访问 `fonts.googleapis.com` 不可达，`src/app/layout.tsx` 的 next/font 属 framework-synced，与本轮改动无关）。本轮以 `tsc --noEmit` + `eslint` + `prettier --check` 作为替代证据；网络恢复后或 CI 上需补一次真实 build。
-
+- [ ] **生产环境确认 AWS Accounts 权限组**：该组已从手工数据改为 seed 代码声明（nightwatch-backend `f339f54`：`routePath=/aws-accounts`、HEADER_NAVIGATION、navOrder=2 紧随 Projects、navIcon=Cloud，`module/aws-identity` 命名空间派生 AwsCrossAccountBinding / AwsCrossAccountBindingUsage × List/Get/Create/Update/Delete 共 10 条原子），生产下次部署执行 seed 即自动种入并按 seed 的 MEMBER 绑定规则生效，无需手工 SQL。**2026-12-22 降级**：`db-seed` 已是每次 apply 的固定行（stack.yml `activationGroup: seed`），2026-12-21 起生产多次发布均执行过 seed，判据大概率已满足——只需一次人工核对（生产库出现该组、`/aws-accounts` 顶部入口可见），核对后删除本条。
 ## ADR-062 通知投递规则（P2 已落地，2026-11-13）
 
 > 真源：newbie-modules `.trae/documents/decisions/ADR-062-notification-delivery-rules-decouple-severity-from-push.md`。已完成：P0 三张表 + alert 固化 verdict + 记录挂 alertId（registry `66177de` → backend `22c5086`，migration `20261113140042_notification_delivery_rules`）；P1 `NotifyResult` 增加 `decision` / `reason`、alert 存 `verdictReason`、每次投递写 `NotificationDeliveryAttempt`、宿主 push 腿改读 `decision`（registry `d34712b` → backend `14e6a4b`，migration `20261113142406_notification_alert_verdict_reason`）；P2 旧门禁退场 + 规则 CRUD/模拟器/投递原因（registry `e157c7b`→`8c6ad23` → backend `89278e9`/`91d6114` + frontend `c2ce1d5`，migration `20261113152000_drop_notification_minimum_severity`）。reason 取值收敛为 `rule` / `no-rule-matched`。P2 要点：删 `recoveryOf`/`minimumSeverity`/`pushSuppressed`；规则表首装 seed 两条默认规则（`high→deliver`、`recovered→deliver`，后者保证恢复推送不被静默）；settings 页新增规则表（拖拽排序、不露 priority、suppress 归「例外」）与模拟器；通知详情加投递原因折叠。以下为剩余阶段。
@@ -97,24 +99,24 @@
 - [x] **P3 静默管理 UI（已落地，2026-11-13）**：settings 页静默窗口卡片——列表（生效中/待生效/已结束）、新建（严重度/阶段/通知键 matcher + 结束时间 + 备注）、立即结束、删除；条件留空即静默全部。后端窗口到期自动失效，无需定时任务。
 - [ ] **P3 inhibition（暂缓，条件触发）**：抑制需要源告警可终止——`NotificationAlert` 目前只在 `notify()` 时改写 `state`，无 TTL / 自动 resolved，抑制会因源告警悬挂而永久生效。前置条件：alert 状态机补齐过期与自动 resolved 后再按 ADR-063 落地独立实体 `NotificationInhibition`（不复用 `NotificationDeliveryRule`，该表语义为「有序、priority、参与裁决」）。
 - [x] **github 模块漂移（非本轮引入）** — **fixed（2026-11-14 核验）**：registry `e976d46 feat(github): fail fast on foreign targets and surface 403 permissions` 已把 `GitHubPermissionError` / `probeProvisioningTarget` 等宿主改动回写（在 `origin/dev`），消费仓 `newbie-modules.json` 的 github `sourceCommit` 已 pin 到 `e976d46`；`diff -rq` 零差异，`newbie modules apply --check` 绿（registry `1ab63d8` 下复核）。
-- [ ] **staging 的 GitHub Actions 一键部署仍不可用（2026-11-20）**：`nightwatch-prod-github-ci` 的信任只含 `nightwatch-backend|frontend:ref:refs/heads/main`，`secrets-read` 只覆盖 `nightwatch/prod/*`；`deploy-staging.yml` 从 dev dispatch 会在 AssumeRoleWithWebIdentity 被拒。打通需在 `deploy/aws/stack.yml` 加 dev 分支与 `nightwatch/staging/*` 并更新 prod 栈——因 prod 栈更新会替换实例（AMI 参数动态解析），未经用户批准不动。当前 staging 走"本地 build → 推 `:staging` → SSM 手工 deploy.sh"。
+- [x] **staging 的 GitHub Actions 一键部署仍不可用（2026-11-20）** — **已不成立（2026-12-22 审计）**：`deploy-staging.yml` 现为纯 `workflow_dispatch`（输入 `sha` + 可选前端提交），OIDC 信任与 `nightwatch/staging/*` 读取已随 `shared.yml` 栈更新落地；2026-12-21 首轮 staging release + apply 全绿（release `5832fadb…`，站点 200）。
 
 ## ADR-056 M1 收尾（2026-11-21）
 
 - [x] **registry `api-client` 与模板 `src/lib/api-client/**` 双通道归属** — **fixed（M2，2026-11-21）**：删除 registry `api-client` 项，`auth` 的 `registryDependencies` 同步移除；`template update` 的重叠检测改为 `assetCoversPath` 最长前缀/glob 判定，registry 具体文件落在 framework 子树即报错。顺带退场与框架重复的 `app-shell` / `chart` / `page-header`。
-- [ ] **基线新鲜度门禁随发布生效**：`syncTemplateBaseline` 已让模板仓 `template update --check` 校验 `.fewbie/framework.json` 是否过期，但 fewbie-starter 的 `check:template` 跑的是已发布 CLI；新版发布后需确认 fewbie-starter CI 真正拦截过期基线（现状只验证 registry 完备）。
+- [x] **基线新鲜度门禁随发布生效** — **VERIFIED（2026-12-22）**：`syncTemplateBaseline` 已在已发布 CLI 内（fewbie-starter 实装 `@devbie/fewbie-cli` 1.21.1 的 `dist/commands/template/update.js` 含 `is stale (` 分支），fewbie-starter 的 `check:template` 就是 `fewbie template update --check --template-path .`，因此过期基线在 CI 直接失败，无需另加门禁。
 
 ## ADR-056 M2 遗留（2026-11-21）
 
 - [x] **api-client 测试回填模板（2026-11-22，R83-19）**：原决定因 vitest + axios-mock-adapter 与模板 node:test 双 runner 而搁置；改为直接用 node:test 写在 `src/framework/api-client/*.test.ts`（protocol / failure / session-store / refresh-exchange，axios 走 adapter 注入替身），与 `npm test` 同栈；放在 `src/framework/**` 是为了避开宿主对 `src/lib/api-client/*.test.ts` 的 vitest 扫描。（2026-11-26：该规避性做法由 ADR-081 推翻，运行器统一为 vitest；迁移见「ADR-081 落地交付项」。）
-- [ ] **`text-[13px]` 类任意字号门禁（R83-15 残留）**：R3 已拦任意色值与未定义 palette、R6 已拦任意 radius；nightwatch 仍有约 40 处亚刻度字号（`text-[10px]` / `text-[0.8125rem]` 等）依赖，需先在 framework theme 增补 micro-typography token（如 `text-2xs`）并迁移宿主，才能把 `text-\[` 纳入 OFF_SCALE。
+- [ ] **`text-[13px]` 类任意字号门禁（R83-15 残留）**：R3 已拦任意色值与未定义 palette、R6 已拦任意 radius；nightwatch-frontend 2026-12-22 实测仍有 21 处 `text-[<数字>px|rem]`（10 个文件，含容器内已装模块副本），需先在 framework theme 增补 micro-typography token（如 `text-2xs`）并迁移宿主，才能把 `text-\[` 纳入 OFF_SCALE。
 - [ ] **`use-session-bootstrap` / `use-sign-out` 未落框架**：两者依赖宿主的登录路径、登出接口与响应字段，随 `auth` registry 项在宿主实现；框架只保留 `src/lib/api-client/**` 的通用会话能力。
 
 ## ADR-056 M3 遗留（2026-11-21）
 
 - [x] **`.github/**` 仍为 host 所有权**：R12 的 ADR 门禁与结构检查步骤只加在 fewbie-starter 自身 CI；宿主（含 nightwatch-frontend）不会通过 `template update` 获得。**（2026-11-26 已落地）** 结构门禁已由两宿手工接入（nightwatch `0e7a3fde`、crewbie `6da7247`，含 crewbie 的类型与模块门禁）；`check:framework-adr` 仍只在 fewbie-starter 运行——框架文件由模板下发、不得在宿主手改，ADR 属于 starter 仓，宿主无需该门禁。
 - [ ] **R12 的「版本号/changelog」未自动化**：当前只校验框架路径变更必须带 `.trae/documents/decisions/` 下的 ADR；版本递增仍靠发布清单人工执行。
-- [ ] **宿主 `package.json` 不会拿到 npm script 别名**：`scripts/**` 随模板下发（nwf 已有 6 个 mjs），但 `package.json` 是 host 所有权；M4 迁移已完成，`check:structure` / `check:framework-adr` 别名仍未补入宿主脚本，因此宿主 CI 实际不跑这两个门禁。
+- [x] **宿主 `package.json` 不会拿到 npm script 别名** — **部分关闭（2026-12-22 审计）**：nightwatch-frontend 已有 `check:structure`（`check:page-contract`/`layout-shell`/`primitives`/`routes` 组合）并在 `ci.yml:42` 执行；`check:framework-adr` 按设计不下发宿主（框架文件由模板下发、ADR 属 starter 仓）。剩余只有 crewbie 两宿，随「crewbie 不在工作区」的条目一起跟踪。
 
 ## fewbie 终极状态落地（2026-11-21）
 
@@ -167,10 +169,10 @@
 
 > 决策正文见 `.trae/documents/decisions/ADR-081-test-runner-unification-vitest.md`。全生态统一 vitest；推翻 R83-19 的规避性做法。
 
-- [ ] **fewbie-starter 迁移**：新增 `vitest.config.mts`（`environment: "jsdom"`，include 覆盖 `src/**/*.test.{ts,tsx}` 与 `scripts/**/*.test.mjs`）；13 个测试文件 `node:test` → `vitest`；`mock.module` → `vi.mock`；删 `src/fewbie/framework/__tests__/dom.ts`；`npm test` 改 `vitest run`；`tsx` 评估退场。
-- [ ] **nightwatch-frontend 跟随**：删 `vitest.config.mts` 的 `exclude: ["src/fewbie/framework/**"]`；把宿主层 `src/lib/api-client/*.test.ts`（1016 行）搬入框架层 `src/fewbie/framework/api-client/` 并删宿主副本；`fewbie template update` 后全量回归。
-- [ ] **crewbie-console-frontend 跟随**：删 `exclude` 与模板残留 `src/smoke.test.ts`（或改写为有效用例）；补 `vitest` 进 devDependencies 与 `npm test` 脚本。
-- [ ] **回归门禁**（迁移完成判据）：逐仓迁移前后用例数与断言数一致（命令取证）；四仓 `npm test` / `lint` / `build` 全绿；`fewbie template update --check` 在 nightwatch-frontend 与 crewbie-console-frontend 通过；阴性对照——框架测试改错一个断言，两个宿主 `npm test` 必须同时变红。
+- [x] **fewbie-starter 迁移** — **done（2026-12-22 审计）**：`7d9cad8 test(template): unify the ecosystem on vitest (ADR-081)`；`vitest.config.mts` 在位、`"test": "vitest run"`、`node:test` 残留 0 处。
+- [x] **nightwatch-frontend 跟随** — **done（2026-12-22 审计）**：`7b72edc8 test(shell): run framework tests under vitest and drop the host api-client copies (ADR-081)`；`vitest.config.mts` 已无 `exclude`，测试位于 `src/fewbie/framework/api-client/*.test.ts`，宿主 `src/lib/api-client/*.test.ts` 已删。
+- [ ] **crewbie-console-frontend 跟随**：删 `exclude` 与模板残留 `src/smoke.test.ts`（或改写为有效用例）；补 `vitest` 进 devDependencies 与 `npm test` 脚本。该仓不在工作区，随 crewbie 组一起跟踪。
+- [ ] **回归门禁**（迁移完成判据）：逐仓迁移前后用例数与断言数一致（命令取证）；四仓 `npm test` / `lint` / `build` 全绿；`fewbie template update --check` 在 nightwatch-frontend 与 crewbie-console-frontend 通过；阴性对照——框架测试改错一个断言，两个宿主 `npm test` 必须同时变红。**2026-12-22 现状**：fewbie-starter 与 nightwatch-frontend 两仓已在各自 CI 内跑 vitest；剩余判据只能在 crewbie 迁移后一次做完。
 
 ## Round 108 修复计划（2026-11-26，评审报告 round108）
 
@@ -217,7 +219,7 @@
 - [x] **newbie-starter dev → main**：模板漂移门读 main，PR #85 已合并（main `8177b5bf`），宿主 CI 的 `template update --check` 随之为绿。2026-12-17 完成。
 - [x] **staging 代际迁移演练**：按 ADR-092 补记的六步在 staging 完成——旧代 `deploy.sh` 直接发第一次失败于 `invalid reference format`（`deploy.sh:57`），升级脚本与资产、修正私有区两条镜像引用后，以四条 digest 跑无参 `deploy.sh` 收敛成功（写回四条键、plan/report/`deploy-events.jsonl` 齐全、退出码 0），再模拟前端侧单键注入得到 `no service changes`。2026-12-17 完成。
 - [x] **prod 代际迁移**：按 ADR-092 补记六步在 prod（`i-04efc5d5a3bcd2fe1`）完成。合并 PR #84（main `99f19e81`）后第一次 `Deploy main` 在 `deploy.sh:57` 失败于 `invalid reference format`（旧代插值 + 完整引用，容器未变）；备份 `/root/pre-adr092-20261217T164320Z`、升脚本、抽资产、修私有区两条镜像引用后，四条 digest 无参收敛退出码 0（写回四键、plan/report/`deploy-events.jsonl` 齐全，`/api/health/live` 200）；再 dispatch `Deploy main` 全绿，写回只动 backend / web-scanner / penetration-runner 三条键，`frontendImageTag` 未被动过。2026-12-17 完成。
-- [ ] **nightwatch-frontend dev → main（ADR-092 前端半）**：PR #64 已建（`deploy.yml` / `deploy-staging.yml` 改无参收敛 + `FRONTEND_IMAGE_TAG` 注入 digest + 通知转 plan/report + 诊断读 `deploy-events.jsonl`），该仓不在五仓自动合并范围，待用户合并后再跑一次前端 staging 发布取证。
+- [x] **nightwatch-frontend dev → main（ADR-092 前端半）** — **已合并（2026-12-22 审计）**：PR #64 已合入 `origin/main`（`27e52a4c`）；前端此后只做构建与打标签，生产前端随 backend 的 prod bundle 上线（ADR-098）。
 
 ### ADR-093 落地（数据存储归资源，2026-12-19 定稿）
 
@@ -240,7 +242,7 @@
 
 ### ADR-091 / newbie-cli 1.24.0 收尾
 
-- [ ] **生产网络切换窗口**：两宿主开发栈已迁到 compose 默认网络；生产仍是 `<APP_NAME>_nwb`。下次部署时 `up -d` 会新建 `<APP_NAME>_default` 并重建全部容器，属计划内重启，需指定窗口。
+- [ ] **生产网络切换窗口**：两宿主开发栈已迁到 compose 默认网络；生产原为 `<APP_NAME>_nwb`。**2026-12-22 降级**：ADR-092/098 之后实例只按一份 `compose.yml` 收敛、容器已整体重建（staging 实测只剩 `nightwatch_default`），生产大概率同步完成——下一次部署窗口用 `docker network ls` 核对一次即可删除本条。
 - [ ] **审计豁免登记**：`npm audit --omit=dev` 在 `@devbie/newbie` 上留 2 个 moderate（`dot-object` → 旧版 `glob`，绝对 ignore 模式在路径含大括号时被绕过）。修复只能把 `dot-object` 降到 0.8.1（major 降级、API 不同），按"依赖 major 默认不做"豁免；该包用于对象路径展开而非文件遍历，不受此缺陷影响。
 - [x] **宿主 git 全局代理**：`http.proxy=127.0.0.1:7897` 保留——GitHub 通路依赖 Clash，节点存活是前置条件，不是可移除的负担。故障时按 runbook「网络与代理」一节的顺序诊断（先测节点，不要先怀疑代理配置）。
 
@@ -256,17 +258,17 @@
 
 - [x] **nightwatch-frontend 并入同一次发布**（2026-12-21 完成）：`deploy-staging.yml` 只留"校验 sha 在 dev + CI 过 → 构建推 `<sha>` / `staging`"，`deploy.yml` 只留"provenance + staging 门（改读 staging 记录的 `frontendSha`）→ 构建推 `<sha>` / `<PR head>` / `prod`"；两条都删掉 SSM 下发、SSM 等待、健康检查与飞书通知，`staging-verified` 与 `/nightwatch/staging/release` 的唯一写者回到 backend 的 apply。
 - [x] **prod 前端镜像抢标签**（2026-12-21 收口）：口径定为"release 解析本环境的镜像 tag（`prod` / `staging`），再用镜像的 tag 集合证明它是期望 commit"——staging 构建打 `<sha>`+`staging`，prod 构建打 `<main sha>`+`<PR head>`+`prod`；backend `38da5f8f` 两条流水线都改为按环境 tag 解析并校验 tag 集合，构建未跑完就发 release 会 fail-closed 并点名镜像实际的构建来源。镜像 tag 用短词、环境身份与 SSM 参数仍用 `production`。
-- [ ] **引擎镜像注入进 bundle**：`PENETRATION_TESTING_{NUCLEI,ZAP,SSLYZE,SQLMAP}_IMAGE` 的部署期注入（nightwatch-backend ADR-094）落地时，注入点必须写进 `release.json`——ADR-098 之后只有 bundle 一处口径，不再需要 plan/apply 双写对齐。
+- [x] **引擎镜像注入进 bundle** — **done（2026-12-22 审计）**：`ReleaseFacts.runtimeImages`（`packages/deploy-stack/src/environment.ts`）由 `assembleRelease` 校验 pin，渲染层写 `runtime-images.json`（`render-environment.ts`），`resolveRuntimeImage` 从 bundle 取值；nightwatch-backend 的六条 `runtimeImages:` 与 runner 挂载已在 2026-12-21 落地并经 staging 实测。
 - [ ] **平台阶段（ADR-094 B 案，按 ADR-098 口径）**：飞书卡片按钮 → 网关 → `workflow_dispatch`，输入收窄为 `environment` / `releaseId`（`planId`、`sha` 随 ADR-098 退役）。
 - [x] **`@devbie/deploy-stack` 1.2.0 与 `@devbie/newbie-cli` 1.30.1 已发版**（2026-12-21）：bundle 契约与 `newbie deploy-stack release` 上架，`latest` 与 tarball 均验证可下载；`newbie-starter` 已锁 1.30.1 + deploy-stack 1.2.0。宿主流水线切换仍待下面的实例侧条目与 nightwatch 条目。
 - [x] **实例侧按 ADR-098 待办 3 收窄**（2026-12-21 完成）：`newbie-starter` 的 `deploy.sh` 只剩 `--observe` / `--apply <releaseId>`（取回 bundle 为 apply 第一步），`deployed.json` 加 `container` / `secretDigest` 去掉 `artifacts`，`events.jsonl` 记 `kind`（`apply` / `replay` / `rollback`，R114-08）；桶名走 secret 的 `RELEASE_BUCKET`，实例 `env.config.json` 增必填 `approvalRequired`。契约细节见 ADR-098 更新记录。
 - [x] **nightwatch-backend 的 CLI 已升到 `^1.30.1` 并重生成锁**（2026-12-21，`9b2f6e7a`）：随待办 4 的流水线改写一并完成，模板同步带走 `deploy/scripts/*.sh` 的新两动词面。
-- [x] **`@devbie/deploy-stack` 1.4.0 与 `@devbie/newbie-cli` 1.31.0 已发版（ADR-100 框架侧）**（2026-12-22）：新增 `imageReferenceFromIndex` / `parseImagePlatform` / `isImageReference` 与 `newbie deploy-stack image-reference`（索引 JSON 走 stdin，参数 `--repository` / `--platform`），渲染层与 `assembleRelease` 拒绝非 `<repository>@sha256:<64 hex>` 的引用；两包 49 + 274 测试全绿，`latest` 与两个 tarball 均验证可下载；`newbie-starter` dev 已锁 CLI 1.31.0 + deploy-stack 1.4.0。宿主侧（两条流水线取索引、`Dockerfile` 白名单、两次实测）属 ADR-100 阶段 2–5，尚未开始。
+- [x] **`@devbie/deploy-stack` 1.4.0 与 `@devbie/newbie-cli` 1.31.0 已发版（ADR-100 框架侧）**（2026-12-22）：新增 `imageReferenceFromIndex` / `parseImagePlatform` / `isImageReference` 与 `newbie deploy-stack image-reference`（索引 JSON 走 stdin，参数 `--repository` / `--platform`），渲染层与 `assembleRelease` 拒绝非 `<repository>@sha256:<64 hex>` 的引用；两包 49 + 274 测试全绿，`latest` 与两个 tarball 均验证可下载；`newbie-starter` dev 已锁 CLI 1.31.0 + deploy-stack 1.4.0。**宿主侧（ADR-100 阶段 2–5）同日完成**：nightwatch-backend `6ef68bf7`（两条流水线取索引换算、`Dockerfile` 白名单、`.dockerignore` 兜底），A2/A3/A4 三次实测已取证（文档-only 提交得同一 `releaseId`、apply 判 replay；真实代码改动换摘要并重建）。
 
 ## 表化阶段 1 的实例侧落地（2026-12-21 入账，ADR-096 D5/D11）
 
-- [ ] **`@devbie/newbie-cli` 下次发版携带模板登记收缩**（2026-12-21 核对结论）：源码 `TEMPLATE_FILES` 已收缩为 35 条（删去 `deploy/compose.{framework,application,datastores}.yml`、`deploy/Caddyfile.tmpl`、`deploy/scripts/{start,render-env}.sh`），但已发布的 1.30.1 仍是 41 条。核对代码后确认**不阻塞宿主升级**：`planTemplateUpdate` 遇到模板侧缺失的文件直接 `continue`，陈旧登记无副作用，发版仅为清理，随下一次常规 `newbie-cli` 发布带上。宿主升级模板的真正门槛是登记的**新增**项（`deploy/stack.yml`、`deploy/stack.schema.json`），`nightwatch-backend` 仍锁 1.27.0，须在待办 4 升到 `^1.30.1`。
-- [ ] **`requires.resources` 的行校验已落地、随下次发版生效**（2026-12-21）：`core/datastore-compose.ts` 已删除，改为读 `deploy/stack.yml` 的同名行并要求 `backupEngine`（ADR-096 更新记录「doctor 的数据存储校验改读声明行」）；已发布的 1.30.1 仍在扫 `compose.datastores.yml`，宿主升级到下一次 `newbie-cli` 时才切换口径。
+- [ ] **`@devbie/newbie-cli` 下次发版携带模板登记收缩**（2026-12-21 核对结论，2026-12-22 复核）：源码 `TEMPLATE_FILES` 已收缩为 35 条（删去 `deploy/compose.{framework,application,datastores}.yml`、`deploy/Caddyfile.tmpl`、`deploy/scripts/{start,render-env}.sh`），但已发布的 1.30.1 / 1.31.0 仍是 41 条。核对代码后确认**不阻塞宿主升级**：`planTemplateUpdate` 遇到模板侧缺失的文件直接 `continue`，陈旧登记无副作用，发版仅为清理，随下一次常规 `newbie-cli` 发布带上。宿主升级模板的真正门槛是登记的**新增**项（`deploy/stack.yml`、`deploy/stack.schema.json`），nightwatch-backend 已锁 `^1.31.0`，不再阻塞。
+- [ ] **`requires.resources` 的行校验已落地、随下次发版生效**（2026-12-21）：`core/datastore-compose.ts` 已删除，改为读 `deploy/stack.yml` 的同名行并要求 `backupEngine`（`core/datastore-rows.ts`；ADR-096 更新记录「doctor 的数据存储校验改读声明行」）；nightwatch-backend 现锁 `^1.31.0`，需确认该版本是否已带新口径——若仍是旧扫描，宿主在下一次 `newbie-cli` 发版后才会切换。
 - [x] **`backup.sh` 的 clickhouse 工具容器**（2026-12-21 修复）：改为一律 `docker run --rm --network <clickhouse 所在网络> --env-file <0600 临时文件> altinity/clickhouse-backup:2.8.1`，凭据不进 argv。staging 实测 `clickhouse: success 41.4 MB`，四引擎全绿。
 - [x] **prod 主机脚本已刷新**（2026-12-21）：`refresh_host_scripts` 不能自救——旧 `deploy.sh` 里没有它，所以第一台老主机只能靠 `bootstrap.sh` 从 `:<env>` 镜像解包。prod 上直接跑一次 `bootstrap.sh` 后脚本变为新版（`backup.sh` 13094 / `lib.sh` 42020 / `deploy.sh` 9379），随后 `./scripts/backup.sh` 四引擎全绿（`clickhouse 17.7 MB`）。之后每次 apply 自更新。
 - [ ] **待查的观测**：prod 上第一次重放 user-data（01:35Z）产出的仍是旧脚本，紧接着手动跑 `bootstrap.sh` 却拿到新版；同一个 tag、同一份 `docker cp` 逻辑。怀疑 ECR tag 传播或 retag 时序，未复现，记录下来以备后续再遇到时对比。
@@ -275,7 +277,7 @@
 - [x] **nightwatch 发布面迁移（ADR-098 待办 4）后端三条流水线**（2026-12-21，`9b2f6e7a`）：`deploy.yml` / `deploy-staging.yml` / `deploy-apply.yml` 改为 build → `release-facts.mjs` → `newbie deploy-stack release` → 归档 `releases/<releaseId>/` + `source.json` → 预览通知；apply 输入收窄为 `environment` + `releaseId`，成功后写 `/nightwatch/<identity>/release-id` 与 staging 记录（`releaseId` + 两个 sha）。
 - [x] **nightwatch 前端两条流水线并入同一次发布**（2026-12-21 完成，见上一条）：两条流水线只剩构建与打标签，生产前端只随 backend 的 prod bundle 上线。
 - [x] **栈批次（前置，必须在第一次 apply 之前）文件侧完成**（2026-12-21，nightwatch-backend `09f08ace`）：`deploy/aws/environment.yml` 加 `ReleasesBucket`（90 天生命周期、版本化、输出 `ReleasesBucketName`）+ 实例角色 `s3:ListBucket`/`GetObject` on 该桶 + `ssm:GetParameter` on `/nightwatch/<identity>/release-id`；新增 `Mappings.EnvironmentIdentity`（`prod → production`），`BackupFailureAlarm` 的 Environment 维度改走映射；UserData 的 `env.config.json` 换成脚本要求的五键形态（`appName`/`environment`/`approvalRequired: true`，去掉 `siteDomain`/`acmeEmail`——Caddyfile 已随 bundle 下发），`bootstrap.sh` 去掉 `start.sh`，改为「`deployed.json.releaseId` → 回落 SSM 参数 → 都没有则 exit 0」，apply 失败只告警不失败（否则 create-stack 回滚）。`deploy/aws/shared.yml` 两个 deployer 各加 `release-bundle` 策略（桶 `ListBucket`/`GetObject`/`PutObject` + `ssm:PutParameter` on `release-id`）。`validate-template` 两份均通过，`newbie deploy-stack render --dry-run`（staging）通过。
-- [ ] **`db-seed` 行的 reporter token 与 §9.4 口径修正**（2026-12-21，nightwatch-backend `09f08ace`）：五个 token（`MODULE_HUB_TOKEN`/`HEALTH_TOKEN`/`HEARTBEAT_TOKEN`/`BACKEND_MONITOR_TOKEN`/`FRONTEND_MONITOR_TOKEN`）的读者是 `db-seed` 的 `convergeReporter`，不是 `backend`；三个 `*_ENDPOINT` 在本仓无读者（是平台写进被管应用的输出），不补任何行。详见设计文档 §9.6。
+- [x] **`db-seed` 行的 reporter token 与 §9.4 口径修正** — **done（2026-12-22 审计）**：设计文档已补 §9.6（五个 token 的读者是 `db-seed` 的 `convergeReporter`，三个 `*_ENDPOINT` 在本仓无读者、不补行），`deploy/stack.yml` 的 `db-seed` 行已声明五个 token 并在行内注明理由。
 - [x] **栈更新已执行并实测出替换口径**（2026-12-21）：三个栈 `UPDATE_COMPLETE`；`NightwatchInstance` 是**原地更新**（staging `i-056eaa2ebfd32f8d1`、prod `i-04efc5d5a3bcd2fe1` 前后一致），所以 `environment.yml` 注释与设计文档 §9.1"UserData 变更替换实例"的说法已更正。两个发布桶已建（`nightwatch-{staging,prod}-release-067174804713-us-east-1`），两个 deployer 角色的 `release-bundle` 策略已验证。
 - [x] **staging user-data 已重放**（2026-12-21，`63debc21` 之后）：首次重放在 `provision.sh` 处失败——`bootstrap.sh` 是独立进程，user-data 外层的 `APP_NAME` 没 export，`provision.sh ""` 直接用法报错；改为从 `deploy.config.json` 读 `appName` 并加缺失校验。二次重放 `Success`，实测盘上 `env.config.json` 已是五键、`scripts/deploy.sh` 为新版（含 `--observe`），旧栈容器全部 healthy。
 - [x] **发布面两处真实缺口（首轮 release/apply 暴露）**：
