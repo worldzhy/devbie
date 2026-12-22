@@ -160,10 +160,10 @@ bundle 增加一个恒等成员 `members.json`（固定文件名、固定位置�
 
 ## 待办（按序）
 
-1. devbie：`members.json` 契约、`releaseId` 算法、预览口径，发版。
-2. newbie-starter：`deploy.sh` / `lib.sh` 验签改造（清单驱动）+ `host-scripts` 取回与 re-exec、发布侧打包上传、`bootstrap.sh` 写 `boot.json` + 指标、测试改写。
-3. nightwatch：`boot-failure` 告警、`host-scripts/` 写权限与参数、apply 作业读 `boot.json`、runbook §4.2 收敛、过渡条目。
-4. 取证：在一台重建实例上按 D6 六条判据走一遍，其中两条必须做对照——"bundle 多一个成员但主机脚本不动"能正常 apply；"四成员代际主机遇到五成员 bundle"由 `host-scripts` 自动刷新而不再报摘要不匹配。
+1. ~~devbie：`members.json` 契约、`releaseId` 算法、预览口径，发版。~~ 完成（`deploy-stack 1.6.0` / `newbie-cli 1.33.0` 已发布）。
+2. ~~newbie-starter：`deploy.sh` / `lib.sh` 验签改造（清单驱动）+ `host-scripts` 取回与 re-exec、测试改写。~~ 完成（模板 `deploy/scripts` 经 `newbie template update` 同步进宿主，与模板逐字节相同）。
+3. ~~nightwatch：`boot-failure` 告警与角色权限（模板已改，**change set 未执行**）、发布侧归档主机脚本、apply 作业读 `boot.json`、runbook §4.2 收敛与命名约定。~~ 代码完成，基础设施待执行。
+4. 取证：在一台重建实例上按 D6 六条判据走一遍，其中两条必须做对照——"bundle 多一个成员但主机脚本不动"能正常 apply；"五成员代际主机遇到六成员 bundle"由 `host-scripts` 自动刷新而不再报摘要不匹配。
 
 ## 更新记录
 
