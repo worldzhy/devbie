@@ -20,8 +20,14 @@ RUN apt-get update \
         ripgrep \
     && rm -rf /var/lib/apt/lists/*
 
-# package managers resolve through corepack using each repository's
-# packageManager field, so pnpm versions are not pinned in the image.
+# corepack provides the pnpm / yarn shims; npm is not shimmed and is pinned
+# below instead.
 RUN corepack enable
+
+# Local builds must agree with release builds about dependency lifecycle
+# scripts. The release images (node:24.13.0) bundle npm 11.6.2, while npm
+# 11.21+ silently skips dependency install scripts unless they are approved;
+# pinning the same version here keeps one semantic across every surface.
+RUN npm install -g npm@11.6.2 && npm --version
 
 WORKDIR /workspace

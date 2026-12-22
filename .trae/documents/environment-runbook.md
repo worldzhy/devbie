@@ -43,7 +43,7 @@ GitHub、npm registry 与容器出口全部经 Clash（`127.0.0.1:7897`，进程
 
 ### 镜像
 
-- 唯一 Node 工具链镜像是 `devbie-node:24`，定义在 `images/node/Dockerfile`（`node:24-bookworm-slim` + git / curl / jq / ripgrep，`corepack enable`，353 MB），重建：`docker build -t devbie-node:24 images/node`。
+- 唯一 Node 工具链镜像是 `devbie-node:24`，定义在 `images/node/Dockerfile`（`node:24-bookworm-slim` + git / curl / jq / ripgrep，`corepack enable`，npm 钉 `11.6.2`，398 MB），重建：`docker build -t devbie-node:24 images/node`。npm 必须与发布镜像（`node:24.13.0` 自带 11.6.2）同一版本：npm 11.21 起会静默跳过依赖的安装脚本，版本不同会让"本地装出来的树"与"发布构建装出来的树"语义分叉。镜像重建后只有**重建**各项目 `-shell` 容器才会生效，已在运行的容器继续用旧镜像。
 - 项目依赖不进共享镜像，一律装在各项目自己的 `node_modules` 卷里。
 - 数据存储镜像按 nightwatch 生产口径固定：`postgres:16-alpine`、`clickhouse/clickhouse-server:26.8-alpine`、`mongo:8`、`redis:8-alpine`；禁止用 `:latest`。
 - 一次性命令行走官方镜像临时容器；需要 node 时用 `devbie-node:24`，不再用 `node:24-alpine` / `node:22-*` / `worldzhy/node` / `crewbie-node`。
