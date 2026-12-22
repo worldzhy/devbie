@@ -7,7 +7,7 @@
 
 ## 当前状态（2026-12-22 关闭式审计）
 
-- **主线在途**：ADR-100 框架侧已发版（deploy-stack 1.4.0 / newbie-cli 1.31.0），宿主侧阶段 2–5 已落地并取证（nightwatch-backend `6ef68bf7`，A2–A4），`requires.resources` 行校验也已随 1.31.0 生效；仍在等发版的是「模板登记 41→35 收缩」与「registry 快照补 notification-center 3.0.0」。
+- **主线在途**：ADR-100 框架侧已发版（deploy-stack 1.4.0 / newbie-cli 1.31.0），宿主侧阶段 2–5 已落地并取证（nightwatch-backend `6ef68bf7`，A2–A4），`requires.resources` 行校验也已随 1.31.0 生效。发版窗口（2026-12-22）已收口两条遗留：已发布的 `newbie-cli` 1.31.0 经 tarball 取证 `TEMPLATE_FILES` 已是 35 条（**此前「已发布物仍是 41 条」的判断不成立**，收缩提交 `954015df` 早于 1.31.0 的发版提交 `57dc6e19`），无需补发；`fewbie-cli` 1.22.3 已用 `registry:sync` 重生成快照，携带 notification-center 3.0.0（devbie `d2ffd762`，fewbie-starter 已锁 `^1.22.3`）。
 - **需决策**：组三能力上收（StateSurface / R108-05/06/07/09，每个都要求先出 ADR）。
 - **条件触发**：inhibition、infra runner、crewbie 相关（仓不在工作区）、严格 CSP、`text-[…]` 门禁。
 
@@ -250,10 +250,6 @@
 
 - [ ] **mongoose 7 → 9**：`npm audit --omit=dev --workspaces` 报 `mongodb`（`>=3.3.3 <7.8.0`）与 `mongoose`（`5.7.6 - 9.11.4`）两条 critical，属 SRV 校验缺陷（可把数据库流量重定向到域名外）。当前 `@devbie/newbie-mongo` 装 `mongoose@7.8.17`（`mongodb@5.9.2`）。发 `@devbie/newbie-cli@1.27.0` 时按"依赖 major 默认不做"豁免（宿主 `MONGO_URL` 是栈内直连、无 SRV），条目已登记在 `RELEASE_CHECKLIST.md`。修复动作：bump mongoose 到 >= 9.11.5 并核对 `@nestjs/mongoose@12` 支持范围（或评估改用原生 `mongodb` 驱动），落地后撤掉该豁免条目。
 
-## fewbie registry 快照待重生成（2026-12-20 入账）
-
-- [ ] **`registry:sync` 补 notification-center 3.0.0**：fewbie-modules dev 已到 `f204388`（`notification-center` 契约 3.0.0：删 `status`/`sourceType`/`alertCenterPath`/`openAlertCenter`，加 `isRecovered`/`resolveSecondaryAction`/`error` 态/`loadFailed`/`retry`；随后 P3 清理：无效时间戳回落 `—`、共享 60s 心跳、删死 hook `useOptionalNotificationPresentation`、投递原因失败上报）。devbie 内 `packages/fewbie-cli/registry/**` 快照仍是旧版；下一次发 `@devbie/fewbie-cli` 时按 `RELEASE_CHECKLIST.md` 用 `registry:sync` 重生成，并同步 `test/modules.test.ts` 的快照断言（不要手改快照）。两个宿主已各自升级：nightwatch-frontend `c7dfdf04`、crewbie-web `aa6aba5`。
-
 ## 发布两段式（ADR-095）后续（2026-12-20 入账；2026-12-21 起以 ADR-098 为口径）
 
 - [x] **nightwatch-frontend 并入同一次发布**（2026-12-21 完成）：`deploy-staging.yml` 只留"校验 sha 在 dev + CI 过 → 构建推 `<sha>` / `staging`"，`deploy.yml` 只留"provenance + staging 门（改读 staging 记录的 `frontendSha`）→ 构建推 `<sha>` / `<PR head>` / `prod`"；两条都删掉 SSM 下发、SSM 等待、健康检查与飞书通知，`staging-verified` 与 `/nightwatch/staging/release` 的唯一写者回到 backend 的 apply。
@@ -267,7 +263,7 @@
 
 ## 表化阶段 1 的实例侧落地（2026-12-21 入账，ADR-096 D5/D11）
 
-- [ ] **`@devbie/newbie-cli` 下次发版携带模板登记收缩**（2026-12-21 核对结论，2026-12-22 复核）：源码 `TEMPLATE_FILES` 已收缩为 35 条（删去 `deploy/compose.{framework,application,datastores}.yml`、`deploy/Caddyfile.tmpl`、`deploy/scripts/{start,render-env}.sh`），但已发布的 1.30.1 / 1.31.0 仍是 41 条。核对代码后确认**不阻塞宿主升级**：`planTemplateUpdate` 遇到模板侧缺失的文件直接 `continue`，陈旧登记无副作用，发版仅为清理，随下一次常规 `newbie-cli` 发布带上。宿主升级模板的真正门槛是登记的**新增**项（`deploy/stack.yml`、`deploy/stack.schema.json`），nightwatch-backend 已锁 `^1.31.0`，不再阻塞。
+- [x] **`@devbie/newbie-cli` 模板登记收缩已是既成事实** — **done（2026-12-22）**：原判断「已发布的 1.30.1 / 1.31.0 仍是 41 条」经 1.31.0 tarball 复核不成立（`dist/core/template-update.js` 为 35 条），收缩提交 `954015df` 早于发版提交 `57dc6e19`，因此不需要为清理另发一版。
 - [x] **`requires.resources` 的行校验已落地、随下次发版生效** — **done（2026-12-22）**：已发布的 1.31.0 就带新口径（`newbie-starter` 实装 `dist/core/datastore-rows.js`，源码里 `requires.resources is not supported` 的旧告警已不存在）；nightwatch-backend 重装到 1.31.0 后 `npx newbie doctor` 0 error、启动日志零条该告警。
 - [x] **`backup.sh` 的 clickhouse 工具容器**（2026-12-21 修复）：改为一律 `docker run --rm --network <clickhouse 所在网络> --env-file <0600 临时文件> altinity/clickhouse-backup:2.8.1`，凭据不进 argv。staging 实测 `clickhouse: success 41.4 MB`，四引擎全绿。
 - [x] **prod 主机脚本已刷新**（2026-12-21）：`refresh_host_scripts` 不能自救——旧 `deploy.sh` 里没有它，所以第一台老主机只能靠 `bootstrap.sh` 从 `:<env>` 镜像解包。prod 上直接跑一次 `bootstrap.sh` 后脚本变为新版（`backup.sh` 13094 / `lib.sh` 42020 / `deploy.sh` 9379），随后 `./scripts/backup.sh` 四引擎全绿（`clickhouse 17.7 MB`）。之后每次 apply 自更新。
