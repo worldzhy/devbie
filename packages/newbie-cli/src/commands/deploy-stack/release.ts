@@ -3,12 +3,14 @@ import path from "node:path";
 import { CliError } from "@devbie/cli-kit";
 import {
   assembleRelease,
+  BUNDLE_MEMBERS_PATH,
   computeReleaseId,
   previewRelease,
   RELEASE_MANIFEST_PATH,
-  RELEASE_MEMBER_PATHS,
   RELEASE_SCHEMA_VERSION,
   validateDeclaration,
+  verifyBundle,
+  type BundleMembers,
   type ReleaseBundle,
   type ReleaseManifest,
   type RenderedFile,
@@ -89,19 +91,48 @@ export async function runDeployStackRelease(options: DeployStackReleaseOptions):
 /** Read a previous release bundle back; the archive is what the preview diffs against (ADR-098 D2). */
 async function readBundle(cwd: string, relative: string): Promise<ReleaseBundle> {
   const dir = path.resolve(cwd, relative);
-  const files: RenderedFile[] = [];
-  for (const member of RELEASE_MEMBER_PATHS) {
-    const content = await fs.readFile(path.join(dir, member), "utf8").catch(() => null);
-    if (content === null) {
-      throw new CliError(`${relative} is not a release bundle: ${member} is missing (ADR-098 D1).`);
-    }
-    files.push({ path: member, content });
+  const manifestText = await fs.readFile(path.join(dir, BUNDLE_MEMBERS_PATH), "utf8").catch(() => null);
+  if (manifestText === null) {
+    throw new CliError(
+      `${relative} is not a release bundle: ${BUNDLE_MEMBERS_PATH} is missing (ADR-101 D3). A bundle archived before ADR-101 carries the members without the file list and cannot be previewed against.`,
+    );
   }
 
-  const manifestText = files.find((file) => file.path === RELEASE_MANIFEST_PATH)?.content as string;
+  let bundleMembers: BundleMembers;
+  try {
+    bundleMembers = JSON.parse(manifestText) as BundleMembers;
+  } catch (error) {
+    throw new CliError(
+      `${relative}/${BUNDLE_MEMBERS_PATH} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
+  const files: RenderedFile[] = [];
+  for (const entry of bundleMembers.files ?? []) {
+    const content = await fs.readFile(path.join(dir, entry.path), "utf8").catch(() => null);
+    if (content !== null) files.push({ path: entry.path, content });
+  }
+
+  const issues = verifyBundle(bundleMembers, files);
+  if (issues.length > 0) {
+    throw new CliError(`${relative} is not a release bundle:\n${issues.map((issue) => `  - ${issue}`).join("\n")}`);
+  }
+
+  const releaseId = computeReleaseId(bundleMembers);
+  const named = path.basename(dir);
+  if (/^[0-9a-f]{64}$/.test(named) && named !== releaseId) {
+    throw new CliError(
+      `${relative} sits under ${named} but its ${BUNDLE_MEMBERS_PATH} hashes to ${releaseId}: the directory name and the bytes disagree (ADR-101 D3).`,
+    );
+  }
+
+  const releaseText = files.find((file) => file.path === RELEASE_MANIFEST_PATH)?.content;
+  if (releaseText === undefined) {
+    throw new CliError(`${relative} is not a release bundle: ${RELEASE_MANIFEST_PATH} is missing (ADR-098 D1).`);
+  }
   let manifest: ReleaseManifest;
   try {
-    manifest = JSON.parse(manifestText) as ReleaseManifest;
+    manifest = JSON.parse(releaseText) as ReleaseManifest;
   } catch (error) {
     throw new CliError(
       `${relative}/${RELEASE_MANIFEST_PATH} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
@@ -113,5 +144,5 @@ async function readBundle(cwd: string, relative: string): Promise<ReleaseBundle>
     );
   }
 
-  return { releaseId: computeReleaseId(files), environment: manifest.environment, manifest, files };
+  return { releaseId, environment: manifest.environment, manifest, bundleMembers, files };
 }

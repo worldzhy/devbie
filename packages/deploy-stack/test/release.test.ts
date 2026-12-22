@@ -8,12 +8,16 @@ import { parse as parseYaml } from "yaml";
 
 import {
   assembleRelease,
+  bundleMembersOf,
+  BUNDLE_MEMBERS_PATH,
   canonicalJson,
   computeReleaseId,
   previewRelease,
   RELEASE_MANIFEST_PATH,
   RELEASE_MEMBER_PATHS,
   validateDeclaration,
+  verifyBundle,
+  type BundleMembers,
   type EnvironmentIdentity,
   type ReleaseBundle,
   type ReleaseFacts,
@@ -70,26 +74,54 @@ function member(bundle: ReleaseBundle, name: string): string {
 }
 
 describe("assembleRelease", () => {
-  it("carries exactly the members of a bundle, sorted by path", () => {
+  it("carries exactly the members of a bundle plus the file list, sorted by path", () => {
     const bundle = assemble();
     assert.deepEqual(
       bundle.files.map((file) => file.path),
-      [...RELEASE_MEMBER_PATHS],
+      [...RELEASE_MEMBER_PATHS, BUNDLE_MEMBERS_PATH].sort(),
     );
     assert.equal(RELEASE_MEMBER_PATHS.length, 5);
     assert.equal(bundle.releaseId.length, 64);
   });
 
-  it("identifies the bundle under the members' own content", () => {
+  it("identifies the bundle by the digest of its own file list", () => {
     const bundle = assemble();
-    const members = bundle.files
-      .map((file) => ({ path: file.path, sha256: createHash("sha256").update(file.content, "utf8").digest("hex") }))
-      .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
-    const digest = createHash("sha256").update(canonicalJson(members), "utf8").digest("hex");
+    const written = JSON.parse(member(bundle, BUNDLE_MEMBERS_PATH)) as BundleMembers;
 
-    assert.equal(bundle.releaseId, digest);
+    // The instance recomputes `jq -S -c members.json | sha256sum`; the canonical
+    // form here is the same bytes (ADR-101 D3).
+    assert.deepEqual(written, bundle.bundleMembers);
+    assert.equal(bundle.releaseId, createHash("sha256").update(canonicalJson(written), "utf8").digest("hex"));
     assert.match(bundle.releaseId, /^[0-9a-f]{64}$/);
-    assert.equal(computeReleaseId([...bundle.files].reverse()), bundle.releaseId, "the id must not depend on order");
+
+    const content = bundle.files.filter((file) => file.path !== BUNDLE_MEMBERS_PATH);
+    assert.deepEqual(written.files, bundleMembersOf([...content].reverse()).files, "the list is sorted by path");
+    assert.equal(
+      written.files.every((entry) => /^[0-9a-f]{64}$/.test(entry.sha256)),
+      true,
+    );
+    assert.deepEqual(verifyBundle(written, bundle.files), []);
+  });
+
+  it("names the member whose bytes no longer match the file list", () => {
+    const bundle = assemble();
+    const tampered = bundle.files.map((file) =>
+      file.path === "compose.yml" ? { path: file.path, content: `${file.content}# tampered\n` } : file,
+    );
+
+    const issues = verifyBundle(bundle.bundleMembers, tampered);
+    assert.equal(issues.length, 1);
+    assert.match(issues[0], /^compose\.yml does not hash to the sha256/);
+    assert.notEqual(computeReleaseId(bundleMembersOf(tampered)), bundle.releaseId);
+  });
+
+  it("rejects a file list it does not know the version of", () => {
+    const bundle = assemble();
+    const unknown = { ...bundle.bundleMembers, schemaVersion: 99 } as unknown as BundleMembers;
+
+    const issues = verifyBundle(unknown, bundle.files);
+    assert.equal(issues.length, 1);
+    assert.match(issues[0], /schemaVersion 99/);
   });
 
   it("projects the compose image digests into the manifest", () => {
