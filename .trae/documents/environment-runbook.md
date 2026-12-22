@@ -174,6 +174,13 @@ gh workflow run deploy-apply.yml -f environment=staging -f planId=<64位> -f sha
 - **并发**：同一环境内 plan 与 apply 共用 concurrency group `<env>-deploy-backend`，不会出现"方案正在 apply 时又算一份新方案"。
 - **`--ref` 决定跑哪份编排**：`workflow_dispatch` 只要求 workflow 在默认分支注册，实际执行的文件版本取自 `ref`。修复只在 dev 时，dispatch 必须带 `--ref dev`，否则跑的是 main 上的旧版本（2026-12-20 实测，apply 因此白红了一次）。
 - **主机脚本来自镜像**：`--apply` 执行的是 `/opt/nightwatch/scripts/`；`prepare_release_assets` 会从新镜像整体替换 `scripts/`，所以模板修正在"下发它的那次 apply"之后才生效。若坏的是脚本本身（apply 在替换之前就失败），先从目标镜像刷出那一份再重试：`CID=$(docker create <image> true); docker cp "$CID:/deploy/scripts/lib.sh" /opt/nightwatch/scripts/lib.sh; docker rm -f "$CID"`（2026-12-20 用这条把 `write_plan_override` 的换行修复带进 staging）。
+- **核对发布引用的镜像摘要**：`compose.yml` 里写的是内层镜像摘要，不是 push 返回的索引摘要。索引里另带一条构建证明（`vnd.docker.reference.type: attestation-manifest`，平台为 `unknown/unknown`），其中含构建时间与运行编号，同源码两次构建也不相同；所以索引摘要不同不代表镜像变了。判断"发布内容是否真的变了"要取内层条目：
+  ```sh
+  aws ecr batch-get-image --repository-name <repository> --image-ids imageDigest=<索引摘要> \
+    --query 'images[0].imageManifest' --output text
+  # 在返回的 manifests 里取 platform 为 linux/<arch> 的那条 digest，忽略 attestation 条目
+  ```
+  同一提交重复构建、或只差文档的两个提交，内层摘要应相同（2026-12-22 以 web-scanner 取证：索引 `88562d95…` → `6799b932…`，内层两次均为 `2d944071…`）。
 
 ## Git 推送（三步 fallback 模板，跨仓通用）
 
