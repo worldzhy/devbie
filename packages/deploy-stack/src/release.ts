@@ -29,10 +29,39 @@ export const RELEASE_SCHEMA_VERSION = 1;
 export const RELEASE_MANIFEST_PATH = "release.json";
 
 /**
- * Members of every release bundle, in the byte order `releaseId` hashes them
- * (ADR-098 D1 as extended by ADR-099 D2). A release without an edge row has no
- * `Caddyfile` to carry, so `assembleRelease` rejects it rather than ship a
- * shorter bundle.
+ * The identity member: the file list `releaseId` hashes (devbie ADR-101 D3).
+ *
+ * A bundle used to be identified by hashing a member table that the instance
+ * carried in its own code, so adding a member required new host scripts before
+ * the new bundle could be verified — a deadlock (2026-12-22 production apply).
+ * The list lives in the bundle now: `releaseId = sha256(canonical manifest)` and
+ * every listed file is verified against its own `sha256`, so the set of members
+ * is data, not code.
+ */
+export const BUNDLE_MANIFEST_PATH = "manifest.json";
+
+/** Version of `manifest.json`; the instance refuses a bundle that carries another (ADR-101 D3). */
+export const BUNDLE_MANIFEST_SCHEMA_VERSION = 2;
+
+/** One member the bundle's identity covers. */
+export interface BundleManifestFile {
+  path: string;
+  sha256: string;
+}
+
+/** `manifest.json`: what the bundle carries, and the only thing `releaseId` hashes. */
+export interface BundleManifest {
+  schemaVersion: typeof BUNDLE_MANIFEST_SCHEMA_VERSION;
+  /** Members sorted by path; `manifest.json` itself is not listed. */
+  files: BundleManifestFile[];
+}
+
+/**
+ * The content members every bundle carries (ADR-098 D1 as extended by ADR-099
+ * D2). They are what `manifest.json` lists and what the instance verifies one by
+ * one; the identity itself is the manifest's digest (ADR-101 D3). A release
+ * without an edge row has no `Caddyfile` to carry, so `assembleRelease` rejects
+ * it rather than ship a shorter bundle.
  */
 export const RELEASE_MEMBER_PATHS = [
   ARTIFACT_PATHS.caddyfile,
@@ -70,12 +99,14 @@ export interface ReleaseManifest {
   env: { key: string; services: string[] }[];
 }
 
-/** An immutable release: its members and the identity computed over them. */
+/** An immutable release: its members, the file list that identifies them, and the identity. */
 export interface ReleaseBundle {
   releaseId: string;
   environment: ReleaseEnvironment;
   manifest: ReleaseManifest;
-  /** The four members, sorted by path, `release.json` included. */
+  /** The file list `releaseId` hashes (ADR-101 D3). */
+  bundleManifest: BundleManifest;
+  /** Every member, sorted by path, `manifest.json` included. */
   files: RenderedFile[];
 }
 
@@ -133,15 +164,50 @@ function comparePaths(left: string, right: string): number {
 }
 
 /**
- * `releaseId = sha256(canonicalJson([{path, sha256}, …]))` over the members,
- * sorted by path in byte order (ADR-098 D1). Paths are ASCII, so a string sort
- * is the byte sort the instance's `jq -S -c` reproduces.
+ * `releaseId = sha256(canonicalJson(manifest))` (ADR-101 D3): the identity of a
+ * bundle is the digest of its own file list, so a host that can read the
+ * manifest can verify a bundle whose member set it has never seen. The instance
+ * reproduces this with `jq -S -c`, which is why the canonical form sorts keys and
+ * drops whitespace.
  */
-export function computeReleaseId(files: readonly RenderedFile[]): string {
-  const members = files
-    .map((file) => ({ path: file.path, sha256: sha256(file.content) }))
-    .sort((left, right) => comparePaths(left.path, right.path));
-  return sha256(canonicalJson(members));
+export function computeReleaseId(manifest: BundleManifest): string {
+  return sha256(canonicalJson(manifest));
+}
+
+/** The file list for a set of members: `path` plus the digest of its bytes, sorted by path. */
+export function bundleManifestOf(files: readonly RenderedFile[]): BundleManifest {
+  return {
+    schemaVersion: BUNDLE_MANIFEST_SCHEMA_VERSION,
+    files: files
+      .map((file) => ({ path: file.path, sha256: sha256(file.content) }))
+      .filter((entry) => entry.path !== BUNDLE_MANIFEST_PATH)
+      .sort((left, right) => comparePaths(left.path, right.path)),
+  };
+}
+
+/**
+ * Everything wrong with a bundle read back from disk: an unknown manifest
+ * version, a member the manifest lists but the directory lacks, and a member
+ * whose bytes no longer hash to what the manifest claims. Empty = the bundle is
+ * exactly what `releaseId` names (ADR-101 D3).
+ */
+export function verifyBundle(manifest: BundleManifest, files: readonly RenderedFile[]): string[] {
+  const issues: string[] = [];
+  if (manifest.schemaVersion !== BUNDLE_MANIFEST_SCHEMA_VERSION) {
+    issues.push(
+      `${BUNDLE_MANIFEST_PATH} carries schemaVersion ${String(manifest.schemaVersion)}; this tool reads ${BUNDLE_MANIFEST_SCHEMA_VERSION} (ADR-101 D3)`,
+    );
+  }
+  const byPath = new Map(files.map((file) => [file.path, file.content]));
+  for (const entry of manifest.files) {
+    const content = byPath.get(entry.path);
+    if (content === undefined) {
+      issues.push(`${entry.path} is listed by ${BUNDLE_MANIFEST_PATH} but missing (ADR-101 D3)`);
+    } else if (sha256(content) !== entry.sha256) {
+      issues.push(`${entry.path} does not hash to the sha256 its ${BUNDLE_MANIFEST_PATH} claims (ADR-101 D3)`);
+    }
+  }
+  return issues;
 }
 
 function uniqueSorted(values: readonly string[] | undefined): string[] {
@@ -355,14 +421,28 @@ export function assembleRelease(
     env: envSurface((members.get(ARTIFACT_PATHS.envKeys) as RenderedFile).content),
   };
 
-  const files = [
+  const content = [
     ...rendered.files,
     { path: RELEASE_MANIFEST_PATH, content: `${JSON.stringify(manifest, null, 2)}\n` },
   ].sort((left, right) => comparePaths(left.path, right.path));
 
+  // Two steps, in this order: the file list covers the content members, and only
+  // then is the identity the digest of that list (ADR-101 D3).
+  const bundleManifest = bundleManifestOf(content);
+  const files = [
+    ...content,
+    { path: BUNDLE_MANIFEST_PATH, content: `${JSON.stringify(bundleManifest, null, 2)}\n` },
+  ].sort((left, right) => comparePaths(left.path, right.path));
+
   return {
     ok: true,
-    bundle: { releaseId: computeReleaseId(files), environment: environment.name, manifest, files },
+    bundle: {
+      releaseId: computeReleaseId(bundleManifest),
+      environment: environment.name,
+      manifest,
+      bundleManifest,
+      files,
+    },
   };
 }
 

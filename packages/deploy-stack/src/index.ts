@@ -28,12 +28,18 @@ export {
 export { ARTIFACT_PATHS, renderEnvironment, type RenderResult } from "./render-environment";
 export {
   assembleRelease,
+  bundleManifestOf,
+  BUNDLE_MANIFEST_PATH,
+  BUNDLE_MANIFEST_SCHEMA_VERSION,
   canonicalJson,
   computeReleaseId,
   previewRelease,
   RELEASE_MANIFEST_PATH,
   RELEASE_MEMBER_PATHS,
   RELEASE_SCHEMA_VERSION,
+  verifyBundle,
+  type BundleManifest,
+  type BundleManifestFile,
   type MigrationChange,
   type ReleaseBundle,
   type ReleaseManifest,

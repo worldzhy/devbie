@@ -101,9 +101,21 @@ describe("deploy-stack commands", () => {
       "Caddyfile",
       "compose.yml",
       "env.keys.json",
+      "manifest.json",
       "release.json",
       "runtime-images.json",
     ]);
+
+    const fileList = JSON.parse(await fs.readFile(path.join(out, "manifest.json"), "utf8")) as {
+      schemaVersion: number;
+      files: { path: string; sha256: string }[];
+    };
+    assert.equal(fileList.schemaVersion, 2);
+    assert.deepEqual(
+      fileList.files.map((entry) => entry.path),
+      ["Caddyfile", "compose.yml", "env.keys.json", "release.json", "runtime-images.json"],
+      "the file list covers the content members, not itself (ADR-101 D3)",
+    );
 
     const manifest = JSON.parse(await fs.readFile(path.join(out, "release.json"), "utf8")) as {
       schemaVersion: number;
@@ -170,6 +182,31 @@ describe("deploy-stack commands", () => {
     ]);
     assert.match(preview.compose, /^@@ -\d+,\d+ \+\d+,\d+ @@$/m);
     assert.notEqual(preview.releaseId, previous.split("/").pop(), "different content, different identity");
+  });
+
+  it("refuses to preview against a bundle whose bytes or file list disagree", async () => {
+    const printed: string[] = [];
+    console.info = (line: string) => printed.push(line);
+    await runDeployStackRelease({ cwd: project, dryRun: false, env: "staging", release: "release.json" });
+    const previous = printed[0].slice(0, printed[0].lastIndexOf("/"));
+
+    // A member edited after the bundle was identified: the file list still names
+    // the old digest (ADR-101 D3).
+    const compose = path.join(project, previous, "compose.yml");
+    const original = await fs.readFile(compose, "utf8");
+    await fs.writeFile(compose, `${original}# edited after the fact\n`, "utf8");
+    await assert.rejects(
+      () => runDeployStackRelease({ cwd: project, dryRun: false, env: "staging", release: "release.json", previous }),
+      (error: unknown) => error instanceof CliError && /compose\.yml does not hash/.test(error.message),
+    );
+    await fs.writeFile(compose, original, "utf8");
+
+    // A bundle archived before ADR-101 carries no file list at all.
+    await fs.rm(path.join(project, previous, "manifest.json"));
+    await assert.rejects(
+      () => runDeployStackRelease({ cwd: project, dryRun: false, env: "staging", release: "release.json", previous }),
+      (error: unknown) => error instanceof CliError && /manifest\.json is missing/.test(error.message),
+    );
   });
 
   it("refuses a release file that pins no images", async () => {
