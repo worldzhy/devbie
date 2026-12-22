@@ -58,9 +58,9 @@ releaseId 不需要人给：`bootstrap.sh` 先读 `/opt/nightwatch/deployed.json
  "ok": true, "reasonCode": null, "releaseId": "<64 hex|null>"}
 ```
 
-`step` 是内核正在做的那件事（取镜像 / provision 主机 / apply 记录的发布），`ok` 说它做完没有。三个取值与仓内既有的动词同名：`docker pull`、`provision.sh`、`deploy.sh --apply`；"收敛"留给散文（`deployed.json` 的 "never converged"、runbook 的"收敛"）描述结果，不再在报告里另起一个动词。
+`step` 是内核**最后尝试**的那件事（取镜像 / provision 主机 / apply 记录的发布），`ok` 说它做完没有——两者合起来才构成一句判断，`step` 单独不表达失败：`ok=false` 时 `step` 是没完成的那一步（失败位置），`ok=true` 时它是最后跑过的一步（例如 `provision` + `ok=true` 表示"provision 完成、但没有记录的发布可 apply"，不存在失败位置）。三个取值与仓内既有的动词同名：`docker pull`、`provision.sh`、`deploy.sh --apply`；"收敛"留给散文（`deployed.json` 的 "never converged"、runbook 的"收敛"）描述结果，不再在报告里另起一个动词。
 
-`reasonCode` 只写 `step` 与 `ok` 说不出来的那个"为什么"：`image-missing`（还没有这个主机能跑的发布，不是主机故障）、`secret-unreadable` 之类；普通失败留 `null`。第一版草案的 `converged` / `converge-failed` / `provision-failed` 以及第二版的 `apply-failed` 都是「`step` + `ok=false`」的投影，一律不写——ADR-098 刚为单一真源清过词汇表，这里不再摆一套可推导的词。
+`reasonCode` 只写 `step` 与 `ok` 说不出来的那个"为什么"：`image-missing`（还没有这个主机能跑的发布，不是主机故障）、`secret-unreadable` 之类；其余留 `null`。判断依据是有条件的——**在 `ok=false` 时**，`apply-failed` / `provision-failed` 只是把 `step` + `ok` 重说一遍（这是第一版 `converged` / `converge-failed` 与第二版 `apply-failed` 被删掉的原因），而 `image-missing` 说明了"为什么不是主机故障"，与 `step` 不可互推。
 
 字段名取 `step` 而不是 `stage`：本仓环境身份已占满 `staging` 词根（`deploy/environments/staging/`、`RELEASE_ENV`、Secret 名 `nightwatch/staging/env`、告警维度取值），`stage` 会在同一份文件里与"这是 staging 还是 production"混读；`step` 也与 CI 里 step 的既有口径一致。
 
@@ -171,4 +171,4 @@ bundle 增加一个恒等成员 `manifest.json`（固定文件名、固定位置
 - 2026-12-22 — 第二版，按评审意见改三处：① `boot.json` 去掉由 `stage` 可推导的 `result` 枚举，只留 `stage` + `ok` + `reasonCode`；② 写明 `boot.json` 与 `BootFailure` 指标的分工（读者分别是 CI 与告警），并把判据 2 与"reason 只在主机本地"的矛盾改掉；③ 代际切换从"仍需一次人工覆盖"改为"由 `host-scripts` 参数经 CI 分发"，同时把不可行的两段式过渡（旁挂清单）记进未采纳。
 - 2026-12-22 — 用户拍板采纳方案 B，状态转「已采纳」；决策节开头补上"采用方案 B"的总述（此前只有候选方案表的结论列表达这一点）。
 - 2026-12-22 — 字段名 `stage` 改 `step`（评审结论：`stage` 与仓内 `staging` 环境词根撞读，且名词字段装 `pull` / `provision` / `converge` 三个动词取值）。落地：devbie 的 `manifest.json` 契约与 1.5.0 发布、newbie-starter 的清单驱动验签与 `host-scripts` 接力、nightwatch 的归档 / 提升 / 告警 / `boot.json`。同时订正「影响」段：`bootstrap.sh` 在 nightwatch 的 `deploy/aws/environment.yml` UserData 里，newbie-starter 只提供 `deploy/scripts/*.sh`。
-- 2026-12-22 — `converge` 改 `apply`，并收掉冗余 reasonCode：报告的动词与命令 `deploy.sh --apply` 同名，"收敛"只留在散文里；`provision-failed` / `apply-failed` 是 `step` + `ok` 的投影，改 `null`，只保留携带"为什么"的 `image-missing`。"provision 完但没有记录的发布"改为 `step=provision, ok=true`（确实没有 apply 可跑）。
+- 2026-12-22 — `converge` 改 `apply`，并收掉冗余 reasonCode：报告的动词与命令 `deploy.sh --apply` 同名，"收敛"只留在散文里；`provision-failed` / `apply-failed` 是 `step` + `ok` 的投影，改 `null`，只保留携带"为什么"的 `image-missing`。"provision 完但没有记录的发布"改为 `step=provision, ok=true`（确实没有 apply 可跑）。同时把 D2 的判读写清：`step` 单独不表达失败，`ok=false` 时它才是失败位置，冗余论证也只在这个条件下成立。
