@@ -94,12 +94,15 @@ ADR-098 的两段式（release 与 apply 分离）、bundle 身份（`members.js
 
 ## 待办（按序）
 
-1. 写实现文件与薄壳（两仓）。
-2. `actionlint` 校验全部 workflow。
-3. staging 实跑一轮：前端 `image.yml` → 后端 `release.yml` → `Deploy (apply)`，确认与 2026-12-22 成功那轮等价。
-4. 生产实跑一轮，确认 label 判据在真实 ECR 上可读。
-5. runbook 的发布顺序段落改为"顺序不再是约束"并说明新判据。
+1. ~~写实现文件与薄壳（两仓）。~~ 完成（frontend `image.yml`、backend `release.yml`，两仓薄壳各约 90 行）。
+2. ~~`actionlint` 校验全部 workflow。~~ 完成（仅剩既有文件的 shellcheck 提示）。
+3. ~~staging 实跑一轮。~~ 完成：release `51134219891` / `51137367824`，apply 成功，记录 `frontendSha ac5eb784`。
+4. ~~生产实跑一轮。~~ 完成：release `51138775690`（`releaseId 7028f7c0…`）、apply `51139529442`，`/healthz`、`/api/health/live`、首页均 200。
+5. ~~runbook 的发布顺序段落改为"顺序不再是约束"。~~ 完成（§6 第 3 条）。
+
+遗留一项（不阻塞）：薄壳里的环境门禁失败目前只走 GitHub 的 `::error::` 与 run 页面，不再经飞书——按 D1，通知不进薄壳。若需要，抽一个公共 notify action，而不是在两个壳里各写一份。
 
 ## 更新记录
 
 - 2026-12-23 — 起草并采纳。依据是 2026-12-22 一次生产发布的三次失败：镜像内容始终正确，失败全部来自 `<sha>` tag 被两个环境交替写，以及两份 workflow 各写一套 tag 契约。
+- 2026-12-23 — 落地并验证。实现中发现一处必须写明：生产镜像 checkout 的是 merge commit，但身份要标**被 staging 验证过的 PR head**（dev → main 的合并携带同一棵树），因此 `image.yml` 把 `revision` 与 `sha` 分成两个输入；否则新判据会把"合并提交 ≠ PR head"读成不匹配。
