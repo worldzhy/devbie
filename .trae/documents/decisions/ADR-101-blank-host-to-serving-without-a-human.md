@@ -1,7 +1,7 @@
 # ADR-101：空白主机加一个 releaseId 就能服务，全程无人工
 
 状态：已采纳（2026-12-22 用户拍板）
-更新：2026-12-22 — 用户拍板采纳方案 B，并采纳第二版的三处收敛（`stage`/`ok`/`reasonCode` 单一词汇、两个出口各归其读者、代际切换由 CI 分发脚本）
+更新：2026-12-22 — 用户拍板采纳方案 B，并采纳第二版的三处收敛（`step`/`ok`/`reasonCode` 单一词汇、两个出口各归其读者、代际切换由 CI 分发脚本）
 日期：2026-12-22
 关联：ADR-098（发布契约是身份）、ADR-099（运行期镜像也是发布内容）、ADR-100（发布引用镜像本身）、ADR-012（镜像即分发通道）、ADR-082（双环境重建与发布门禁）
 Extends：ADR-098 D1（成员集合改为自描述清单）、D3（`--apply` 的取回与验签顺序）
@@ -54,11 +54,13 @@ releaseId 不需要人给：`bootstrap.sh` 先读 `/opt/nightwatch/deployed.json
 `bootstrap.sh` 每次运行结束写 `/opt/nightwatch/boot.json`：
 
 ```json
-{"schemaVersion": 1, "instanceId": "i-…", "at": "<utc>", "stage": "pull|provision|converge",
+{"schemaVersion": 1, "instanceId": "i-…", "at": "<utc>", "step": "pull|provision|converge",
  "ok": true, "reasonCode": null, "releaseId": "<64 hex|null>"}
 ```
 
-只有 `stage` 一套词，不再有由它推导出来的第二套：`ok` 是布尔，`reasonCode` 是一个短码（`image-missing` / `apply-failed` / `secret-unreadable` …）。第一版草案写的 `converged` / `converge-failed` / `provision-failed` 三个值都是「`stage` + `ok=false`」的投影，删掉——ADR-098 刚为单一真源清过词汇表，这里不再摆一套可推导的词。
+只有 `step` 一套词，不再有由它推导出来的第二套：`ok` 是布尔，`reasonCode` 是一个短码（`image-missing` / `apply-failed` / `secret-unreadable` …）。第一版草案写的 `converged` / `converge-failed` / `provision-failed` 三个值都是「`step` + `ok=false`」的投影，删掉——ADR-098 刚为单一真源清过词汇表，这里不再摆一套可推导的词。
+
+字段名取 `step` 而不是 `stage`：本仓环境身份已占满 `staging` 词根（`deploy/environments/staging/`、`RELEASE_ENV`、Secret 名 `nightwatch/staging/env`、告警维度取值），`stage` 会在同一份文件里与"这是 staging 还是 production"混读；`step` 也与 CI 里 step 的既有口径一致。
 
 "还没发布"也走同一条：`ok=false` 且 `reasonCode=image-missing` 就是过去"打印一句 WARNING 后 `exit 0`"的状态，现在仍然 `exit 0`（不 fail-loop），但不再静默。
 
@@ -67,7 +69,7 @@ releaseId 不需要人给：`bootstrap.sh` 先读 `/opt/nightwatch/deployed.json
 | 出口 | 读者 | 能承载什么 | 为什么另一个替代不了 |
 | --- | --- | --- | --- |
 | CloudWatch `BootFailure`（值 0 / 1，维度 `Environment`，写法同 `backup.sh` 的 `BackupFailure`） | 告警，SNS → 邮件 | 只在"这次引导失败了"这件事上叫人 | 指标维度必须可枚举，装不下 `reasonCode` 与每次不同的 `releaseId`；`site-unhealthy` 说不出卡在哪一步，正是这个限制 |
-| `/opt/nightwatch/boot.json` | CI：重建收尾那次派发经 SSM 读它 | 结构化的 `stage` / `ok` / `reasonCode` / `releaseId` | 本地文件不会主动叫人；引导失败时没有任何人会自动去看它 |
+| `/opt/nightwatch/boot.json` | CI：重建收尾那次派发经 SSM 读它 | 结构化的 `step` / `ok` / `reasonCode` / `releaseId` | 本地文件不会主动叫人；引导失败时没有任何人会自动去看它 |
 
 结论：**人既不需要登录主机，也不需要读 cloud-init 文本**——告警负责叫人，原因由 CI 作业打印。实例角色已有 `cloudwatch:PutMetricData`（`environment.yml` IAM 段），不需要新权限。
 
@@ -109,7 +111,7 @@ bundle 增加一个恒等成员 `manifest.json`（固定文件名、固定位置
 
 ### D4 重建的收尾是一次派发，不是一次人工核对
 
-主机在 `boot.json` 里写了事实之后，"这次重建算不算成功"由 CI 判定：重建流程的最后一步是派发一次 `Deploy (apply)`（现有动词，`releaseId` 取 SSM 参数），apply 作业在跑既有 "Verify the release serves"（`/api/health/live` 200）之前先经 SSM 读 `boot.json`，`ok` 不为 `true` 或 `releaseId` 与请求不符即失败并打印 `stage` / `reasonCode`。
+主机在 `boot.json` 里写了事实之后，"这次重建算不算成功"由 CI 判定：重建流程的最后一步是派发一次 `Deploy (apply)`（现有动词，`releaseId` 取 SSM 参数），apply 作业在跑既有 "Verify the release serves"（`/api/health/live` 200）之前先经 SSM 读 `boot.json`，`ok` 不为 `true` 或 `releaseId` 与请求不符即失败并打印 `step` / `reasonCode`。
 
 判据：重建结束的判定不读任何人工输出；"人登录试一次"从 §4.2 删除。
 
@@ -120,7 +122,7 @@ bundle 增加一个恒等成员 `manifest.json`（固定文件名、固定位置
 ### D6 判据
 
 1. 空白主机 + 一个 releaseId，人为动作次数 = 0（触发派发本身不算步骤）。
-2. 引导失败在 15 分钟内由告警到达；原因由 CI 作业打印 `stage` / `reasonCode`（读 `boot.json`），人不需要登录主机、不需要读 cloud-init 文本。
+2. 引导失败在 15 分钟内由告警到达；原因由 CI 作业打印 `step` / `reasonCode`（读 `boot.json`），人不需要登录主机、不需要读 cloud-init 文本。
 3. bundle 增加或删除一个成员，不需要改主机脚本，也不触发任何人工操作。
 4. 重建完成与否由两个自动化条件判定（`boot.json` 的 `ok` 为 `true` 且 `releaseId` 相符 + `/api/health/live` 200）。
 5. 主机脚本代际落后时，`--apply` 的结果是自动刷新成功或一条命名为 `host-generation` 的拒绝，绝不表现为"摘要不匹配"。
@@ -140,8 +142,8 @@ bundle 增加一个恒等成员 `manifest.json`（固定文件名、固定位置
 ## 影响
 
 - **devbie**：`assembleRelease` 产出 `manifest.json`，`previewRelease` 的 `releaseId` 改为清单摘要；`@devbie/deploy-stack` 需发版（契约变更）。
-- **newbie-starter**：`deploy.sh` / `lib.sh` 的取回与验签改成"取清单 → 复算 → 逐文件校验"，`RELEASE_MEMBERS` 退役；代际不匹配时读 `host-scripts` 参数、校验哈希、安装并 re-exec；发布侧把镜像 `/deploy/scripts` 打包上传到 `host-scripts/<releaseId>.tar.gz` 并写参数；模板 UserData 内嵌的 `bootstrap.sh` 改为写 `boot.json`（`stage` / `ok` / `reasonCode`）并发 `BootFailure` 指标；`deploy-assets.test.ts` 的成员断言改为清单断言。
-- **nightwatch**：`environment.yml` 增加 `boot-failure` 告警；发布角色补 `host-scripts/` 的 S3 写权限与参数写权限；`deploy-apply.yml` 在服务校验前读 `boot.json`；`production-runbook.md` §4.2 删掉人工核对与人工 seed 的残留表述，改为"派发 + 读 `boot.json`"。
+- **newbie-starter**：`deploy.sh` / `lib.sh` 的取回与验签改成"取清单 → 复算 → 逐文件校验"，`RELEASE_MEMBERS` 退役；代际不匹配时读 `host-scripts` 参数、校验哈希、安装并 re-exec；测试改成六成员并补接力四例。
+- **nightwatch**：UserData 的 `bootstrap.sh`（`deploy/aws/environment.yml`，不在 newbie-starter 的 templates 里）写 `boot.json` 并发 `BootFailure` 指标，同时加 `boot-failure` 告警；`deploy/aws/shared.yml` 给两个 deployer 角色补 `host-scripts` 参数的 `ssm:PutParameter`；两条 release 流水线归档六成员并把镜像 `/deploy/scripts` 打包到 `host-scripts/<releaseId>.tar.gz`；`deploy-apply.yml` 在发命令前提升该记录、在服务校验前读 `boot.json`；`production-runbook.md` §4.2 收敛为"派发 + 读 `boot.json`"。
 - **过渡**：只有两种情形会回到人工——① `host-scripts` 参数缺席时以 `host-generation` 拒绝（按 runbook 的三步手工覆盖一次）；② 要重建到某个历史 id、而它的分发记录已随生命周期过期。后者需要把 `host-scripts/` 的保留期与 ECR 镜像保留期对齐（ADR-098 D5 的回滚窗口）。
 
 ## 未采纳的候选方案
@@ -152,7 +154,7 @@ bundle 增加一个恒等成员 `manifest.json`（固定文件名、固定位置
 | 把 `manifest.json` 作为不参与摘要的旁挂成员先上线，两段式过渡 | 旁挂成员不参与摘要就背书不了任何东西；让它参与，旧代际写死的成员表当场不匹配。它不消除窗口，只把窗口推迟一次 |
 | 保留 `RELEASE_MEMBERS`，只加快照比对与更清楚的报错 | 报错更清楚仍然需要人恢复；代际差这件事本身没消失 |
 | 把引导逻辑内联回 UserData | ADR-039 / R3-01 已否：重复实现导致重建依赖人工 SSM，这次正是那条路的回访 |
-| 用 CloudWatch Logs 的 cloud-init 日志代替 `boot.json` | 人仍然要读文本；判定需要结构化字段（`stage` / `ok` / `reasonCode` / `releaseId`） |
+| 用 CloudWatch Logs 的 cloud-init 日志代替 `boot.json` | 人仍然要读文本；判定需要结构化字段（`step` / `ok` / `reasonCode` / `releaseId`） |
 
 ## 待办（按序）
 
@@ -166,3 +168,4 @@ bundle 增加一个恒等成员 `manifest.json`（固定文件名、固定位置
 - 2026-12-22 — 起草。范围收窄过一次：不做"信任锚"不变量（D5），目标从"任意重建零人工"收窄到"空白主机 + 一个 releaseId 可服务"。原列的三项缺口里 **seed 自动化已闭合**（`db-seed` 一次性行），实测证据见背景表；新增的第四项（主机脚本代际死锁）来自当天生产的实际阻塞，不是设想。
 - 2026-12-22 — 第二版，按评审意见改三处：① `boot.json` 去掉由 `stage` 可推导的 `result` 枚举，只留 `stage` + `ok` + `reasonCode`；② 写明 `boot.json` 与 `BootFailure` 指标的分工（读者分别是 CI 与告警），并把判据 2 与"reason 只在主机本地"的矛盾改掉；③ 代际切换从"仍需一次人工覆盖"改为"由 `host-scripts` 参数经 CI 分发"，同时把不可行的两段式过渡（旁挂清单）记进未采纳。
 - 2026-12-22 — 用户拍板采纳方案 B，状态转「已采纳」；决策节开头补上"采用方案 B"的总述（此前只有候选方案表的结论列表达这一点）。
+- 2026-12-22 — 字段名 `stage` 改 `step`（评审结论：`stage` 与仓内 `staging` 环境词根撞读，且名词字段装 `pull` / `provision` / `converge` 三个动词取值）。落地：devbie 的 `manifest.json` 契约与 1.5.0 发布、newbie-starter 的清单驱动验签与 `host-scripts` 接力、nightwatch 的归档 / 提升 / 告警 / `boot.json`。同时订正「影响」段：`bootstrap.sh` 在 nightwatch 的 `deploy/aws/environment.yml` UserData 里，newbie-starter 只提供 `deploy/scripts/*.sh`。
