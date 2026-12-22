@@ -6,15 +6,27 @@ import { after, before, beforeEach, describe, it } from "node:test";
 
 import { CliError } from "@devbie/cli-kit";
 
+import { runDeployStackImageReference } from "../src/commands/deploy-stack/image-reference";
 import { runDeployStackRelease } from "../src/commands/deploy-stack/release";
 import { runDeployStackRender } from "../src/commands/deploy-stack/render";
 
 const fixtures = path.join(__dirname, "../../deploy-stack/test/fixtures");
 
+/** A reference of the shape the release records: `<repository>@sha256:<64 hex>` (ADR-100 D2). */
+function pinned(repository: string, digit: string): string {
+  return `${repository}@sha256:${digit.repeat(64)}`;
+}
+
 const release = {
   images: {
-    built: { backend: "ghcr.io/example/backend@sha256:1111", frontend: "ghcr.io/example/frontend@sha256:2222" },
-    pulled: { "caddy:2-alpine": "caddy@sha256:3333", "postgres:16-alpine": "postgres@sha256:4444" },
+    built: {
+      backend: pinned("ghcr.io/example/backend", "1"),
+      frontend: pinned("ghcr.io/example/frontend", "2"),
+    },
+    pulled: {
+      "caddy:2-alpine": pinned("caddy", "3"),
+      "postgres:16-alpine": pinned("postgres", "4"),
+    },
   },
   migrations: { postgres: ["20261219_init"], clickhouse: [] },
 };
@@ -129,7 +141,7 @@ describe("deploy-stack commands", () => {
         ...release,
         images: {
           ...release.images,
-          built: { ...release.images.built, frontend: "ghcr.io/example/frontend@sha256:6666" },
+          built: { ...release.images.built, frontend: pinned("ghcr.io/example/frontend", "6") },
         },
       }),
       "utf8",
@@ -150,7 +162,11 @@ describe("deploy-stack commands", () => {
       compose: string;
     };
     assert.deepEqual(preview.images, [
-      { service: "frontend", from: "ghcr.io/example/frontend@sha256:2222", to: "ghcr.io/example/frontend@sha256:6666" },
+      {
+        service: "frontend",
+        from: pinned("ghcr.io/example/frontend", "2"),
+        to: pinned("ghcr.io/example/frontend", "6"),
+      },
     ]);
     assert.match(preview.compose, /^@@ -\d+,\d+ \+\d+,\d+ @@$/m);
     assert.notEqual(preview.releaseId, previous.split("/").pop(), "different content, different identity");
@@ -170,5 +186,56 @@ describe("deploy-stack commands", () => {
 
   after(() => {
     console.info = originalInfo;
+  });
+});
+
+describe("deploy-stack image-reference", () => {
+  const repository = "067174804713.dkr.ecr.us-east-1.amazonaws.com/nightwatch-web-scanner";
+  const image = `sha256:${"2".repeat(64)}`;
+  const index = JSON.stringify({
+    manifests: [
+      { digest: image, platform: { os: "linux", architecture: "arm64" } },
+      {
+        digest: `sha256:${"5".repeat(64)}`,
+        platform: { os: "unknown", architecture: "unknown" },
+        annotations: { "vnd.docker.reference.type": "attestation-manifest" },
+      },
+    ],
+  });
+
+  it("prints the digest-pinned reference of the target platform", () => {
+    const printed: string[] = [];
+    const original = console.info;
+    console.info = (line: string) => printed.push(line);
+
+    try {
+      runDeployStackImageReference({ cwd: process.cwd(), dryRun: false, repository, platform: "linux/arm64", index });
+    } finally {
+      console.info = original;
+    }
+
+    assert.deepEqual(printed, [`${repository}@${image}`]);
+  });
+
+  it("refuses an index that is not JSON, a platform it cannot read and a multi-platform index", () => {
+    const run = (options: { platform: string; index: string }) => () =>
+      runDeployStackImageReference({ cwd: process.cwd(), dryRun: false, repository, ...options });
+
+    assert.throws(run({ platform: "linux/arm64", index: "{ not json" }), (error: unknown) => {
+      return error instanceof CliError && /not valid JSON/.test(error.message);
+    });
+    assert.throws(run({ platform: "arm64", index }), (error: unknown) => {
+      return error instanceof CliError && /is not a platform/.test(error.message);
+    });
+
+    const multi = JSON.stringify({
+      manifests: [
+        { digest: image, platform: { os: "linux", architecture: "arm64" } },
+        { digest: image, platform: { os: "linux", architecture: "amd64" } },
+      ],
+    });
+    assert.throws(run({ platform: "linux/arm64", index: multi }), (error: unknown) => {
+      return error instanceof CliError && /carries 2 platforms/.test(error.message);
+    });
   });
 });

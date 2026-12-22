@@ -6,7 +6,8 @@
 
 Validate a `deploy/stack.yml` declaration, render one environment's release
 artifacts and assemble the release bundle that identifies a release (devbie
-ADR-096, ADR-097, ADR-098).
+ADR-096, ADR-097, ADR-098). It also converts the image index a registry returns
+into the digest-pinned reference a release records (ADR-100).
 
 The declaration is the single hand-written description of what runs on a host:
 one row per service under `services:`, one entry per dependency edge under
@@ -20,8 +21,8 @@ one row per service under `services:`, one entry per dependency edge under
   only accept a `ValidatedDeclaration`, which only `validateDeclaration`
   produces. Skipping validation is not a mistake to avoid in review; it does
   not compile.
-- **Consumed through the CLI** — `newbie deploy-stack render|release` is the
-  only entry point (ADR-097 D4). Hosts never import this package.
+- **Consumed through the CLI** — `newbie deploy-stack render|release|image-reference`
+  is the only entry point (ADR-097 D4). Hosts never import this package.
 
 ## Requirements
 
@@ -88,7 +89,10 @@ a file, calls `docker` or stamps a time, so two runs produce identical bytes.
   the instance would then have to know the group names.
 - **Images** — a `build:` or `pull:` cell is resolved through `release`, which
   carries one digest-pinned reference per cell. A cell the release does not pin
-  fails the render with `services.<row>.image`; there is no tag fallback.
+  fails the render with `services.<row>.image`; there is no tag fallback. A pin
+  that is not `<repository>@sha256:<64 hex>` fails the same way, because the
+  release records the image a platform runs, never a tag or an index (ADR-100
+  D2).
 - **Edge routes** — `/healthz` answers locally, `/api/*` strips its prefix and
   reaches `backend:3000`, everything else is `frontend:3001` when that row ships
   and `404` otherwise (ADR-012, ADR-034). A `caddy` row without a `backend` row
@@ -147,6 +151,31 @@ Diffs a bundle against the previous release for the approval message
 Deciding whether a release may execute (`apply`) is not in this package
 (ADR-097 D3); the instance only sees the bundle and its `releaseId`.
 
+### `imageReferenceFromIndex(repository, index, platform)`
+
+Turns the index a registry returned into the reference a release records:
+`<repository>@sha256:<image digest>` for one platform (ADR-100 D2). The index is
+a value the caller fetched and `platform` is a fact the caller knows
+(`{os, architecture, variant?}`), so no registry, vendor or credential enters
+this package (ADR-097).
+
+| Input        | Content                                                                                   |
+| ------------ | ----------------------------------------------------------------------------------------- |
+| `repository` | the repository the index belongs to, registry host included, without a tag or digest      |
+| `index`      | `{ manifests: [{ digest, platform, annotations? }] }`, the index JSON as returned         |
+| `platform`   | `{ os, architecture, variant? }`; `parseImagePlatform("linux/arm/v7")` reads the CLI form |
+
+It is fail-closed: the index must carry exactly one runnable entry (ADR-100 D5 —
+a multi-platform build is outside this decision), that entry must name a
+platform, that platform must be the requested one, and its digest must be a
+sha256 digest. Anything else throws with the repository, the platform it saw and
+the platform it was asked for. Attestation entries (`attestation-manifest`, or
+`unknown/unknown`) are skipped rather than counted.
+
+`isImageReference(text)` answers the same shape question for a reference that is
+already pinned — a tag in the last path segment (`ghcr.io/app:1@sha256:…`) is not
+one, a registry port (`localhost:5000/app`) is.
+
 ### Types
 
 `StackRow`, `RuntimeImage`, `Relation`, `ImageSource`, `Migration`,
@@ -157,7 +186,8 @@ inputs and the `{ path, content }` artifact shape. `ReleaseManifest`,
 `isOneShot(row)` answers the `restart: "no"` question in one place;
 `isActiveRow(row, environment)` answers whether a row or a runtime image ships;
 `ARTIFACT_PATHS` names the four rendered files, `RELEASE_MEMBER_PATHS` the five
-bundle members.
+bundle members. `ImageIndex`, `ImageIndexEntry` and `ImagePlatform` describe the
+index and the platform `imageReferenceFromIndex` reads.
 
 ## License
 

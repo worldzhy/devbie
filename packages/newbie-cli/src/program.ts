@@ -5,6 +5,7 @@ import { Command } from "commander";
 import pkg from "../package.json";
 
 import { runCreate } from "./commands/create";
+import { readImageIndexFromStdin, runDeployStackImageReference } from "./commands/deploy-stack/image-reference";
 import { runDeployStackRelease } from "./commands/deploy-stack/release";
 import { runDeployStackRender } from "./commands/deploy-stack/render";
 import { runDoctor } from "./commands/doctor";
@@ -104,9 +105,11 @@ export function buildProgram(): Command {
     });
 
   // Deployment (ADR-098 D1/D2, ADR-097 D4): one noun for the package, the file
-  // and the command group, two verbs — render says which files a release
-  // carries, release assembles them into a bundle and identifies it. Apply
-  // stays on the instance, so it is not a command here.
+  // and the command group, three verbs — render says which files a release
+  // carries, release assembles them into a bundle and identifies it, and
+  // image-reference converts a registry index into the reference a release
+  // records (ADR-100 D2). Apply stays on the instance, so it is not a command
+  // here.
   const deployStack = program
     .command("deploy-stack")
     .description("Render a release's artifacts from deploy/stack.yml and assemble the release bundle");
@@ -153,6 +156,23 @@ export function buildProgram(): Command {
           config: flags.config as string | undefined,
           out: flags.out as string | undefined,
           previous: flags.previous as string | undefined,
+        }),
+      );
+    });
+
+  deployStack
+    .command("image-reference")
+    .description("Convert the image index JSON on standard input into one platform's digest-pinned reference")
+    .requiredOption("--repository <repository>", "image repository the index belongs to, registry host included")
+    .requiredOption("--platform <platform>", "target platform as <os>/<architecture>[/<variant>], e.g. linux/arm64")
+    .action(function (this: Command) {
+      const flags = this.opts();
+      return run(async () =>
+        runDeployStackImageReference({
+          ...collectOptions(this),
+          repository: flags.repository as string,
+          platform: flags.platform as string,
+          index: await readImageIndexFromStdin(),
         }),
       );
     });

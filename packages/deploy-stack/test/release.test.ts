@@ -23,6 +23,11 @@ const fixtures = path.join(__dirname, "fixtures");
 const goldenDeclaration = fs.readFileSync(path.join(fixtures, "stack.yml"), "utf8");
 const goldenSchema = fs.readFileSync(path.join(fixtures, "stack.schema.json"), "utf8");
 
+/** A reference of the shape the release records: `<repository>@sha256:<64 hex>` (ADR-100 D2). */
+function pinned(repository: string, digit: string): string {
+  return `${repository}@sha256:${digit.repeat(64)}`;
+}
+
 const staging: EnvironmentIdentity = {
   name: "staging",
   appName: "example",
@@ -106,14 +111,17 @@ describe("assembleRelease", () => {
     const declaration = `${goldenDeclaration}\nruntimeImages:\n  nuclei:\n    owner: host\n    image: { build: nuclei }\n`;
     const facts: ReleaseFacts = {
       images: release.images,
-      runtimeImages: { built: { nuclei: "registry/nuclei@sha256:aa" }, pulled: {} },
+      runtimeImages: { built: { nuclei: pinned("registry/nuclei", "a") }, pulled: {} },
     };
     const result = assembleRelease(validate(declaration), staging, facts);
     assert.equal(result.ok, true);
     if (!result.ok) return;
 
-    assert.deepEqual(result.bundle.manifest.runtimeImages, [{ name: "nuclei", image: "registry/nuclei@sha256:aa" }]);
-    assert.equal(member(result.bundle, "runtime-images.json"), '{\n  "nuclei": "registry/nuclei@sha256:aa"\n}\n');
+    assert.deepEqual(result.bundle.manifest.runtimeImages, [{ name: "nuclei", image: pinned("registry/nuclei", "a") }]);
+    assert.equal(
+      member(result.bundle, "runtime-images.json"),
+      `{\n  "nuclei": "${pinned("registry/nuclei", "a")}"\n}\n`,
+    );
     // The digest is content: a package that does not pin it cannot assemble.
     const unpinned = assembleRelease(validate(declaration), staging, { images: release.images });
     assert.equal(unpinned.ok, false);
@@ -261,7 +269,13 @@ describe("previewRelease", () => {
     const previous = assemble(
       {
         images: release.images,
-        runtimeImages: { built: {}, pulled: { "nuclei:3": "nuclei@sha256:33", "sqlmap:1": "sqlmap@sha256:11" } },
+        runtimeImages: {
+          built: {},
+          pulled: {
+            "nuclei:3": pinned("nuclei", "3"),
+            "sqlmap:1": pinned("sqlmap", "1"),
+          },
+        },
         migrations: release.migrations,
       },
       withEngines([
@@ -276,15 +290,15 @@ describe("previewRelease", () => {
     const next = assemble(
       {
         images: release.images,
-        runtimeImages: { built: {}, pulled: { "nuclei:4": "nuclei@sha256:44" } },
+        runtimeImages: { built: {}, pulled: { "nuclei:4": pinned("nuclei", "4") } },
         migrations: release.migrations,
       },
       withEngines(["  nuclei:", "    owner: host", '    image: { pull: "nuclei:4" }']),
     );
 
     assert.deepEqual(previewRelease(next, previous).runtimeImages, [
-      { name: "nuclei", from: "nuclei@sha256:33", to: "nuclei@sha256:44" },
-      { name: "sqlmap", from: "sqlmap@sha256:11", to: null },
+      { name: "nuclei", from: pinned("nuclei", "3"), to: pinned("nuclei", "4") },
+      { name: "sqlmap", from: pinned("sqlmap", "1"), to: null },
     ]);
   });
 

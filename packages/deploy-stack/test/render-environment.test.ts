@@ -15,6 +15,11 @@ const fixtures = path.join(__dirname, "fixtures");
 const goldenDeclaration = fs.readFileSync(path.join(fixtures, "stack.yml"), "utf8");
 const goldenSchema = fs.readFileSync(path.join(fixtures, "stack.schema.json"), "utf8");
 
+/** A reference of the shape the release records: `<repository>@sha256:<64 hex>` (ADR-100 D2). */
+function pinned(repository: string, digit: string): string {
+  return `${repository}@sha256:${digit.repeat(64)}`;
+}
+
 const staging: EnvironmentIdentity = {
   name: "staging",
   appName: "example",
@@ -108,11 +113,20 @@ describe("renderEnvironment", () => {
       "      production: { build: worker-production }",
     ].join("\n");
     const facts: ReleaseFacts = {
-      images: { built: { "worker-staging": "staging@sha256:aa", "worker-production": "prod@sha256:bb" }, pulled: {} },
+      images: {
+        built: { "worker-staging": pinned("staging", "a"), "worker-production": pinned("prod", "b") },
+        pulled: {},
+      },
     };
 
-    assert.match(renderedFiles(declaration, staging, facts).get("compose.yml") as string, /image: staging@sha256:aa/);
-    assert.match(renderedFiles(declaration, production, facts).get("compose.yml") as string, /image: prod@sha256:bb/);
+    assert.match(
+      renderedFiles(declaration, staging, facts).get("compose.yml") as string,
+      new RegExp(`image: ${pinned("staging", "a")}`),
+    );
+    assert.match(
+      renderedFiles(declaration, production, facts).get("compose.yml") as string,
+      new RegExp(`image: ${pinned("prod", "b")}`),
+    );
   });
 
   it("carries the shape facts a hardened row declares", () => {
@@ -130,7 +144,7 @@ describe("renderEnvironment", () => {
       "    healthcheck:",
       '      test: ["CMD", "true"]',
     ].join("\n");
-    const facts: ReleaseFacts = { images: { built: { scanner: "scanner@sha256:cc" }, pulled: {} } };
+    const facts: ReleaseFacts = { images: { built: { scanner: pinned("scanner", "c") }, pulled: {} } };
 
     const compose = renderedFiles(declaration, staging, facts).get(ARTIFACT_PATHS.compose) as string;
     assert.match(compose, /read_only: true/);
@@ -148,6 +162,23 @@ describe("renderEnvironment", () => {
       result.issues.map((issue) => issue.path),
       ["services.caddy.image", "services.postgres.image"],
     );
+  });
+
+  it("fails when a pinned reference is not a digest-pinned image reference", () => {
+    const facts: ReleaseFacts = {
+      images: {
+        built: { ...release.images.built, backend: "ghcr.io/example/backend:1" },
+        pulled: release.images.pulled,
+      },
+    };
+    const result = render(goldenDeclaration, staging, facts);
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.deepEqual(
+      result.issues.map((issue) => issue.path),
+      ["services.backend.image", "services.postgres-migrate.image", "services.db-seed.image"],
+    );
+    assert.match(result.issues[0].message, /not <repository>@sha256:<64 hex>/);
   });
 
   it("pins runtime images into their own file, sorted, and drops inactive groups", () => {
@@ -175,8 +206,8 @@ describe("renderEnvironment", () => {
     const facts: ReleaseFacts = {
       images: release.images,
       runtimeImages: {
-        built: { nuclei: "registry/nuclei@sha256:aa", common: "registry/common@sha256:cc" },
-        pulled: { "ghcr.io/zaproxy/zap-stable:latest": "ghcr.io/zaproxy/zap-stable@sha256:bb" },
+        built: { nuclei: pinned("registry/nuclei", "a"), common: pinned("registry/common", "c") },
+        pulled: { "ghcr.io/zaproxy/zap-stable:latest": pinned("ghcr.io/zaproxy/zap-stable", "b") },
       },
     };
 
@@ -187,15 +218,15 @@ describe("renderEnvironment", () => {
         ) as string,
       ),
       {
-        common: "registry/common@sha256:cc",
-        nuclei: "registry/nuclei@sha256:aa",
-        zap: "ghcr.io/zaproxy/zap-stable@sha256:bb",
+        common: pinned("registry/common", "c"),
+        nuclei: pinned("registry/nuclei", "a"),
+        zap: pinned("ghcr.io/zaproxy/zap-stable", "b"),
       },
     );
     // `production` activates no group, so only the ungrouped entry ships.
     assert.deepEqual(
       JSON.parse(renderedFiles(declaration, production, facts).get(ARTIFACT_PATHS.runtimeImages) as string),
-      { common: "registry/common@sha256:cc" },
+      { common: pinned("registry/common", "c") },
     );
   });
 

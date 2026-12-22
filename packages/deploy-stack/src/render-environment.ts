@@ -13,6 +13,7 @@ import { stringify } from "yaml";
 import { type RenderedFile, type StackRow, type ValidatedDeclaration } from "./declaration";
 import { isActiveRow, type EnvironmentIdentity, type ReleaseFacts } from "./environment";
 import { resolveImage, resolveRuntimeImage } from "./image";
+import { isImageReference } from "./image-reference";
 import type { DeclarationIssue } from "./validate-declaration";
 
 /**
@@ -47,6 +48,14 @@ export const ARTIFACT_PATHS = {
 export type RenderResult = { ok: true; files: RenderedFile[] } | { ok: false; issues: DeclarationIssue[] };
 
 type ComposeService = Record<string, unknown>;
+
+/** A pin the release records in a shape the renderer will not put in a file (ADR-100 D2). */
+function invalidPin(path: string, reference: string): DeclarationIssue {
+  return {
+    path,
+    message: `the release package pins '${reference}', which is not <repository>@sha256:<64 hex> (ADR-100 D2)`,
+  };
+}
 
 /** Host ports, volumes and limits are shape facts: they pass through verbatim. */
 function composeService(
@@ -184,11 +193,14 @@ export function renderEnvironment(
   for (const [name, row] of Object.entries(declaration.services)) {
     if (!isActiveRow(row, environment)) continue;
     rows[name] = row;
-    if (!resolveImage(row, environment, release)) {
+    const reference = resolveImage(row, environment, release);
+    if (reference === undefined) {
       issues.push({
         path: `services.${name}.image`,
         message: `the release package pins no image for this row in ${environment.name}`,
       });
+    } else if (!isImageReference(reference)) {
+      issues.push(invalidPin(`services.${name}.image`, reference));
     }
   }
 
@@ -210,6 +222,10 @@ export function renderEnvironment(
         path: `runtimeImages.${name}.image`,
         message: `the release package pins no runtime image for this entry in ${environment.name}`,
       });
+      continue;
+    }
+    if (!isImageReference(reference)) {
+      issues.push(invalidPin(`runtimeImages.${name}.image`, reference));
       continue;
     }
     runtimeRefs[name] = reference;
