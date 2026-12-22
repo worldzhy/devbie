@@ -114,13 +114,13 @@ path, written as `{ path, content }`:
 | `Caddyfile`           | the edge config rendered above                                    |
 | `compose.yml`         | the rendered stack                                                |
 | `env.keys.json`       | the rendered env key surface                                      |
-| `manifest.json`       | the file list: `schemaVersion`, `files[{path, sha256}]` (ADR-101) |
+| `members.json`        | the file list: `schemaVersion`, `files[{path, sha256}]` (ADR-101) |
 | `release.json`        | the release manifest: `schemaVersion`, `environment`, …           |
 | `runtime-images.json` | `name → digest` for the images no row names (ADR-099)             |
 
 `releaseId = sha256(canonicalJson(manifest))`: the identity is the digest of the
 bundle's own file list, so an instance recomputes it with `jq -S -c
-manifest.json` and then verifies each listed member against its `sha256`. The
+members.json` and then verifies each listed member against its `sha256`. The
 member set is data, not host code, so a release can add a member without new
 host scripts. `assembleRelease` rejects a declaration that ships no edge row: a
 shorter bundle is not a release.
@@ -185,11 +185,11 @@ one, a registry port (`localhost:5000/app`) is.
 `EnvironmentIdentity`, `ReleaseFacts` — the declaration columns, the render
 inputs and the `{ path, content }` artifact shape. `ReleaseManifest`,
 `ReleaseBundle`, `ReleasePreview`, `MigrationChange` — the bundle contract;
-`BundleManifest`, `BundleManifestFile` — the file list `releaseId` hashes.
+`BundleMembers`, `BundleMember` — the file list `releaseId` hashes.
 `isOneShot(row)` answers the `restart: "no"` question in one place;
 `isActiveRow(row, environment)` answers whether a row or a runtime image ships;
 `ARTIFACT_PATHS` names the four rendered files, `RELEASE_MEMBER_PATHS` the five
-content members and `BUNDLE_MANIFEST_PATH` the member that lists them (ADR-101).
+content members and `BUNDLE_MEMBERS_PATH` the member that lists them (ADR-101).
 `verifyBundle(manifest, files)` reports a member whose bytes drifted from the
 list. `ImageIndex`, `ImageIndexEntry` and `ImagePlatform` describe the
 index and the platform `imageReferenceFromIndex` reads.

@@ -79,14 +79,14 @@ releaseId 不需要人给：`bootstrap.sh` 先读 `/opt/nightwatch/deployed.json
 
 ### D3 bundle 自描述：验签数据进 bundle，成员集合不再绑定主机代码
 
-bundle 增加一个恒等成员 `manifest.json`（固定文件名、固定位置）：
+bundle 增加一个恒等成员 `members.json`（固定文件名、固定位置）：
 
 ```json
 {"schemaVersion": 2, "files": [{"path": "Caddyfile", "sha256": "…"}, …]}
 ```
 
-- `releaseId = sha256(jq -S -c manifest.json)`——仍是对规范形式的哈希，只是被哈希的对象从"主机代码里写死的成员数组"换成"bundle 自己带的清单"。清单自证：它自己的字节就是被批准的那个 id。
-- 验签两步：先取 `manifest.json` 复算摘要是否等于请求的 releaseId，再按清单逐文件校验 `sha256`。校验强度比现在更高（每个文件一条），不是把校验挪走。
+- `releaseId = sha256(jq -S -c members.json)`——仍是对规范形式的哈希，只是被哈希的对象从"主机代码里写死的成员数组"换成"bundle 自己带的清单"。清单自证：它自己的字节就是被批准的那个 id。
+- 验签两步：先取 `members.json` 复算摘要是否等于请求的 releaseId，再按清单逐文件校验 `sha256`。校验强度比现在更高（每个文件一条），不是把校验挪走。
 - `environment` / `approvalRequired` 仍从 `release.json` 读，ADR-098 D4 的三类拒绝不变。
 - `RELEASE_MEMBERS` 变量退役：成员集合变成数据，加一个成员是清单里多一行，主机脚本不需要跟着改。`source.json` 仍是旁挂记录，不进清单（ADR-098 D1）。
 
@@ -134,7 +134,7 @@ bundle 增加一个恒等成员 `manifest.json`（固定文件名、固定位置
 
 | 维度 | 框架层（devbie + newbie-starter） | 宿主层（nightwatch-backend） |
 | --- | --- | --- |
-| 清单与身份 | `manifest.json` 的字段、`releaseId` 算法、逐文件校验动词归 `@devbie/deploy-stack` 与 `deploy.sh` / `lib.sh` | 不写校验逻辑，只提供环境身份与审批策略 |
+| 清单与身份 | `members.json` 的字段、`releaseId` 算法、逐文件校验动词归 `@devbie/deploy-stack` 与 `deploy.sh` / `lib.sh` | 不写校验逻辑，只提供环境身份与审批策略 |
 | 脚本分发 | `host-scripts` 参数的形状、取回与 re-exec 步骤归 `deploy.sh`；打包口径取自镜像 `/deploy/scripts` | 参数名与 S3 前缀、发布角色的写权限 |
 | 引导结果 | `boot.json` 的形状与 `BootFailure` 指标口径写在模板的 `bootstrap.sh` 里 | 只加告警行与 SNS 订阅 |
 | 重建收尾 | `Deploy (apply)` 的既有动词；读 `boot.json` 是作业的一步 | 派发入口与 `release-id` 参数的写者 |
@@ -143,7 +143,7 @@ bundle 增加一个恒等成员 `manifest.json`（固定文件名、固定位置
 
 ## 影响
 
-- **devbie**：`assembleRelease` 产出 `manifest.json`，`previewRelease` 的 `releaseId` 改为清单摘要；`@devbie/deploy-stack` 需发版（契约变更）。
+- **devbie**：`assembleRelease` 产出 `members.json`，`previewRelease` 的 `releaseId` 改为清单摘要；`@devbie/deploy-stack` 需发版（契约变更）。
 - **newbie-starter**：`deploy.sh` / `lib.sh` 的取回与验签改成"取清单 → 复算 → 逐文件校验"，`RELEASE_MEMBERS` 退役；代际不匹配时读 `host-scripts` 参数、校验哈希、安装并 re-exec；测试改成六成员并补接力四例。
 - **nightwatch**：UserData 的 `bootstrap.sh`（`deploy/aws/environment.yml`，不在 newbie-starter 的 templates 里）写 `boot.json` 并发 `BootFailure` 指标，同时加 `boot-failure` 告警；`deploy/aws/shared.yml` 给两个 deployer 角色补 `host-scripts` 参数的 `ssm:PutParameter`；两条 release 流水线归档六成员并把镜像 `/deploy/scripts` 打包到 `host-scripts/<releaseId>.tar.gz`；`deploy-apply.yml` 在发命令前提升该记录、在服务校验前读 `boot.json`；`production-runbook.md` §4.2 收敛为"派发 + 读 `boot.json`"。
 - **过渡**：只有两种情形会回到人工——① `host-scripts` 参数缺席时以 `host-generation` 拒绝（按 runbook 的三步手工覆盖一次）；② 要重建到某个历史 id、而它的分发记录已随生命周期过期。后者需要把 `host-scripts/` 的保留期与 ECR 镜像保留期对齐（ADR-098 D5 的回滚窗口）。
@@ -153,14 +153,14 @@ bundle 增加一个恒等成员 `manifest.json`（固定文件名、固定位置
 | 方案 | 不采纳的原因 |
 | --- | --- |
 | 在 `--apply` 里"就地刷新脚本再验签"（不经受信通道） | 脚本来自 bundle 内的镜像引用，验签前不可信，等于执行未验签内容。D3 允许的刷新不同：它先通过 `host-scripts` 参数的哈希，授权来自发布角色而不是待验的 bundle |
-| 把 `manifest.json` 作为不参与摘要的旁挂成员先上线，两段式过渡 | 旁挂成员不参与摘要就背书不了任何东西；让它参与，旧代际写死的成员表当场不匹配。它不消除窗口，只把窗口推迟一次 |
+| 把 `members.json` 作为不参与摘要的旁挂成员先上线，两段式过渡 | 旁挂成员不参与摘要就背书不了任何东西；让它参与，旧代际写死的成员表当场不匹配。它不消除窗口，只把窗口推迟一次 |
 | 保留 `RELEASE_MEMBERS`，只加快照比对与更清楚的报错 | 报错更清楚仍然需要人恢复；代际差这件事本身没消失 |
 | 把引导逻辑内联回 UserData | ADR-039 / R3-01 已否：重复实现导致重建依赖人工 SSM，这次正是那条路的回访 |
 | 用 CloudWatch Logs 的 cloud-init 日志代替 `boot.json` | 人仍然要读文本；判定需要结构化字段（`step` / `completed` / `reasonCode` / `releaseId`） |
 
 ## 待办（按序）
 
-1. devbie：`manifest.json` 契约、`releaseId` 算法、预览口径，发版。
+1. devbie：`members.json` 契约、`releaseId` 算法、预览口径，发版。
 2. newbie-starter：`deploy.sh` / `lib.sh` 验签改造（清单驱动）+ `host-scripts` 取回与 re-exec、发布侧打包上传、`bootstrap.sh` 写 `boot.json` + 指标、测试改写。
 3. nightwatch：`boot-failure` 告警、`host-scripts/` 写权限与参数、apply 作业读 `boot.json`、runbook §4.2 收敛、过渡条目。
 4. 取证：在一台重建实例上按 D6 六条判据走一遍，其中两条必须做对照——"bundle 多一个成员但主机脚本不动"能正常 apply；"四成员代际主机遇到五成员 bundle"由 `host-scripts` 自动刷新而不再报摘要不匹配。
@@ -170,6 +170,8 @@ bundle 增加一个恒等成员 `manifest.json`（固定文件名、固定位置
 - 2026-12-22 — 起草。范围收窄过一次：不做"信任锚"不变量（D5），目标从"任意重建零人工"收窄到"空白主机 + 一个 releaseId 可服务"。原列的三项缺口里 **seed 自动化已闭合**（`db-seed` 一次性行），实测证据见背景表；新增的第四项（主机脚本代际死锁）来自当天生产的实际阻塞，不是设想。
 - 2026-12-22 — 第二版，按评审意见改三处：① `boot.json` 去掉由 `stage` 可推导的 `result` 枚举，只留 `stage` + `ok` + `reasonCode`；② 写明 `boot.json` 与 `BootFailure` 指标的分工（读者分别是 CI 与告警），并把判据 2 与"reason 只在主机本地"的矛盾改掉；③ 代际切换从"仍需一次人工覆盖"改为"由 `host-scripts` 参数经 CI 分发"，同时把不可行的两段式过渡（旁挂清单）记进未采纳。
 - 2026-12-22 — 用户拍板采纳方案 B，状态转「已采纳」；决策节开头补上"采用方案 B"的总述（此前只有候选方案表的结论列表达这一点）。
-- 2026-12-22 — 字段名 `stage` 改 `step`（评审结论：`stage` 与仓内 `staging` 环境词根撞读，且名词字段装 `pull` / `provision` / `converge` 三个动词取值）。落地：devbie 的 `manifest.json` 契约与 1.5.0 发布、newbie-starter 的清单驱动验签与 `host-scripts` 接力、nightwatch 的归档 / 提升 / 告警 / `boot.json`。同时订正「影响」段：`bootstrap.sh` 在 nightwatch 的 `deploy/aws/environment.yml` UserData 里，newbie-starter 只提供 `deploy/scripts/*.sh`。
+- 2026-12-22 — 字段名 `stage` 改 `step`（评审结论：`stage` 与仓内 `staging` 环境词根撞读，且名词字段装 `pull` / `provision` / `converge` 三个动词取值）。落地：devbie 的 `members.json` 契约与 1.5.0 发布、newbie-starter 的清单驱动验签与 `host-scripts` 接力、nightwatch 的归档 / 提升 / 告警 / `boot.json`。同时订正「影响」段：`bootstrap.sh` 在 nightwatch 的 `deploy/aws/environment.yml` UserData 里，newbie-starter 只提供 `deploy/scripts/*.sh`。
 - 2026-12-22 — `converge` 改 `apply`，并收掉冗余 reasonCode：报告的动词与命令 `deploy.sh --apply` 同名，"收敛"只留在散文里；`provision-failed` / `apply-failed` 是 `step` + 布尔值的投影，改 `null`，只保留携带"为什么"的 `image-missing`。"provision 完但没有记录的发布"改为 `step=provision, completed=true`（确实没有 apply 可跑）。同时把 D2 的判读写清：`step` 单独不表达失败，`completed=false` 时它才是失败位置，冗余论证也只在这个条件下成立。
 - 2026-12-22 — 布尔字段 `ok` 改 `completed`：`ok` 是评价词（"没问题"），而这个字段陈述的是事实（这一步跑完没有）——`image-missing` 就是"未完成但无故障"，用 `ok=false` 会让读者先当成故障、再靠 `reasonCode` 纠正一次。告警口径不变（`BootFailure=1` 仍覆盖所有未完成，因为重建时镜像标签理应存在，取不到即真问题；"新主机尚无发布可跑"走 `step=provision, completed=true`，不会误报）。
+- 2026-12-22 — 清单成员 `manifest.json` 改名 `members.json`：同一份 bundle 里 `release.json` 被 ADR-098 称作 release manifest，`backup.sh` 又写自己的 `manifest.json`，三处同词。TS 接口随之改为 `BundleMembers` / `bundleMembersOf` / `BUNDLE_MEMBERS_PATH`，deploy-stack 发 1.6.0、newbie-cli 发 1.33.0。两个脚本安装函数同时按来源命名：`install_scripts_from_bundle`（验签后取 bundle 镜像里的）与 `install_scripts_from_channel`（验签前取参数里的）。`boot.json` 的 `at` 改 `writtenAt`，与 `deployed.json` 的 `deployedAt`（上线时刻）区分。
+- 2026-12-22 — 评审后**不改、只记录**的四处：`prod` / `production` 两种拼写（输入、堆栈、桶、Secret 用 `prod`，参数与 `env.config.json` 用 `production`，映射写在 `deploy-apply.yml`）；`env.config.json` / `env.keys.json` / `.env` 三个 env（身份 / 键名 / 键值）；`stack` 的三种所指（`deploy/stack.yml` 声明、CloudFormation 栈、`deploy-stack` 命令组）；`source.json`（构建来源记录，已随旧归档使用）。前两处要动真实资源或主机上的既有文件，后两处收益不足，按"零成本才动手"的原则留作约定。

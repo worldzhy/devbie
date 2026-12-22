@@ -8,8 +8,8 @@ import { parse as parseYaml } from "yaml";
 
 import {
   assembleRelease,
-  bundleManifestOf,
-  BUNDLE_MANIFEST_PATH,
+  bundleMembersOf,
+  BUNDLE_MEMBERS_PATH,
   canonicalJson,
   computeReleaseId,
   previewRelease,
@@ -17,7 +17,7 @@ import {
   RELEASE_MEMBER_PATHS,
   validateDeclaration,
   verifyBundle,
-  type BundleManifest,
+  type BundleMembers,
   type EnvironmentIdentity,
   type ReleaseBundle,
   type ReleaseFacts,
@@ -78,7 +78,7 @@ describe("assembleRelease", () => {
     const bundle = assemble();
     assert.deepEqual(
       bundle.files.map((file) => file.path),
-      [...RELEASE_MEMBER_PATHS, BUNDLE_MANIFEST_PATH].sort(),
+      [...RELEASE_MEMBER_PATHS, BUNDLE_MEMBERS_PATH].sort(),
     );
     assert.equal(RELEASE_MEMBER_PATHS.length, 5);
     assert.equal(bundle.releaseId.length, 64);
@@ -86,16 +86,16 @@ describe("assembleRelease", () => {
 
   it("identifies the bundle by the digest of its own file list", () => {
     const bundle = assemble();
-    const written = JSON.parse(member(bundle, BUNDLE_MANIFEST_PATH)) as BundleManifest;
+    const written = JSON.parse(member(bundle, BUNDLE_MEMBERS_PATH)) as BundleMembers;
 
-    // The instance recomputes `jq -S -c manifest.json | sha256sum`; the canonical
+    // The instance recomputes `jq -S -c members.json | sha256sum`; the canonical
     // form here is the same bytes (ADR-101 D3).
-    assert.deepEqual(written, bundle.bundleManifest);
+    assert.deepEqual(written, bundle.bundleMembers);
     assert.equal(bundle.releaseId, createHash("sha256").update(canonicalJson(written), "utf8").digest("hex"));
     assert.match(bundle.releaseId, /^[0-9a-f]{64}$/);
 
-    const content = bundle.files.filter((file) => file.path !== BUNDLE_MANIFEST_PATH);
-    assert.deepEqual(written.files, bundleManifestOf([...content].reverse()).files, "the list is sorted by path");
+    const content = bundle.files.filter((file) => file.path !== BUNDLE_MEMBERS_PATH);
+    assert.deepEqual(written.files, bundleMembersOf([...content].reverse()).files, "the list is sorted by path");
     assert.equal(
       written.files.every((entry) => /^[0-9a-f]{64}$/.test(entry.sha256)),
       true,
@@ -109,15 +109,15 @@ describe("assembleRelease", () => {
       file.path === "compose.yml" ? { path: file.path, content: `${file.content}# tampered\n` } : file,
     );
 
-    const issues = verifyBundle(bundle.bundleManifest, tampered);
+    const issues = verifyBundle(bundle.bundleMembers, tampered);
     assert.equal(issues.length, 1);
     assert.match(issues[0], /^compose\.yml does not hash to the sha256/);
-    assert.notEqual(computeReleaseId(bundleManifestOf(tampered)), bundle.releaseId);
+    assert.notEqual(computeReleaseId(bundleMembersOf(tampered)), bundle.releaseId);
   });
 
   it("rejects a file list it does not know the version of", () => {
     const bundle = assemble();
-    const unknown = { ...bundle.bundleManifest, schemaVersion: 99 } as unknown as BundleManifest;
+    const unknown = { ...bundle.bundleMembers, schemaVersion: 99 } as unknown as BundleMembers;
 
     const issues = verifyBundle(unknown, bundle.files);
     assert.equal(issues.length, 1);

@@ -101,12 +101,12 @@ describe("deploy-stack commands", () => {
       "Caddyfile",
       "compose.yml",
       "env.keys.json",
-      "manifest.json",
+      "members.json",
       "release.json",
       "runtime-images.json",
     ]);
 
-    const fileList = JSON.parse(await fs.readFile(path.join(out, "manifest.json"), "utf8")) as {
+    const fileList = JSON.parse(await fs.readFile(path.join(out, "members.json"), "utf8")) as {
       schemaVersion: number;
       files: { path: string; sha256: string }[];
     };
@@ -202,10 +202,10 @@ describe("deploy-stack commands", () => {
     await fs.writeFile(compose, original, "utf8");
 
     // A bundle archived before ADR-101 carries no file list at all.
-    await fs.rm(path.join(project, previous, "manifest.json"));
+    await fs.rm(path.join(project, previous, "members.json"));
     await assert.rejects(
       () => runDeployStackRelease({ cwd: project, dryRun: false, env: "staging", release: "release.json", previous }),
-      (error: unknown) => error instanceof CliError && /manifest\.json is missing/.test(error.message),
+      (error: unknown) => error instanceof CliError && /members\.json is missing/.test(error.message),
     );
   });
 
