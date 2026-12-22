@@ -127,4 +127,4 @@ Extends：ADR-098 D1（bundle 的镜像取值形态，成员集合不变）、AD
 
 - backend 内层镜像摘要在源码未变时的稳定性（本次只对 web-scanner 做了两次对照）。**2026-12-22 宿主侧本地补证**：白名单化后在 linux/arm64 上连构两次 backend，镜像 ID 均为 `sha256:58624f47…`，第二次全部步骤命中缓存；
 - 白名单化之后，两个仅差文档的提交的 backend 内层摘要是否相同。**2026-12-22 宿主侧本地补证**：在根 `README.md` 追加一行后重建，28 步全部 CACHED、镜像 ID 仍是 `sha256:58624f47…`；对照在 `src/main.ts` 追加一行注释，镜像 ID 变为 `sha256:ea04438e…`（收敛没有过度）。真实两次发布的对照仍待做；
-- 六个镜像解析后的 `releaseId` 与已部署一致、apply 判 replay 的实测输出（待真实 staging release）。
+- 六个镜像解析后的 `releaseId` 与已部署一致、apply 判 replay 的实测输出。**2026-12-22 staging 已完成**：`6ef68bf7` 的 release `9462f914e867…` apply 后，文档-only 提交 `ec80c820` 再发一次 release，`releaseId` 仍是 `9462f914e867…`、预览 `images: []`、apply 摘要 `kind: replay` 且 `recreated: []`；同一次发布里 backend 引用为镜像摘要 `d8e3d483…`，web-scanner 为 `2d944071…`（与两次构建的内层摘要一致）。
