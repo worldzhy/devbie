@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCheck, ChevronLeft, ChevronRight, LoaderCircle, ShieldAlert } from "lucide-react";
+import { CheckCheck, ChevronLeft, ChevronRight, LoaderCircle, OctagonAlert, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/fewbie/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/fewbie/ui/select";
@@ -15,6 +15,7 @@ import {
   useNotificationPresentation,
   useOpenNotification,
   usePolled,
+  useReportedPollError,
   type NotificationGroup,
   type NotificationPresentationConfig,
   type NotificationPushFailure,
@@ -46,6 +47,7 @@ export function NotificationCenter(props: NotificationCenterProps) {
 interface NotificationCenterContentProps extends NotificationCenterProps {
   data: NotificationCenterPage | undefined;
   loading: boolean;
+  failed: boolean;
   failures: NotificationPushFailure[];
   pageSize: number;
   queryKey: string;
@@ -71,7 +73,7 @@ function NotificationCenterBody(props: NotificationCenterProps) {
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [scopeFilter, setScopeFilter] = useState("all");
   const [page, setPage] = useState(0);
-  const [result, setResult] = useState<{ key: string; data?: NotificationCenterPage } | null>(null);
+  const [result, setResult] = useState<{ key: string; data?: NotificationCenterPage; failed?: boolean } | null>(null);
   const [nonce, setNonce] = useState(0);
 
   // The host may rebuild the port object on every render; only the request
@@ -105,6 +107,8 @@ function NotificationCenterBody(props: NotificationCenterProps) {
   const requestKey = `${queryKey}#${nonce}`;
   const data = result?.data;
   const loading = result?.key !== requestKey;
+  // A rejected request is a state of its own: the page must not read it as "no rows".
+  const failed = result?.key === requestKey && result.failed === true;
 
   useEffect(() => {
     let alive = true;
@@ -114,7 +118,7 @@ function NotificationCenterBody(props: NotificationCenterProps) {
         if (alive) setResult({ key: requestKey, data: next });
       })
       .catch((error) => {
-        if (alive) setResult({ key: requestKey });
+        if (alive) setResult({ key: requestKey, failed: true });
         onErrorRef.current?.(error);
       });
     return () => {
@@ -128,6 +132,7 @@ function NotificationCenterBody(props: NotificationCenterProps) {
     () => (portRef.current.fetchPushFailures ? portRef.current.fetchPushFailures() : Promise.resolve([])),
     props.pollIntervalMs ?? 60_000,
   );
+  useReportedPollError(failures.error, props.onError);
 
   // Marking one record read from the shared sheet/panel also refreshes the page.
   const config = useMemo<NotificationPresentationConfig>(
@@ -150,6 +155,7 @@ function NotificationCenterBody(props: NotificationCenterProps) {
         {...props}
         data={data}
         loading={loading}
+        failed={failed}
         failures={failures.data ?? []}
         pageSize={pageSize}
         queryKey={queryKey}
@@ -292,7 +298,8 @@ function NotificationCenterContent(props: NotificationCenterContentProps) {
   }, [flatGroups, isDesktop, selectGroup, selectedGroupKey]);
 
   useEffect(() => {
-    document.querySelector("[data-notification-selected='true']")?.scrollIntoView({ block: "nearest" });
+    // `scrollIntoView` is absent in non-layout runtimes (jsdom), so the call is optional.
+    document.querySelector("[data-notification-selected='true']")?.scrollIntoView?.({ block: "nearest" });
   }, [selectedGroupKey]);
 
   const markAllRead = () => {
@@ -375,87 +382,103 @@ function NotificationCenterContent(props: NotificationCenterContentProps) {
       {props.failures.length > 0 ? <NotificationPushFailures failures={props.failures} /> : null}
 
       <div className="flex min-h-[420px] flex-1 overflow-hidden rounded-lg border bg-card">
-        <div className="flex min-h-0 w-full flex-col lg:w-[380px] lg:shrink-0 lg:border-r">
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {props.loading && flatGroups.length === 0 ? (
-              <div className="flex h-full items-center justify-center py-10 text-muted-foreground">
-                <LoaderCircle className="size-5 animate-spin" />
-              </div>
-            ) : flatGroups.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
-                <ShieldAlert className="size-8" />
-                <span className="text-sm">{labels.emptyFiltered}</span>
-              </div>
-            ) : (
-              dayGroups.map((day) => (
-                <div key={day.label}>
-                  <div className="sticky top-0 z-10 border-b border-border/60 bg-card/95 px-3 py-1.5 text-xs font-medium text-muted-foreground backdrop-blur">
-                    {day.label === "today"
-                      ? labels.dayToday
-                      : day.label === "yesterday"
-                        ? labels.dayYesterday
-                        : formatDayLabel(day.label, locale)}
+        {props.failed ? (
+          <div className="flex w-full flex-col items-center justify-center gap-3 px-6 text-center text-muted-foreground">
+            <OctagonAlert className="size-8" />
+            <span className="text-sm">{labels.loadFailed}</span>
+            <Button variant="outline" size="sm" onClick={props.reload}>
+              {labels.retry}
+            </Button>
+          </div>
+        ) : (
+          <>
+            <div className="flex min-h-0 w-full flex-col lg:w-[380px] lg:shrink-0 lg:border-r">
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                {props.loading && flatGroups.length === 0 ? (
+                  <div className="flex h-full items-center justify-center py-10 text-muted-foreground">
+                    <LoaderCircle className="size-5 animate-spin" />
                   </div>
-                  {day.groups.map((group) => (
-                    <NotificationRow
-                      key={group.key}
-                      group={group}
-                      selected={isDesktop && group.key === selectedGroupKey}
-                      onSelect={handleRowSelect}
-                    />
-                  ))}
-                </div>
-              ))
-            )}
-          </div>
+                ) : flatGroups.length === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
+                    <ShieldAlert className="size-8" />
+                    <span className="text-sm">{labels.emptyFiltered}</span>
+                  </div>
+                ) : (
+                  dayGroups.map((day) => {
+                    const relativeCopy =
+                      day.label === "today" ? labels.dayToday : day.label === "yesterday" ? labels.dayYesterday : null;
+                    // An undated bucket has no headline at all.
+                    const headline = relativeCopy ?? formatDayLabel(day.label, locale);
+                    return (
+                      <div key={day.label}>
+                        {headline ? (
+                          <div className="sticky top-0 z-10 border-b border-border/60 bg-card/95 px-3 py-1.5 text-xs font-medium text-muted-foreground backdrop-blur">
+                            {headline}
+                          </div>
+                        ) : null}
+                        {day.groups.map((group) => (
+                          <NotificationRow
+                            key={group.key}
+                            group={group}
+                            selected={isDesktop && group.key === selectedGroupKey}
+                            onSelect={handleRowSelect}
+                          />
+                        ))}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
 
-          <div className="flex items-center justify-between gap-2 border-t px-3 py-2 text-xs text-muted-foreground">
-            {total > props.pageSize ? (
-              <>
-                <span className="tabular-nums">
-                  {props.page + 1} / {pageCount}
+              <div className="flex items-center justify-between gap-2 border-t px-3 py-2 text-xs text-muted-foreground">
+                {total > props.pageSize ? (
+                  <>
+                    <span className="tabular-nums">
+                      {props.page + 1} / {pageCount}
+                    </span>
+                    <div className="flex gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7"
+                        aria-label={labels.ariaPrevPage}
+                        disabled={props.page === 0}
+                        onClick={() => props.onPageChange(props.page - 1)}
+                      >
+                        <ChevronLeft className="size-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7"
+                        aria-label={labels.ariaNextPage}
+                        disabled={(props.page + 1) * props.pageSize >= total}
+                        onClick={() => props.onPageChange(props.page + 1)}
+                      >
+                        <ChevronRight className="size-4" />
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <span className="tabular-nums">{labels.totalNotifications(total)}</span>
+                )}
+                <span className="hidden lg:inline">
+                  <kbd className="rounded border bg-muted px-1 font-mono">{"J"}</kbd>{" "}
+                  <kbd className="rounded border bg-muted px-1 font-mono">{"K"}</kbd> {labels.keyboardHint}
                 </span>
-                <div className="flex gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7"
-                    aria-label={labels.ariaPrevPage}
-                    disabled={props.page === 0}
-                    onClick={() => props.onPageChange(props.page - 1)}
-                  >
-                    <ChevronLeft className="size-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7"
-                    aria-label={labels.ariaNextPage}
-                    disabled={(props.page + 1) * props.pageSize >= total}
-                    onClick={() => props.onPageChange(props.page + 1)}
-                  >
-                    <ChevronRight className="size-4" />
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <span className="tabular-nums">{labels.totalNotifications(total)}</span>
-            )}
-            <span className="hidden lg:inline">
-              <kbd className="rounded border bg-muted px-1 font-mono">{"J"}</kbd>{" "}
-              <kbd className="rounded border bg-muted px-1 font-mono">{"K"}</kbd> {labels.keyboardHint}
-            </span>
-          </div>
-        </div>
+              </div>
+            </div>
 
-        <div className="hidden min-h-0 min-w-0 flex-1 lg:flex">
-          <NotificationDetailPanel
-            group={selectedGroup}
-            onOpenLink={(notification) => {
-              if (notification.link) onOpenLink?.(notification.link);
-            }}
-          />
-        </div>
+            <div className="hidden min-h-0 min-w-0 flex-1 lg:flex">
+              <NotificationDetailPanel
+                group={selectedGroup}
+                onOpenLink={(notification) => {
+                  if (notification.link) onOpenLink?.(notification.link);
+                }}
+              />
+            </div>
+          </>
+        )}
       </div>
 
       <NotificationDetailSheet {...sheetProps} />

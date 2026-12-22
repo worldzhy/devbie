@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, createElement } from "react";
-import { AlertTriangle, ExternalLink, Inbox, LoaderCircle } from "lucide-react";
+import { ArrowUpRight, ExternalLink, Inbox, LoaderCircle } from "lucide-react";
 import { Badge } from "@/fewbie/ui/badge";
 import { Button } from "@/fewbie/ui/button";
 import { Separator } from "@/fewbie/ui/separator";
@@ -13,9 +13,10 @@ import { RelativeTime } from "./relative-time";
 import { RecoveredBadge, SeverityBadge } from "./severity-badge";
 import type { NotificationDeliveryAttempt, NotificationGroup, NotificationRecord } from "./types";
 
-/** Status badge for a lifecycle state that reads as a recovery, not an alert level. */
+/** Badge for a record the host reads as recovered; otherwise the alert level. */
 function StatusBadge({ notification }: { notification: NotificationRecord }) {
-  if (notification.status === "resolved") return <RecoveredBadge />;
+  const { isRecovered } = useNotificationPresentation();
+  if (isRecovered?.(notification)) return <RecoveredBadge />;
   return <SeverityBadge severity={notification.severity} />;
 }
 
@@ -52,7 +53,7 @@ export function NotificationDetailSheet({
   onOpenChange: (open: boolean) => void;
   onOpenLink: (notification: NotificationRecord) => void;
 }) {
-  const { labels, resolveSource, onNavigate, alertCenterPath, locale, timeZone } = useNotificationPresentation();
+  const { labels, resolveSource, onNavigate, resolveSecondaryAction, locale, timeZone } = useNotificationPresentation();
   const resolved = resolveLocale(locale);
 
   if (!notification) {
@@ -64,6 +65,7 @@ export function NotificationDetailSheet({
   }
 
   const source = resolveSource?.(notification) ?? null;
+  const secondary = resolveSecondaryAction?.(notification) ?? null;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -98,14 +100,10 @@ export function NotificationDetailSheet({
 
         <Separator />
         <SheetFooter>
-          {notification.sourceType === "alert" ? (
-            <Button
-              className="w-full"
-              variant="outline"
-              onClick={() => onNavigate?.(alertCenterPath ?? "/alert-center")}
-            >
-              <AlertTriangle className="size-4" />
-              {labels.openAlertCenter}
+          {secondary ? (
+            <Button className="w-full" variant="outline" onClick={() => onNavigate?.(secondary.path)}>
+              <ArrowUpRight className="size-4" />
+              {secondary.label}
             </Button>
           ) : null}
           {notification.link ? (
@@ -121,7 +119,7 @@ export function NotificationDetailSheet({
 }
 
 function DeliveryReasonBlock({ notificationId }: { notificationId: string }) {
-  const { labels, locale, timeZone, loadDeliveryAttempt } = useNotificationPresentation();
+  const { labels, locale, timeZone, loadDeliveryAttempt, onError } = useNotificationPresentation();
   const [open, setOpen] = useState(false);
   const [attempt, setAttempt] = useState<NotificationDeliveryAttempt | null>(null);
   const [busy, setBusy] = useState(false);
@@ -136,7 +134,10 @@ function DeliveryReasonBlock({ notificationId }: { notificationId: string }) {
     setBusy(true);
     load(notificationId)
       .then((result) => setAttempt(result))
-      .catch(() => setAttempt(null))
+      .catch((error) => {
+        setAttempt(null);
+        onError?.(error);
+      })
       .finally(() => setBusy(false));
   };
 
@@ -189,7 +190,7 @@ export function NotificationDetailPanel({
     fallbackVisual,
     resolveSource,
     onNavigate,
-    alertCenterPath,
+    resolveSecondaryAction,
     locale,
     timeZone,
   } = useNotificationPresentation();
@@ -208,6 +209,7 @@ export function NotificationDetailPanel({
   const meta = resolveMeta(notification.notificationKey);
   const visual = (meta.category ? categoryVisuals[meta.category] : undefined) ?? fallbackVisual;
   const source = resolveSource?.(notification) ?? null;
+  const secondary = resolveSecondaryAction?.(notification) ?? null;
 
   return (
     <section aria-label={labels.detailsLabel} className="flex min-h-0 flex-1 flex-col">
@@ -229,12 +231,12 @@ export function NotificationDetailPanel({
             <span className="font-mono">{notification.notificationKey}</span>
           </p>
         </div>
-        {notification.link || notification.sourceType === "alert" ? (
+        {notification.link || secondary ? (
           <div className="flex items-center gap-2">
-            {notification.sourceType === "alert" ? (
-              <Button size="sm" variant="outline" onClick={() => onNavigate?.(alertCenterPath ?? "/alert-center")}>
-                <AlertTriangle className="size-4" />
-                {labels.openAlertCenter}
+            {secondary ? (
+              <Button size="sm" variant="outline" onClick={() => onNavigate?.(secondary.path)}>
+                <ArrowUpRight className="size-4" />
+                {secondary.label}
               </Button>
             ) : null}
             {notification.link ? (
@@ -276,7 +278,12 @@ export function NotificationDetailPanel({
                   <span className="tabular-nums text-foreground">
                     {formatTimestamp(record.createdAt, resolved, "medium", timeZone)}
                   </span>
-                  <RelativeTime value={record.createdAt} className="text-xs text-muted-foreground" />
+                  <RelativeTime
+                    value={record.createdAt}
+                    locale={locale}
+                    timeZone={timeZone}
+                    className="text-xs text-muted-foreground"
+                  />
                 </li>
               ))}
             </ol>

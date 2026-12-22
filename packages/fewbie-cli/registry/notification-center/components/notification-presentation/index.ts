@@ -12,12 +12,13 @@ export {
   formatRelativeTime,
   formatTimestamp,
   interpolate,
+  parseTimestamp,
   resolveLocale,
   severityBadgeClass,
   severityLabelKey,
   stripTitleMarker,
 } from "./format";
-export { usePolled, type PolledResult } from "./polling";
+export { usePolled, useReportedPollError, type PolledResult } from "./polling";
 export {
   NotificationPresentationProvider,
   useNotificationPresentation,

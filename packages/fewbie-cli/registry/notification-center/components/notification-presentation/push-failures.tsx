@@ -17,7 +17,7 @@ export function NotificationPushFailures({
   failures: NotificationPushFailure[];
   compact?: boolean;
 }) {
-  const { labels, resolvePushFailure } = useNotificationPresentation();
+  const { labels, resolvePushFailure, locale, timeZone } = useNotificationPresentation();
   if (failures.length === 0) return null;
 
   const summary = failures.length === 1 ? labels.pushFailedOne : labels.pushFailedMany(failures.length);
@@ -45,7 +45,12 @@ export function NotificationPushFailures({
             <span className="min-w-0 flex-1 truncate text-destructive/70" title={failure.error}>
               {failure.error}
             </span>
-            <RelativeTime value={failure.createdAt} className="shrink-0 text-destructive/60" />
+            <RelativeTime
+              value={failure.createdAt}
+              locale={locale}
+              timeZone={timeZone}
+              className="shrink-0 text-destructive/60"
+            />
           </li>
         ))}
       </ul>

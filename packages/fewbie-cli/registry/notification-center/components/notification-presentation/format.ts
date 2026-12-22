@@ -21,6 +21,15 @@ export function resolveLocale(locale?: string): string {
   return locale ?? (typeof navigator === "undefined" ? "en" : navigator.language);
 }
 
+/** Parses one timestamp; `null` marks a missing or malformed value. */
+export function parseTimestamp(value: string): Date | null {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** One bad row must not blank the list, so an unparseable timestamp renders this instead. */
+const INVALID_TIMESTAMP = "—";
+
 const RELATIVE_DIVISIONS: Array<{ amount: number; unit: Intl.RelativeTimeFormatUnit }> = [
   { amount: 60, unit: "second" },
   { amount: 60, unit: "minute" },
@@ -31,10 +40,22 @@ const RELATIVE_DIVISIONS: Array<{ amount: number; unit: Intl.RelativeTimeFormatU
   { amount: Number.POSITIVE_INFINITY, unit: "year" },
 ];
 
+const relativeFormatters = new Map<string, Intl.RelativeTimeFormat>();
+
+function relativeFormatter(locale: string): Intl.RelativeTimeFormat {
+  const cached = relativeFormatters.get(locale);
+  if (cached) return cached;
+  const formatter = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  relativeFormatters.set(locale, formatter);
+  return formatter;
+}
+
 /** Localized "3 minutes ago" using only `Intl`, with no date library. */
 export function formatRelativeTime(value: string, locale: string, now: Date = new Date()): string {
-  const formatter = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
-  let duration = (new Date(value).getTime() - now.getTime()) / 1000;
+  const target = parseTimestamp(value);
+  if (!target) return INVALID_TIMESTAMP;
+  const formatter = relativeFormatter(locale);
+  let duration = (target.getTime() - now.getTime()) / 1000;
   for (const division of RELATIVE_DIVISIONS) {
     if (Math.abs(duration) < division.amount) {
       return formatter.format(Math.round(duration), division.unit);
@@ -51,11 +72,13 @@ export function formatTimestamp(
   timeStyle: "short" | "medium" = "short",
   timeZone?: string,
 ): string {
+  const target = parseTimestamp(value);
+  if (!target) return INVALID_TIMESTAMP;
   return new Intl.DateTimeFormat(locale, {
     dateStyle: "short",
     timeStyle,
     ...(timeZone ? { timeZone } : {}),
-  }).format(new Date(value));
+  }).format(target);
 }
 
 const SEVERITY_BADGE: Record<string, string> = {

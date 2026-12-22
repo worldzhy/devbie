@@ -1,6 +1,7 @@
-import type {
-  NotificationGroup,
-  NotificationRecord,
+import {
+  parseTimestamp,
+  type NotificationGroup,
+  type NotificationRecord,
 } from "@/fewbie/modules/notification-center/components/notification-presentation";
 
 export interface NotificationDayGroup {
@@ -8,9 +9,13 @@ export interface NotificationDayGroup {
   groups: NotificationGroup[];
 }
 
-/** Day bucket key: `today`/`yesterday` sentinels, otherwise an ISO date. */
+/** Bucket for rows whose `createdAt` cannot be parsed; it renders no heading. */
+const UNDATED = "unknown";
+
+/** Day bucket key: `today`/`yesterday` sentinels, an ISO date, or `unknown`. */
 export function dayBucket(value: string, now: Date = new Date()): "today" | "yesterday" | string {
-  const target = new Date(value);
+  const target = parseTimestamp(value);
+  if (!target) return UNDATED;
   const sameDay = (left: Date, right: Date) =>
     left.getFullYear() === right.getFullYear() &&
     left.getMonth() === right.getMonth() &&
@@ -24,7 +29,9 @@ export function dayBucket(value: string, now: Date = new Date()): "today" | "yes
 
 /**
  * Repeated alerts (same key, title and source on the same day) collapse into one
- * row. The source line is host-owned, so the host passes `resolveSource` in.
+ * row. `latest` is the first record of the group, so the port's newest-first
+ * order decides which timestamp the row shows. The source line is host-owned,
+ * so the host passes `resolveSource` in.
  */
 export function groupNotifications(
   records: NotificationRecord[],
@@ -62,14 +69,17 @@ export function groupNotifications(
 
 /**
  * Absolute label for one day bucket. `today`/`yesterday` stay `null` so the
- * feature renders its own translated label instead.
+ * feature renders its own translated label instead; an undated bucket renders
+ * no heading at all.
  */
 export function formatDayLabel(label: string, locale: string): string | null {
-  if (label === "today" || label === "yesterday") return null;
+  if (label === "today" || label === "yesterday" || label === UNDATED) return null;
+  const date = parseTimestamp(`${label}T12:00:00Z`);
+  if (!date) return null;
   return new Intl.DateTimeFormat(locale, {
     year: "numeric",
     month: "short",
     day: "numeric",
     weekday: "short",
-  }).format(new Date(`${label}T12:00:00Z`));
+  }).format(date);
 }
