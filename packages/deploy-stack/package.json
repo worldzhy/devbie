@@ -1,6 +1,6 @@
 {
   "name": "@devbie/deploy-stack",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Validate a deploy/stack.yml declaration, render an environment's release artifacts and assemble the release bundle that identifies a release",
   "license": "MIT",
   "repository": {

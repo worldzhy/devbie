@@ -261,6 +261,7 @@
 - [x] **`@devbie/deploy-stack` 1.2.0 与 `@devbie/newbie-cli` 1.30.1 已发版**（2026-12-21）：bundle 契约与 `newbie deploy-stack release` 上架，`latest` 与 tarball 均验证可下载；`newbie-starter` 已锁 1.30.1 + deploy-stack 1.2.0。宿主流水线切换仍待下面的实例侧条目与 nightwatch 条目。
 - [x] **实例侧按 ADR-098 待办 3 收窄**（2026-12-21 完成）：`newbie-starter` 的 `deploy.sh` 只剩 `--observe` / `--apply <releaseId>`（取回 bundle 为 apply 第一步），`deployed.json` 加 `container` / `secretDigest` 去掉 `artifacts`，`events.jsonl` 记 `kind`（`apply` / `replay` / `rollback`，R114-08）；桶名走 secret 的 `RELEASE_BUCKET`，实例 `env.config.json` 增必填 `approvalRequired`。契约细节见 ADR-098 更新记录。
 - [x] **nightwatch-backend 的 CLI 已升到 `^1.30.1` 并重生成锁**（2026-12-21，`9b2f6e7a`）：随待办 4 的流水线改写一并完成，模板同步带走 `deploy/scripts/*.sh` 的新两动词面。
+- [x] **`@devbie/deploy-stack` 1.4.0 与 `@devbie/newbie-cli` 1.31.0 已发版（ADR-100 框架侧）**（2026-12-22）：新增 `imageReferenceFromIndex` / `parseImagePlatform` / `isImageReference` 与 `newbie deploy-stack image-reference`（索引 JSON 走 stdin，参数 `--repository` / `--platform`），渲染层与 `assembleRelease` 拒绝非 `<repository>@sha256:<64 hex>` 的引用；两包 49 + 274 测试全绿，`latest` 与两个 tarball 均验证可下载；`newbie-starter` dev 已锁 CLI 1.31.0 + deploy-stack 1.4.0。宿主侧（两条流水线取索引、`Dockerfile` 白名单、两次实测）属 ADR-100 阶段 2–5，尚未开始。
 
 ## 表化阶段 1 的实例侧落地（2026-12-21 入账，ADR-096 D5/D11）
 
