@@ -1,6 +1,6 @@
 # ADR-105：发布驱动进模板，但只发薄驱动
 
-状态：提议中
+状态：已采纳
 日期：2026-12-23
 关联：ADR-009（模板文件归属四类）、ADR-096（`deploy/stack.yml` 是唯一发布来源）、ADR-102（一份实现 + 薄壳）、ADR-103 / ADR-104（变化清单的形状归契约、文案归宿主）
 
@@ -16,7 +16,7 @@
 
 2026-12-23 一天内通知文案被连续调整三次（动作行写法、批准人与合计、环境变量取值的呈现），这三次都只改宿主，零跨仓成本——这既是"文案属宿主"（ADR-103 D8）的证明，也暴露了另一面：没有可复用骨架，任何宿主想要同一形态都得自己重写。
 
-模板清单现状（ADR-009 的四类归属，35 个受管文件）在真实仓库里的分叉量：
+模板清单现状（ADR-009 的四类归属，起草时 35 个受管文件，本文落地后 37 个）在真实仓库里的分叉量：
 
 | 文件 | 归属 | 模板 → nightwatch | 分叉 |
 | --- | --- | --- | --- |
@@ -52,9 +52,13 @@
 
 模板里的驱动要能在 `newbie-starter` 自身跑通一次（它的 `deploy/stack.yml` 与 `deploy/scripts/*` 已经齐全），并把"跑通需要配哪些 secrets / vars"写进模板文件的头部注释。没有自证可跑的驱动不发放——否则新宿主 `newbie create` 拿到的是一份需要重构才能用的半成品。
 
-### D4 默认镜像仓库用 GHCR
+### D4 镜像默认 GHCR；bundle 与 apply 沿用框架已有的通道
 
-模板默认推 GitHub Container Registry：无云依赖、`GITHUB_TOKEN` 即可，`newbie create` 后按 D3 配好就能跑。ECR / 私有仓库是宿主的替换项，写进驱动头部注释，不给多套分支实现——模板不是多后端适配层。
+镜像层面：模板默认推 GitHub Container Registry，`GITHUB_TOKEN` 即可，`newbie create` 后按 D3 配好就能跑。ECR / 私有仓库是宿主的替换项，写进驱动头部注释，不给多套分支实现——模板不是多后端适配层。
+
+镜像仓库是这条流水线上唯一可自由选择的一层。宿主脚本（`deploy/scripts/lib.sh`、`deploy/scripts/deploy.sh`，归属 `framework-whole-file`）已经把发布通道写死成 AWS：环境密钥读 Secrets Manager、bundle 从 `s3://<RELEASE_BUCKET>/releases/<releaseId>/` 取、宿主脚本经 `/<app>/<env>/host-scripts` 的 SSM 参数下发、apply 由 `ssm send-command` 触发、应用记录写回 `/<app>/<env>/release-id`。模板驱动沿用这条通道，不另造一条：第二条通道只会成为脚本之外的半套实现，且违反 D2「只做框架已有能力之间的接线」。
+
+由此，模板的 apply 半段需要一份 AWS 角色（`aws-actions/configure-aws-credentials` 的 OIDC 假定），这是框架脚本的既有前提，不是本次新增的多后端适配。
 
 ### D5 分叉没有检测，这是接受的代价
 
@@ -111,9 +115,20 @@ apply job（environment: 输入值，需 required reviewers）→ 等待批准�
 
 ## 取证
 
-待落地后补：在 `newbie-starter` 上按模板驱动跑一次完整发布（GHCR + Actions secrets），并记录 `newbie create` 出来的新项目首次发布是否需要改驱动才能跑。
+2026-12-23 落地验证（`newbie-starter` dev 工作树）：
+
+- **release 半段端到端跑通**。从 `release.yml` 原样抽出「Build and push the images」「Assemble the release facts」「Assemble the bundle」三个 `run` 块，用一个只模拟 `docker buildx` 的桩（`build --push --metadata-file` 写摘要、`imagetools inspect` 回摘要）在容器里连跑：生成 `releaseId 404c5144…` 的 bundle（`Caddyfile` / `compose.yml` / `env.keys.json` / `members.json` / `release.json` / `runtime-images.json` 六件），变化清单 10 条、两行形态（`变化N（类）: 身份` + `动作：…`），`approvalRequired=true`、`coverage.baseline=none`。首跑暴露并修掉一处真实缺陷：`prisma/migrations` 不存在时 `for` 循环的退出码经 `pipefail` 毒化整个 facts 步骤（已改为 `find`/`ls` + `|| true` 的取数函数）。
+- **语法门**：`ci.yml` 新增的「Deploy driver syntax」步骤抽出 23 个 `run` 块全部通过 `bash -n`（`${{ … }}` 先替换为占位）。
+- **归属登记**：用工作区 `newbie-cli`（未发布）对 `newbie-starter` 跑 `template update --check --template-path .` → 「Ownership registry is complete for every template file」。仓库自带的 `npm run check:template` 仍红，因为已发布的 `@devbie/newbie-cli` 1.35.1 还不认识这两个文件——与 ADR-009 的框架改动节奏一致，CLI 发版后转绿。
+- **声明校验**：`npx newbie doctor` 0 error。
+- **模板自证过程中发现的既有缺陷**：`deploy/stack.yml` 声明了 `frontend`（`image: { build: frontend }`），而本仓库没有任何 frontend 源码，release facts 因此永远凑不齐该镜像。已删除该行——发布事实只钉「本仓库真的构建的东西」。
+- **未做**：真实 GHCR 推送与 S3/SSM 的 apply 全链路。它需要一套仓库变量（`APP_NAME`、`SITE_DOMAIN_*`、`ACME_EMAIL`、`AWS_REGION`、`SECRET_ID_*`、`AWS_CI_ROLE_ARN`）和一台已 `provision.sh` 过的实例，属宿主配置，不在本仓 CI 的能力范围内。
+
+`newbie create` 出来的新项目：分发路径是整树复制，两个 workflow 随模板落地；首次发布只需按文件头注释配好变量与环境，不需要改驱动。
 
 ## 更新记录
 
 - 2026-12-23 — 起草。承接 2026-12-23 通知文案三次微调的观察：文案确属宿主，但驱动没有任何可复用骨架；据此在 ADR-009 的四类归属里选 `shipped-host-owned`，并把"只发薄驱动"写成硬约束。
 - 2026-12-23 — 两处边界按"怎么简洁干净怎么选"拍板：审批走 `environment` 保护 + 同一次 run 内先出清单再等批准（D7，取代 nightwatch 的两次手动 dispatch），模板只发实现与一个入口两个文件（D8）。
+- 2026-12-23 — 采纳。落地前核对了两件与本文假设相关的事实：`newbie create` 是整树复制（`runCreate` → `fs.cp`，与 ownership 类别无关），所以新增两条 `TEMPLATE_FILES` 只是登记、不改分发；`deploy/scripts/lib.sh` 的 bundle/apply 通道已是 AWS，据此把 D4 拆成"镜像可换、通道沿用"两段。
+- 2026-12-23 — 采纳时登记 D2 体量目标与实际值的出入：实测 539 行（代码 417、注释与空行 122），目标是 ≤300 行。超出集中在 apply 半段与框架通道的必需步骤（宿主脚本归档与提升约 40 行、SSM 下发与等待约 45 行、身份由变量生成约 20 行）；再压下去就得删掉 ADR-101 D3 的脚本通道或 facts 里的 migrations，模板会从"能跑"退化成"能跑一半"。相对 nightwatch 的 1264 行仍是 -57%。
