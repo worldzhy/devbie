@@ -66,6 +66,21 @@
 
 一个自然的替代是把 `changes` → 通知行数组的渲染放进 `@devbie/deploy-stack`，宿主只打印。否决理由：那会把"改一句文案"升级成 npm 发版 + 三仓 pin 更新，比 starter PR 更重，且与 ADR-103 D8 的归属相反。
 
+### D7 审批用 `environment` 保护，清单在批准前可见
+
+不用 nightwatch 那套"两次手动 dispatch"（先 `Deploy (staging release)` 再 `Deploy (apply)`）。模板给一条流水线、一次触发：
+
+```
+release job（无 environment）→ 构建、组装、打印变化清单到 job summary 与通知
+apply job（environment: 输入值，需 required reviewers）→ 等待批准后执行
+```
+
+审批人先看到清单，再批准第二个 job——语义与两阶段 dispatch 等价，但少一次人工触发、少一份"待确认"状态需要人记得回来点。`environment` 名（`staging` / `production`）由宿主创建，模板只按输入引用。
+
+### D8 模板共两个文件
+
+`.github/workflows/release.yml`（`workflow_call` 实现）+ `.github/workflows/deploy.yml`（唯一入口，`environment` 作输入）。不发明 `deploy-staging.yml` / `deploy-production.yml` 两个薄壳（ADR-102 在 nightwatch 里那样做是因为它有两个各自带 gate 的触发入口，模板没有这些 gate）。
+
 ## 边界（不是缺陷，是范围）
 
 - **不保证各宿主通知形态一致**。模板给出的是"一条能跑的"，不是"唯一的形态"。
@@ -89,15 +104,10 @@
 
 ## 影响
 
-- **`packages/newbie-cli`**：`TEMPLATE_FILES` 增两条 `template-shipped-host-owned`（`.github/workflows/release.yml`、`.github/workflows/deploy-apply.yml`）；`newbie create` 的分发清单随之增加，需要确认 `create` 按 ownership 全量分发而不是只发 `framework-*`。
-- **`newbie-starter`**：新增两份薄驱动 + 头部注释里的配置清单；`ci.yml` 里加一条"驱动可解析"的语法检查（`bash -n` / `actionlint`）。
+- **`packages/newbie-cli`**：`TEMPLATE_FILES` 增两条 `template-shipped-host-owned`（`.github/workflows/release.yml`、`.github/workflows/deploy.yml`）；`newbie create` 的分发清单随之增加，需要确认 `create` 按 ownership 全量分发而不是只发 `framework-*`。
+- **`newbie-starter`**：新增两份薄驱动 + 头部注释里的配置清单（secrets / vars / environment）；`ci.yml` 里加一条"驱动可解析"的语法检查（`bash -n` / `actionlint`）。
 - **`nightwatch-backend`**：不受影响（`shipped-host-owned` 不参与 update 比较）。
 - **文档**：`AGENTS.md` 的 framework 块补一行"发布驱动是模板一次性发放、宿主拥有"。
-
-## 待拍板
-
-1. 薄驱动的默认审批模型：`environment` 保护（简单）还是两阶段 dispatch（nightwatch 现状，能承载"变化清单待确认"）？
-2. 模板是否同时发 `deploy.yml` / `deploy-staging.yml` 两个薄壳（ADR-102 D? 的触发入口），还是只发被 `workflow_call` 的实现、由宿主自建入口？
 
 ## 取证
 
@@ -106,3 +116,4 @@
 ## 更新记录
 
 - 2026-12-23 — 起草。承接 2026-12-23 通知文案三次微调的观察：文案确属宿主，但驱动没有任何可复用骨架；据此在 ADR-009 的四类归属里选 `shipped-host-owned`，并把"只发薄驱动"写成硬约束。
+- 2026-12-23 — 两处边界按"怎么简洁干净怎么选"拍板：审批走 `environment` 保护 + 同一次 run 内先出清单再等批准（D7，取代 nightwatch 的两次手动 dispatch），模板只发实现与一个入口两个文件（D8）。
