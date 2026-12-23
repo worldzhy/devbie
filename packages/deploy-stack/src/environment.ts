@@ -23,27 +23,52 @@ export interface EnvironmentIdentity {
   approvalRequired: boolean;
 }
 
-/** What the release package pins: one resolved digest reference per image source. */
+/**
+ * The version of the release facts CI hands the CLI (ADR-103 D4).
+ *
+ * The facts are generated and consumed inside one run, so v1 — which pins a
+ * digest and nothing else — is refused rather than read as v2 with empty
+ * identities (ADR-103 D4b): a release whose list cannot name where an image came
+ * from is not a smaller release, it is an unreadable one.
+ */
+export const RELEASE_FACTS_SCHEMA_VERSION = 2;
+
+/** An image CI built: the reference plus the source repository and commit behind it (ADR-103 D4). */
+export interface BuiltImage {
+  /** `<repository>@sha256:<64 hex>`, the reference a row pins (ADR-100 D2). */
+  reference: string;
+  /** The source repository that built it, e.g. `nightwatch-backend`. */
+  repository: string;
+  /** The commit that repository was at. */
+  commit: string;
+}
+
+/** An upstream image: the digest CI resolved and the version upstream publishes (ADR-103 D4). */
+export interface PulledImage {
+  reference: string;
+  /** `org.opencontainers.image.version`; null when upstream publishes none. */
+  version: string | null;
+}
+
+/** One image namespace: our own builds, and the upstream images a row pulls. */
+export interface ImageFacts {
+  /** Keyed by the name in a row's `build:`. */
+  built: Record<string, BuiltImage>;
+  /** Keyed by the reference in a row's `pull:`. */
+  pulled: Record<string, PulledImage>;
+}
+
+/** What the release package pins: one resolved image per source, with the identity behind it. */
 export interface ReleaseFacts {
-  images: {
-    /** Keyed by the name in a row's `build:` — CI built it for this release. */
-    built: Record<string, string>;
-    /** Keyed by the reference in a row's `pull:` — upstream, resolved to a digest. */
-    pulled: Record<string, string>;
-  };
-  /**
-   * The same two maps for `runtimeImages:` entries, which compose cannot name
-   * (ADR-099 D2). Absent means the release package pins no runtime image.
-   */
-  runtimeImages?: {
-    built: Record<string, string>;
-    pulled: Record<string, string>;
-  };
+  schemaVersion: typeof RELEASE_FACTS_SCHEMA_VERSION;
+  images: ImageFacts;
+  /** The same two maps for `runtimeImages:` entries, which compose cannot name (ADR-099 D2). */
+  runtimeImages: ImageFacts;
   /**
    * Migrations the images carry, read from the build context by CI (ADR-098 D8).
    * The instance subtracts the ones the database already applied.
    */
-  migrations?: { postgres?: string[]; clickhouse?: string[] };
+  migrations: { postgres: string[]; clickhouse: string[] };
 }
 
 /**

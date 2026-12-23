@@ -8,6 +8,7 @@ import { GlobalOptions } from "../shared";
 import {
   environmentPath,
   formatIssues,
+  parseBuiltSources,
   readJson,
   readSources,
   toEnvironmentIdentity,
@@ -21,6 +22,8 @@ export interface DeployStackRenderOptions extends GlobalOptions {
   env: string;
   /** JSON file with the release's pinned images. */
   release: string;
+  /** `--built-source` entries: the source repository and commit behind each built image (ADR-103 D4). */
+  builtSource?: string[];
   /** Environment identity file; defaults to `deploy/environments/<env>/env.config.json`. */
   config?: string;
   /** Where the artifacts land; defaults to `deploy/out/<env>`. */
@@ -49,7 +52,11 @@ export async function runDeployStackRender(options: DeployStackRenderOptions): P
     await readJson<EnvironmentConfigFile>(cwd, configPath),
     configPath,
   );
-  const release = toReleaseFacts(await readJson<ReleaseFile>(cwd, options.release), options.release);
+  const release = toReleaseFacts(
+    await readJson<ReleaseFile>(cwd, options.release),
+    options.release,
+    parseBuiltSources(options.builtSource ?? []),
+  );
 
   const rendered = renderEnvironment(validated.declaration, environment, release);
   if (!rendered.ok) {

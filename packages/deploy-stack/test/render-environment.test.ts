@@ -5,9 +5,12 @@ import { describe, it } from "node:test";
 
 import {
   ARTIFACT_PATHS,
+  RELEASE_FACTS_SCHEMA_VERSION,
   renderEnvironment,
   validateDeclaration,
+  type BuiltImage,
   type EnvironmentIdentity,
+  type PulledImage,
   type ReleaseFacts,
 } from "../src/index";
 
@@ -18,6 +21,32 @@ const goldenSchema = fs.readFileSync(path.join(fixtures, "stack.schema.json"), "
 /** A reference of the shape the release records: `<repository>@sha256:<64 hex>` (ADR-100 D2). */
 function pinned(repository: string, digit: string): string {
   return `${repository}@sha256:${digit.repeat(64)}`;
+}
+
+/** A built image with the identity the facts carry (ADR-103 D4). */
+function built(repository: string, digit: string): BuiltImage {
+  return { reference: pinned(repository, digit), repository, commit: digit.repeat(7) };
+}
+
+/** An upstream image with the digest and version the facts carry (ADR-103 D4). */
+function pulled(repository: string, digit: string, version: string | null): PulledImage {
+  return { reference: pinned(repository, digit), version };
+}
+
+/** Release facts with everything empty unless a test says otherwise. */
+function factsOf(
+  overrides: {
+    images?: Partial<ReleaseFacts["images"]>;
+    runtimeImages?: Partial<ReleaseFacts["images"]>;
+    migrations?: Partial<ReleaseFacts["migrations"]>;
+  } = {},
+): ReleaseFacts {
+  return {
+    schemaVersion: RELEASE_FACTS_SCHEMA_VERSION,
+    images: { built: {}, pulled: {}, ...overrides.images },
+    runtimeImages: { built: {}, pulled: {}, ...overrides.runtimeImages },
+    migrations: { postgres: [], clickhouse: [], ...overrides.migrations },
+  };
 }
 
 const staging: EnvironmentIdentity = {
@@ -37,18 +66,15 @@ const production: EnvironmentIdentity = {
   approvalRequired: true,
 };
 
-const release: ReleaseFacts = {
+const release: ReleaseFacts = factsOf({
   images: {
-    built: {
-      backend: "ghcr.io/example/backend@sha256:1111111111111111111111111111111111111111111111111111111111111111",
-      frontend: "ghcr.io/example/frontend@sha256:2222222222222222222222222222222222222222222222222222222222222222",
-    },
+    built: { backend: built("ghcr.io/example/backend", "1"), frontend: built("ghcr.io/example/frontend", "2") },
     pulled: {
-      "caddy:2-alpine": "caddy@sha256:3333333333333333333333333333333333333333333333333333333333333333",
-      "postgres:16-alpine": "postgres@sha256:4444444444444444444444444444444444444444444444444444444444444444",
+      "caddy:2-alpine": pulled("caddy", "3", "2.10.0"),
+      "postgres:16-alpine": pulled("postgres", "4", "16.13"),
     },
   },
-};
+});
 
 function validate(text = goldenDeclaration) {
   const result = validateDeclaration(text, goldenSchema);
@@ -112,12 +138,12 @@ describe("renderEnvironment", () => {
       "      staging: { build: worker-staging }",
       "      production: { build: worker-production }",
     ].join("\n");
-    const facts: ReleaseFacts = {
+    const facts: ReleaseFacts = factsOf({
       images: {
-        built: { "worker-staging": pinned("staging", "a"), "worker-production": pinned("prod", "b") },
+        built: { "worker-staging": built("staging", "a"), "worker-production": built("prod", "b") },
         pulled: {},
       },
-    };
+    });
 
     assert.match(
       renderedFiles(declaration, staging, facts).get("compose.yml") as string,
@@ -144,7 +170,7 @@ describe("renderEnvironment", () => {
       "    healthcheck:",
       '      test: ["CMD", "true"]',
     ].join("\n");
-    const facts: ReleaseFacts = { images: { built: { scanner: pinned("scanner", "c") }, pulled: {} } };
+    const facts: ReleaseFacts = factsOf({ images: { built: { scanner: built("scanner", "c") }, pulled: {} } });
 
     const compose = renderedFiles(declaration, staging, facts).get(ARTIFACT_PATHS.compose) as string;
     assert.match(compose, /read_only: true/);
@@ -154,7 +180,7 @@ describe("renderEnvironment", () => {
   });
 
   it("fails when the release package pins no image for a row", () => {
-    const facts: ReleaseFacts = { images: { built: release.images.built, pulled: {} } };
+    const facts: ReleaseFacts = factsOf({ images: { built: release.images.built, pulled: {} } });
     const result = render(goldenDeclaration, staging, facts);
     assert.equal(result.ok, false);
     if (result.ok) return;
@@ -165,12 +191,15 @@ describe("renderEnvironment", () => {
   });
 
   it("fails when a pinned reference is not a digest-pinned image reference", () => {
-    const facts: ReleaseFacts = {
+    const facts: ReleaseFacts = factsOf({
       images: {
-        built: { ...release.images.built, backend: "ghcr.io/example/backend:1" },
+        built: {
+          ...release.images.built,
+          backend: { ...release.images.built.backend, reference: "ghcr.io/example/backend:1" },
+        },
         pulled: release.images.pulled,
       },
-    };
+    });
     const result = render(goldenDeclaration, staging, facts);
     assert.equal(result.ok, false);
     if (result.ok) return;
@@ -203,13 +232,13 @@ describe("renderEnvironment", () => {
       "    owner: framework",
       "    image: { build: common }",
     ].join("\n");
-    const facts: ReleaseFacts = {
+    const facts: ReleaseFacts = factsOf({
       images: release.images,
       runtimeImages: {
-        built: { nuclei: pinned("registry/nuclei", "a"), common: pinned("registry/common", "c") },
-        pulled: { "ghcr.io/zaproxy/zap-stable:latest": pinned("ghcr.io/zaproxy/zap-stable", "b") },
+        built: { nuclei: built("registry/nuclei", "a"), common: built("registry/common", "c") },
+        pulled: { "ghcr.io/zaproxy/zap-stable:latest": pulled("ghcr.io/zaproxy/zap-stable", "b", "latest") },
       },
-    };
+    });
 
     assert.deepEqual(
       JSON.parse(
@@ -244,7 +273,7 @@ describe("renderEnvironment", () => {
       "    owner: host",
       "    image: { build: nuclei }",
     ].join("\n");
-    const result = render(declaration, staging, { images: release.images });
+    const result = render(declaration, staging, factsOf({ images: release.images }));
     assert.equal(result.ok, false);
     if (result.ok) return;
     assert.deepEqual(

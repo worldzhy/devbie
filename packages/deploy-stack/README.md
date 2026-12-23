@@ -101,7 +101,12 @@ a file, calls `docker` or stamps a time, so two runs produce identical bytes.
 `EnvironmentIdentity` carries what differs per environment (`name`, `appName`,
 `domain`, `acmeEmail`, `activeGroups`, `approvalRequired`); `ReleaseFacts`
 carries `images.built`, `images.pulled`, the same two maps for `runtimeImages`
-(ADR-099) and the migrations the images carry.
+(ADR-099) and the migrations the images carry. A built image is
+`{reference, repository, commit}` and an upstream one `{reference, version}`: the
+digest is not enough to say where an image came from or which version it is
+(ADR-103 D4). Only `schemaVersion: 2` is read — a v1 package pins a digest and
+nothing else, and filling the identity in with nulls would let a release claim it
+knows more than it does (ADR-103 D4b).
 
 ### `assembleRelease(declaration, environment, release)`
 
@@ -137,10 +142,11 @@ shorter bundle is not a release.
 | `migrations`       | `{postgres: [], clickhouse: []}`, the migrations the images carry (ADR-098 D8)                                                                                         |
 | `env[]`            | `{key, services}`, read back from `env.keys.json`                                                                                                                      |
 
-### `previewRelease(next, previous?)`
+### `previewRelease(next, input, previous?)`
 
 Diffs a bundle against the previous release for the approval message
-(ADR-098 D2). Nothing executes from a preview, which is why it may be coarse:
+(ADR-098 D2) and lists what the release changes (ADR-103). Nothing executes from
+a preview, which is why it may be coarse:
 
 | Field             | Content                                                                                                                 |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -149,6 +155,28 @@ Diffs a bundle against the previous release for the approval message
 | `migrations`      | `{added, removed}` per engine, relative to the previous release                                                         |
 | `env`             | `added`, `removed` and `changed` (`{key, from, to}` service lists)                                                      |
 | `compose`         | unified diff of `compose.yml`; empty when the file did not change, diffed against `/dev/null` without a previous bundle |
+
+`input` is `{ declaration, facts, previousFacts? }`: the two bundles alone cannot
+say which repository built an image, which version an upstream one is, or which
+rows run a migration. `previousFacts` is the previous release's `source.json`
+sidecar; without it `from` stays null instead of being guessed (ADR-103 D4c).
+
+`changes[]` is the approval list (ADR-103):
+
+| Field                          | Content                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------ |
+| `kind`                         | `migration`, `image`, `repository`, `env`, `config`, in that order — hardest to undo first |
+| `subject`                      | engine, upstream image name, repository, env key or service                                |
+| `operation`                    | `add`, `update` or `remove`                                                                |
+| `from` / `to`                  | identity (version, commit, migration name, key, field), never a digest                     |
+| `digestFrom` / `digestTo`      | both digests of an upstream image; null elsewhere                                          |
+| `targets.images` / `.services` | what the change touches; the two are mutually exclusive                                    |
+
+A number is an entry's position, so nothing carries one. `coverage` reports how
+much was surveyed (`codeRepositories`, `upstreamImages`, `datastores`,
+`envKeys`, `configFields`) so "nothing changed" cannot read as "nothing was
+checked". Neither field enters `releaseId`: the bundle is content, the list is an
+aid (ADR-103 D6).
 
 Deciding whether a release may execute (`apply`) is not in this package
 (ADR-097 D3); the instance only sees the bundle and its `releaseId`.
@@ -182,10 +210,12 @@ one, a registry port (`localhost:5000/app`) is.
 
 `StackRow`, `RuntimeImage`, `Relation`, `ImageSource`, `Migration`,
 `RestartPolicy`, `Healthcheck`, `RenderedFile`, `ValidatedDeclaration`,
-`EnvironmentIdentity`, `ReleaseFacts` — the declaration columns, the render
-inputs and the `{ path, content }` artifact shape. `ReleaseManifest`,
-`ReleaseBundle`, `ReleasePreview`, `MigrationChange` — the bundle contract;
-`BundleMembers`, `BundleMember` — the file list `releaseId` hashes.
+`EnvironmentIdentity`, `ReleaseFacts`, `ImageFacts`, `BuiltImage`, `PulledImage`
+— the declaration columns, the render inputs and the `{ path, content }` artifact
+shape. `ReleaseManifest`, `ReleaseBundle`, `ReleasePreview`, `PreviewInput`,
+`MigrationChange` — the bundle contract; `BundleMembers`, `BundleMember` — the
+file list `releaseId` hashes; `ReleaseChange`, `ReleaseChangeKind`,
+`ReleaseChangeOperation`, `ReleaseCoverage` — the approval list (ADR-103).
 `isOneShot(row)` answers the `restart: "no"` question in one place;
 `isActiveRow(row, environment)` answers whether a row or a runtime image ships;
 `ARTIFACT_PATHS` names the four rendered files, `RELEASE_MEMBER_PATHS` the five

@@ -6,12 +6,14 @@ import {
   BUNDLE_MEMBERS_PATH,
   computeReleaseId,
   previewRelease,
+  RELEASE_FACTS_SCHEMA_VERSION,
   RELEASE_MANIFEST_PATH,
   RELEASE_SCHEMA_VERSION,
   validateDeclaration,
   verifyBundle,
   type BundleMembers,
   type ReleaseBundle,
+  type ReleaseFacts,
   type ReleaseManifest,
   type RenderedFile,
 } from "@devbie/deploy-stack";
@@ -20,6 +22,7 @@ import { GlobalOptions } from "../shared";
 import {
   environmentPath,
   formatIssues,
+  parseBuiltSources,
   readJson,
   readSources,
   toEnvironmentIdentity,
@@ -33,12 +36,16 @@ export interface DeployStackReleaseOptions extends GlobalOptions {
   env: string;
   /** JSON file with the release's pinned images and migrations. */
   release: string;
+  /** `--built-source` entries: the source repository and commit behind each built image (ADR-103 D4). */
+  builtSource?: string[];
   /** Environment identity file; defaults to `deploy/environments/<env>/env.config.json`. */
   config?: string;
   /** Where the bundle lands; defaults to `deploy/out/<env>/<releaseId>`. */
   out?: string;
   /** Directory of the previous bundle; the preview diffs against it (ADR-098 D2). */
   previous?: string;
+  /** The previous release's `source.json` sidecar: fills the `from` side of the change list (ADR-103 D4c). */
+  previousSource?: string;
 }
 
 /**
@@ -64,7 +71,11 @@ export async function runDeployStackRelease(options: DeployStackReleaseOptions):
     await readJson<EnvironmentConfigFile>(cwd, configPath),
     configPath,
   );
-  const release = toReleaseFacts(await readJson<ReleaseFile>(cwd, options.release), options.release);
+  const release = toReleaseFacts(
+    await readJson<ReleaseFile>(cwd, options.release),
+    options.release,
+    parseBuiltSources(options.builtSource ?? []),
+  );
 
   const assembled = assembleRelease(validated.declaration, environment, release);
   if (!assembled.ok) {
@@ -72,7 +83,13 @@ export async function runDeployStackRelease(options: DeployStackReleaseOptions):
   }
 
   const previous = options.previous === undefined ? undefined : await readBundle(cwd, options.previous);
-  const preview = previewRelease(assembled.bundle, previous);
+  const previousFacts =
+    options.previousSource === undefined ? undefined : await readPreviousFacts(cwd, options.previousSource);
+  const preview = previewRelease(
+    assembled.bundle,
+    { declaration: validated.declaration, facts: release, previousFacts },
+    previous,
+  );
 
   const outDir = options.out ?? `deploy/out/${options.env}/${assembled.bundle.releaseId}`;
   for (const file of assembled.bundle.files) {
@@ -145,4 +162,21 @@ async function readBundle(cwd: string, relative: string): Promise<ReleaseBundle>
   }
 
   return { releaseId, environment: manifest.environment, manifest, bundleMembers, files };
+}
+
+/**
+ * The facts the release being observed was assembled from, read out of its
+ * `source.json` sidecar (ADR-103 D4c). A sidecar written before the field
+ * existed carries none, which leaves `from` null rather than failing the run; a
+ * sidecar that does carry facts must carry the version this CLI reads.
+ */
+async function readPreviousFacts(cwd: string, relative: string): Promise<ReleaseFacts | undefined> {
+  const sidecar = await readJson<{ facts?: ReleaseFacts }>(cwd, relative);
+  if (sidecar.facts === undefined) return undefined;
+  if (sidecar.facts.schemaVersion !== RELEASE_FACTS_SCHEMA_VERSION) {
+    throw new CliError(
+      `${relative} carries release facts schemaVersion ${String(sidecar.facts.schemaVersion)}; this CLI reads ${RELEASE_FACTS_SCHEMA_VERSION} (ADR-103 D4b).`,
+    );
+  }
+  return sidecar.facts;
 }

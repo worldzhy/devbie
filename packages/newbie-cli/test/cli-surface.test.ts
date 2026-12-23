@@ -66,7 +66,13 @@ describe("newbie CLI surface", () => {
             {
               name: "render",
               arguments: [],
-              options: ["--env <environment>", "--release <file>", "--config <file>", "--out <dir>"],
+              options: [
+                "--env <environment>",
+                "--release <file>",
+                "--built-source <name=repository@commit>",
+                "--config <file>",
+                "--out <dir>",
+              ],
               commands: [],
             },
             {
@@ -75,9 +81,11 @@ describe("newbie CLI surface", () => {
               options: [
                 "--env <environment>",
                 "--release <file>",
+                "--built-source <name=repository@commit>",
                 "--config <file>",
                 "--out <dir>",
                 "--previous <dir>",
+                "--previous-source <file>",
               ],
               commands: [],
             },

@@ -25,6 +25,11 @@ import { parseModuleSelector } from "./lib/module-selector";
 
 export const VERSION: string = pkg.version;
 
+/** Accumulate a repeatable option: one value per flag, in the order given (commander's default drops repeats). */
+function collect(value: string, previous: string[]): string[] {
+  return [...previous, value];
+}
+
 /**
  * Reject unrecognized command names and surplus positional arguments instead
  * of silently degrading to the parent action (commander is lenient by
@@ -123,6 +128,12 @@ export function buildProgram(): Command {
     .description("Render the compose file, edge config and env key lists one environment's release carries")
     .requiredOption("--env <environment>", "staging or production (dev never renders)")
     .requiredOption("--release <file>", "JSON file with the release's pinned image digests")
+    .option(
+      "--built-source <name=repository@commit>",
+      "source repository and commit behind a built image; repeat once per built name",
+      collect,
+      [],
+    )
     .option("--config <file>", "environment identity file (default deploy/environments/<env>/env.config.json)")
     .option("--out <dir>", "artifact directory (default deploy/out/<env>)")
     .action(function (this: Command) {
@@ -132,6 +143,7 @@ export function buildProgram(): Command {
           ...collectOptions(this),
           env: flags.env as string,
           release: flags.release as string,
+          builtSource: flags.builtSource as string[],
           config: flags.config as string | undefined,
           out: flags.out as string | undefined,
         }),
@@ -143,9 +155,16 @@ export function buildProgram(): Command {
     .description("Assemble the release bundle, identify it by releaseId and print its preview")
     .requiredOption("--env <environment>", "staging or production (dev never releases)")
     .requiredOption("--release <file>", "JSON file with the release's pinned image digests and migrations")
+    .option(
+      "--built-source <name=repository@commit>",
+      "source repository and commit behind a built image; repeat once per built name",
+      collect,
+      [],
+    )
     .option("--config <file>", "environment identity file (default deploy/environments/<env>/env.config.json)")
     .option("--out <dir>", "bundle directory (default deploy/out/<env>/<releaseId>)")
     .option("--previous <dir>", "previous release bundle to diff the preview against")
+    .option("--previous-source <file>", "previous release's source.json: fills the from side of the change list")
     .action(function (this: Command) {
       const flags = this.opts();
       return run(() =>
@@ -153,9 +172,11 @@ export function buildProgram(): Command {
           ...collectOptions(this),
           env: flags.env as string,
           release: flags.release as string,
+          builtSource: flags.builtSource as string[],
           config: flags.config as string | undefined,
           out: flags.out as string | undefined,
           previous: flags.previous as string | undefined,
+          previousSource: flags.previousSource as string | undefined,
         }),
       );
     });

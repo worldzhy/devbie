@@ -81,6 +81,10 @@ interface ReleaseChange {
 | `env` | 键名 | `add` / `update` / `remove` | 键名或 null（值不入契约） | `services` |
 | `config` | 服务名 | `update` | 变更的字段名 | `services` |
 
+`config` 类的比较对象是两个 bundle 各自的 `compose.yml`：上一份发布用的声明没有归档，渲染出的形状却是它当时产出的事实。逐字段比较时跳过 `image`（镜像两类覆盖）与 `environment`（`env` 类覆盖），且只在两侧都存在的服务上比——一个服务整体出现或消失属于镜像与 env 的事实，没有可比的字段。
+
+新出现的产物（上一份清单里没有这个服务或运行时镜像）`from = null`，只报新身份。`repository` 类更严一档：只有"上一份已经发布过的摘要这次移动了"才把旧提交写进 `from`，因为一个刚出现的行不是仓库被重建的证据。
+
 ### D3 计数由事实推导，不硬编码
 
 预览增 `coverage`，用来回答"范围都查过了"：
@@ -95,7 +99,7 @@ interface ReleaseCoverage {
 }
 ```
 
-`configFields` 的统计口径固定为以下字段在声明中的出现次数之和：`command`、`env`、`volumes`、`healthcheck`、`restart`、`ports`、`labels`、`ulimits`、`read_only`、`profile`。
+`configFields` 的统计口径固定为以下声明列在 shipped 行里的出现次数之和：`command`、`env`、`volumes`、`healthcheck`、`restart`、`ports`、`backupEngine`、`ulimits`、`read_only`、`tmpfs`、`limits`、`stopGrace`。`image` 由镜像两类覆盖、`migration` 由第一类覆盖、`activationGroup` 是选择器而非配置，三者不计。
 
 ### D4 发布事实携带来源身份与版本号
 
@@ -160,8 +164,10 @@ CLI 新增一个参数（`--built` 不变）：
 
 摘要移动而身份未变时，`operation` 仍是 `update`，但 `from === to`：
 
-- 同提交重建：`repository nightwatch-backend 1435147 → 1435147`（`digestFrom !== digestTo`）
+- 同提交重建：`repository nightwatch-backend 1435147 → 1435147`
 - 上游重推同版本：`image clickhouse-server 26.8.41.3 → 26.8.41.3`（`digestFrom !== digestTo`）
+
+`repository` 条目不带摘要：一个仓库产出的多个镜像各有自己的摘要，一个字段装不下，所以 `digestFrom` / `digestTo` 只由 `image` 类携带（D1）。
 
 不新增类型，也不新增字段：两个事实各自推导（身份是否动看 `from`/`to`，内容是否动看 `digestFrom`/`digestTo`），渲染层据此加"摘要已变"尾注。这样 ADR-094 D4「方案不含代码变更」被精确修正为：**清单记录代码来源身份（仓库 + 提交），不记录提交明细**——提交消息、文件列表仍在 CI run summary。
 
