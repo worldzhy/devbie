@@ -56,6 +56,8 @@ interface ReleaseChange {
 - 不设 `digestMoved` 布尔：摘要是否移动由 `digestFrom !== digestTo` 推导；身份是否移动由 `from !== to` 推导，两者独立，避免同一事实两种表达。
 - `operation: "update"` 且 `from === to` 即 D5 的"身份未动、内容变了"。
 
+`from` 侧的身份（旧提交、旧版本）**不来自 bundle**：ADR-098 D1 把提交放在 `source.json` 侧挂里，正是为了让同一份内容重建后 `releaseId` 不变。因此 `from` 只能来自上一份侧挂，见 D4c。
+
 `images` / `runtimeImages` / `migrations` / `env` 保留在预览里（`images` 仍是 `compose.yml` 的投影，`compose` diff 仍是排障入口），但通知只读 `changes[]`。
 
 ### D2 五种类型与固定顺序
@@ -97,7 +99,7 @@ interface ReleaseCoverage {
 
 ### D4 发布事实携带来源身份与版本号
 
-`deploy-stack` 不查注册表（ADR-097）。事实文件的类型（`packages/deploy-stack/src/facts.ts`）：
+`deploy-stack` 不查注册表（ADR-097）。事实文件的类型（扩展 `packages/deploy-stack/src/environment.ts` 里既有的 `ReleaseFacts`，不另建 `facts.ts`）：
 
 ```ts
 interface ReleaseFacts {
@@ -145,6 +147,13 @@ CLI 新增一个参数（`--built` 不变）：
 - `source.json` 长期归档、会被不同版本的 apply workflow 读取，因此**只新增字段**：`backendSha`、`frontendSha`、`runUrl`、`releaseWorkflow` 语义不变，新增 `builds` / `changes` / `coverage`。JSON 读取方忽略未知键，新旧交叉读取都不需要版本嗅探。
 - 三仓（devbie CLI、nightwatch-backend 工作流与脚本）在同一发布窗口整批落地，不设"CLI 先兼容一轮"的过渡态。
 
+### D4c `from` 的来源：上一份侧挂，缺失即降级
+
+- CLI 增可选参数 `--previous-source <source.json>`：上一份（被观察的那份）release 的侧挂。`from` 由此取值：`repository` 类取 `facts.images.built[name].commit`，`image` 类取 `facts.images.pulled[ref].version`。
+- **缺失即降级，不报错**：首次发布、或上一份由旧流水线产出（侧挂无 `facts`）时，对应条目 `from = null`，渲染只显示新身份。不伪造 `from`，也不为它回查注册表。
+- **不采用主机记录**（SSM `/nightwatch/<env>/release` 的 `backendSha`）：那会让同一事实出现两个真源，且逻辑落进宿主脚本、不可单测。侧挂是"来源"的唯一存放处，与 ADR-098 D1 一致。
+- **不递增注册表请求**：旧版本由侧挂携带，CLI 仍不联网（ADR-097）。
+
 版本号取镜像的 `org.opencontainers.image.version`，由宿主的事实脚本（`nightwatch-backend/deploy/tools/release-facts.mjs`）解析，与摘要解析同一次 `imagetools inspect`。
 
 ### D5 三类"身份没动但内容变了"用同一形状表达
@@ -163,6 +172,8 @@ CLI 新增一个参数（`--built` 不变）：
 ```ts
 interface ReleaseSidecar {
   schemaVersion: 1;
+  /** 当次传给 CLI 的 release-facts.json 原样：供下一版读取 from 侧身份，不另设结构 */
+  facts: ReleaseFacts;
   builds: BuildSource[];
   changes: ReleaseChange[];
   coverage: ReleaseCoverage;
@@ -184,6 +195,7 @@ interface BuildSource {
 ```json
 {
   "schemaVersion": 1,
+  "facts": { "schemaVersion": 2, "images": { "…": "当次 release-facts.json 原样" } },
   "builds": [{ "repository": "nightwatch-backend", "commit": "1435147…", "images": ["backend", "web-scanner"] }],
   "changes": [
     {
@@ -252,14 +264,13 @@ releaseId：70eb889a…
 
 ## 影响
 
-- **`packages/deploy-stack`**：`ReleasePreview` 增 `changes` / `coverage`；新增 `changes.ts`（`ReleaseChange` 分类、排序、编号、`operation` 与摘要两侧判定）与 `facts.ts`（`ReleaseFacts` 解析）；事实只接受 `schemaVersion: 2`，读到 `1` 即失败（D4b）。测试覆盖五类分类、顺序、`operation` 推导、`coverage` 计数、缺来源失败、v1 被拒。
-- **`packages/newbie-cli`**：`deploy-stack release` 输出不变（最后一行仍是预览 JSON），新字段为增量；`--built-source` / `--pulled-version` 参数解析与校验。
+- **`packages/deploy-stack`**：`ReleasePreview` 增 `changes` / `coverage`；新增 `changes.ts`（`ReleaseChange` 分类、排序、编号、`operation` 与摘要两侧判定、`from` 取自 `--previous-source` 的降级处理）；扩展 `environment.ts` 里既有的 `ReleaseFacts`（`schemaVersion: 2` 校验、`BuiltImage` / `PulledImage`），不另建 `facts.ts`。测试覆盖五类分类、顺序、`operation` 推导、`coverage` 计数、缺来源失败、v1 被拒、无上一份侧挂时 `from = null`。
+- **`packages/newbie-cli`**：`deploy-stack release` 输出不变（最后一行仍是预览 JSON），新字段为增量；`--built-source` / `--previous-source` 参数解析与校验。
 - **`nightwatch-backend`**：`deploy/tools/release-facts.mjs` 增来源与版本采集；`release.yml` 的核对/通知步改为读 `changes[]`；归档步写 `source.json` 的 `schemaVersion` / `builds` / `changes` / `coverage`；`deploy-apply.yml` 读回并按编号回显；`deploy/scripts/lib.sh` 的 `deploy_summary_json` 把 `recreated` 改为 `{ service, cause }`；runbook 增"如何读变化清单"一节。
 - **不改变**：`releaseId` 的计算、审批语义与两阶段 dispatch、`--apply` 的逐项校验、无参收敛、`deploy-events.jsonl` 的唯一写入者。
 
 ## 未定项
 
-- `pulled-version` 缺失时是否降级为告警（当前决定：告警并回退标签，不阻断发布）。
 - 同一发布内 `changes[]` 是否设上限（当前决定：不设，编号连续；通知侧自行折叠）。
 
 ## 取证
