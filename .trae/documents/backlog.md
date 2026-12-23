@@ -298,7 +298,7 @@
 
 ## ADR-105 全链路自证（2026-12-24，临时资源已清理）
 
-- [ ] **nightwatch 侧同步收紧 SSM target**：它的 `release.yml` / `deploy-apply.yml` 仍是单谓词 `Environment`。修法与模板一致——宿主实例加 `App` tag、target 改双谓词、deployer 角色 IAM 条件补 `ssm:resourceTag/App`。不修则同区任何带同 env tag 的主机（包括别人的临时机器）都会被命中。
+- [x] **nightwatch 侧同步收紧 SSM target** — **done（2026-12-24，nightwatch-backend `7da331d3`）**：`deploy/aws/environment.yml` 给实例补 `App=<AppName>`（两栈 `UPDATE_COMPLETE`，实例原地更新、id 未变）、`shared.yml` 两个 deployer 角色的 `ssm:SendCommand` 条件补 `ssm:ResourceTag/App`、`release.yml` / `deploy-apply.yml` 三处 target 改双谓词。**过程中发现并修正一处真缺陷**：重复 `--targets` 不是 AND——CLI 把两次出现合并成一个 target（后者 key 覆盖前者），只剩最后一个谓词；正确写法是同一个 `--targets` 带两个 `Key=…,Values=…`（或 JSON 数组）。ADR-105 补记与证据已同步更正，模板 `deploy.yml` 同款修正（newbie-starter `88ea33e`），三仓 `format:check` 绿、run 块 `bash -n` 绿、两环境双谓词探测各命中 1 台。
 - [ ] **模板缺 host 引导入口**：`deploy/aws/*`（或等价 UserData）不随模板发行，virgin host 上的 `/opt/<app>/scripts/deploy.sh` 与 `env.config.json` 只能由项目自己落地（nightwatch 有 `bootstrap.sh`，模板没有参考实现）。决定是否补一份最小 CFN/UserData 参考，让 ADR-101 的"空白主机到可服务"在模板侧也闭环。
 - [ ] **私有仓库的 registry 凭证路径**：模板默认 GHCR，而 `lib.sh` 的 `ecr_login` 只对 `.dkr.ecr.` 引用登录。公开仓库靠包继承 public 可见性可以匿名拉取；私有仓库目前无解，需要在 D4 的宿主替换项里写清做法（或在 `lib.sh` 加 GHCR 登录）。
 - [ ] **GHCR 一次性产物**：`ghcr.io/worldzhy/newbie-starter/backend`（tag `0ba8acb3…`）需在有 `delete:packages` scope 的凭据下删除；现有两条 PAT 都只有 `repo`/`workflow`/`read:user`。
