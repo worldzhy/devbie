@@ -38,7 +38,7 @@ nightwatch 项目通过各工作区内的 `devbie-docs-index.md` 关联引用本
 
 ## 架构决策记录（decisions/）
 
-- [decisions/](file:///Users/worldzhy/src/devbie/.trae/documents/decisions) — ADR 目录（ADR-001 ~ ADR-022）
+- [decisions/](file:///Users/worldzhy/src/devbie/.trae/documents/decisions) — ADR 目录（ADR-001 ~ ADR-107，编号取本仓序列，不复用不回填）
 
 ## 已归档工作产物（../specs/）
 
