@@ -299,6 +299,6 @@
 ## ADR-105 全链路自证（2026-12-24，临时资源已清理）
 
 - [x] **nightwatch 侧同步收紧 SSM target** — **done（2026-12-24，nightwatch-backend `7da331d3`）**：`deploy/aws/environment.yml` 给实例补 `App=<AppName>`（两栈 `UPDATE_COMPLETE`，实例原地更新、id 未变）、`shared.yml` 两个 deployer 角色的 `ssm:SendCommand` 条件补 `ssm:ResourceTag/App`、`release.yml` / `deploy-apply.yml` 三处 target 改双谓词。**过程中发现并修正一处真缺陷**：重复 `--targets` 不是 AND——CLI 把两次出现合并成一个 target（后者 key 覆盖前者），只剩最后一个谓词；正确写法是同一个 `--targets` 带两个 `Key=…,Values=…`（或 JSON 数组）。ADR-105 补记与证据已同步更正，模板 `deploy.yml` 同款修正（newbie-starter `88ea33e`），三仓 `format:check` 绿、run 块 `bash -n` 绿、两环境双谓词探测各命中 1 台。
-- [ ] **模板缺 host 引导入口 → ADR-106（起草，待拍板）**：virgin host 上没有 `/opt/<app>/scripts/deploy.sh` 与 `env.config.json`，模板不发行任何等价入口。方案定为发一份 `deploy/host/install-host.sh`（读 `host-scripts` 参数 → 校验 sha256 → 落脚本与身份文件 → `exec deploy.sh --apply`），不建基础设施；落地与自证步骤见该 ADR 的「待办」。
+- [ ] **模板缺 host 引导入口 → ADR-106（起草，待拍板）**：virgin host 上没有 `/opt/<app>/scripts/deploy.sh` 与 `env.config.json`，模板不发行任何等价入口。方案定为发一份零参数的 `deploy/host/install-host.sh`（身份只取实例 `App` / `Environment` tag → 读 `host-scripts` 参数 → 校验 sha256 → 落脚本与身份文件 → `exec deploy.sh --apply`），不建基础设施；落地与自证步骤见该 ADR 的「待办」。
 - [ ] **私有仓库的 registry 凭证路径 → ADR-107（起草，待拍板）**：`lib.sh` 的 `ecr_login` 只认 `.dkr.ecr.`，私有 GHCR 没有任何凭证入口。方案定为 `ecr_login` → `registry_login`，凭证从环境密钥的 `REGISTRY_USERNAME` / `REGISTRY_TOKEN` 来（另留 `DOCKER_AUTH_CONFIG` 逃生口，公开包路径不变）；落地与自证步骤见该 ADR 的「待办」。
 - [ ] **GHCR 一次性产物**：`ghcr.io/worldzhy/newbie-starter/backend`（tag `0ba8acb3…`）需在有 `delete:packages` scope 的凭据下删除；现有两条 PAT 都只有 `repo`/`workflow`/`read:user`。

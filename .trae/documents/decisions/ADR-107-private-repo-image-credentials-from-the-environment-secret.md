@@ -2,7 +2,7 @@
 
 状态：起草（待用户确认）
 日期：2026-12-24
-关联：ADR-105（发布驱动进模板；D4 定"镜像仓库是宿主替换项"，本文补的是它自证暴露的缺口之一）、ADR-101 D3（主机脚本经 `host-scripts` 分发）、ADR-012（镜像即分发通道）、ADR-099（运行期镜像也是发布内容）、ADR-106（模板发宿主引导入口，起草中）
+关联：ADR-105（发布驱动进模板；D4 定"镜像仓库是宿主替换项"，本文补的是它自证暴露的缺口之一）、ADR-101 D3（主机脚本经 `host-scripts` 分发）、ADR-012（镜像即分发通道）、ADR-099（运行期镜像也是发布内容）、ADR-106（模板发宿主引导入口、身份只取实例 tag，起草中）
 
 ## 背景
 
@@ -36,7 +36,7 @@ ADR-105 D4 把镜像仓库列为"宿主可自由替换的一层"，但"可替换
 
 ## 决策
 
-采用**方案 B**：一条统一的登录路径，凭证只从环境密钥来；缺凭证在 pull 之前就指名报错。
+采用**方案 B**：一条分派路径，凭证只从环境密钥来（成对的两个键，或 docker 自己的 `DOCKER_AUTH_CONFIG`）；缺凭证在 pull 之前就指名报错。
 
 ### D1 `registry_login` 按引用分派，不按宿主意愿分派
 
@@ -52,13 +52,17 @@ ADR-105 D4 把镜像仓库列为"宿主可自由替换的一层"，但"可替换
 
 第 4 与第 5 条的分界是本文的关键：把"缺键"一律当成 fail-closed 会把今天的公开包路径打死（`ghcr.io` 的引用在公开仓库下本来就不需要登录）；把第 5 条也放过，则宿主以为自己配了凭证而实际没配上。
 
+改名波及一处调用点：`deploy/scripts/deploy.sh` 在收敛之前调 `ecr_login`，同批改为 `registry_login`。
+
 ### D2 登录失败报真因，匿名失败补一句"可能是私有"
 
 第 3 条登录失败时，不再用 `2>/dev/null` 吞掉 `docker login` 的 stderr：若本地已有该 release 要求的全部镜像则继续（离线重放仍应成立），否则退出并指名是哪个 registry 登不上。第 4 条匿名拉取失败时，在 `compose pull` 的错误之后补一句"若该镜像是私有的，环境密钥缺 `REGISTRY_USERNAME` / `REGISTRY_TOKEN`"——今天读者无法区分"镜像是私有"与"引用是错的"。
 
 ### D3 键名用 registry 中立的两个，而不是 `GHCR_TOKEN`
 
-环境密钥里放 `REGISTRY_USERNAME` / `REGISTRY_TOKEN`：换 registry 时改值不改键，`env.keys.json` 与变化清单的形状不随 registry 变。GitHub 的凭据形态是 PAT（classic 的 `read:packages`，或 fine-grained 的 `Packages: read`），到期日写进宿主 runbook；值变化本来就会以"环境变量（env）"条目出现在变化清单里，只显示键名不显示值（ADR-103）。
+环境密钥里放 `REGISTRY_USERNAME` / `REGISTRY_TOKEN`：换 registry 时改值不改键。GitHub 的凭据形态是 PAT（classic 的 `read:packages`，或 fine-grained 的 `Packages: read`），到期日写进宿主 runbook。
+
+两个键**不登记进 `deploy/stack.yml` 的 `env:` 行**，只由宿主机脚本经 `secret_value` 从密钥里读。判据是既有先例：`RELEASE_BUCKET` 就是这么用的——`secret_value RELEASE_BUCKET` 直接读，不入声明、不入容器、不进缺键检查。反过来，登记进 `env:` 行会被渲染成容器的 `environment`（`render-environment.ts` 对每个 env 键产一对 `KEY=${KEY}`），等于把 registry 凭证交给业务容器。
 
 ### D4 CI 端不动
 
@@ -74,6 +78,7 @@ ADR-105 D4 把镜像仓库列为"宿主可自由替换的一层"，但"可替换
 ## 边界（不是缺陷，是范围）
 
 - **不管凭证的生命周期**：轮换、到期、吊销都是宿主的事（PAT 到期日写进宿主 runbook）；模板只负责"有键就登录、缺键就指名"。
+- **轮换不进变化清单**：两个键不登记进声明，所以轮换不会以 env 条目出现在发布预览里（与 `RELEASE_BUCKET` 同口径）。要它出现就得登记进 `stack.yml`，而那正是 D3 拒绝的做法——轮换的可见性靠宿主 runbook，不靠发布预览。
 - **不覆盖 CI 端**：`release.yml` 推包仍用 `GITHUB_TOKEN`（D4）；要换 registry 就换 `REGISTRY` 变量的值与其可见性设置。
 - **不做多 registry 的凭证编排**：一份 release 混用多个 registry 时，`DOCKER_AUTH_CONFIG` 是唯一的多凭证入口（一条 JSON 覆盖全部），模板不发明逐 registry 的键名。
 - **公开仓库路径零感知**：没有凭证的主机不会因此多出任何动作或告警。
@@ -89,7 +94,8 @@ ADR-105 D4 把镜像仓库列为"宿主可自由替换的一层"，但"可替换
 
 ## 影响
 
-- **newbie-starter**：`deploy/scripts/lib.sh` 的 `ecr_login` → `registry_login`（分派表 + 失败可见化）；`deploy/stack.yml` 的 `backend` 行在 `env:` 里补两个键的**注释行**（与 `MODULE_HUB_*` 等 reporter 键同一种形态：登记键名、默认不发，宿主按需取消注释，这样公开仓库的宿主不会被缺键检查拦下）；`README.md` 补一段"私有仓库怎么配"——`env.template` 不随模板发行（`README.md` 的 "Not in the template" 一节），键名约定写在 README 与 `stack.yml` 注释里。
+- **newbie-starter**：`deploy/scripts/lib.sh` 的 `ecr_login` → `registry_login`（分派表 + 失败可见化），以及唯一调用点 `deploy/scripts/deploy.sh` 的同批改名；`README.md` 补一段"私有仓库怎么配"（两个键的语义、PAT 形态与到期轮换）。`deploy/stack.yml` **不动**——理由见 D3：env 行会被渲染进容器的 `environment`。
+- **环境密钥**：两个键由宿主自己加进 `/<app>/<env>/env`；模板不发 `env.template`（`README.md` 的 "Not in the template" 已是这个分工），所以模板侧只负责"读了会用、缺了会说"。
 - **nightwatch**：不受影响（ECR 路径不改）。
 - **`@devbie/deploy-stack`**：不动（镜像引用形状不变）。
 - **模板默认行为**：不改——公开仓库仍是零配置。
@@ -98,10 +104,11 @@ ADR-105 D4 把镜像仓库列为"宿主可自由替换的一层"，但"可替换
 ## 待办（按序）
 
 1. 用户确认方案 B、键名（`REGISTRY_USERNAME` / `REGISTRY_TOKEN`）与 `DOCKER_AUTH_CONFIG` 逃生口。
-2. `newbie-starter` 落地 `registry_login`、`stack.yml` 两行注释键、README 一段；`test:deploy` 补两例（只给一个键时 fail-closed、公开镜像零登录）。
+2. `newbie-starter` 落地 `registry_login`、调用点改名、README 一段；`test:deploy` 补两例（只给一个键时 fail-closed、公开镜像零登录）。
 3. 自证 D5 的四条：私有仓库临时环境跑一次 `--apply`，取证写进本 ADR（含 `docker pull` 成功与缺键报错的原文），跑完清理。
 4. 按取证结果决定是否需要 `@devbie/newbie-cli` 发版（只改模板脚本内容则随模板锁版本即可）。
 
 ## 更新记录
 
 - 2026-12-24 — 起草。起因是 ADR-105 自证暴露的前提：主机端匿名拉取只在"公开仓库 + 包继承 public"下成立，私有仓库没有任何凭证入口，而 `ecr_login` 对非 ECR 引用静默跳过。
+- 2026-12-24 — 收敛：凭证的落点从 `deploy/stack.yml` 的 env 行改为只读环境密钥（D3）。原稿把两个键登记进声明，但声明里的 env 行会被渲染成容器的 `environment`，等于把 registry 凭证交给业务容器；先例是 `RELEASE_BUCKET`——宿主机脚本 `secret_value` 直接读，不入声明、不入容器、不进缺键检查。代价（轮换不进变化清单）写进边界。
