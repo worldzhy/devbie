@@ -207,7 +207,7 @@ LOCAL_HASH=$(git rev-parse HEAD)
 - HTTP/1.1 flag 与代理 flag 可叠加；不走 global git config，每次显式 `-c` 不污染系统状态。
 - 偶发 "Empty reply from server" 重试即可。
 - **禁止 push main**（worldzhy-knowledge 例外，直推 main）：GitHub ruleset 保护 main，agent 无 bypass 权限。
-- PENDING_PUSH.md 只在故意暂缓推送时登记一行，不再是常态清单。
+- 仓内不再维护待推清单文件：故意暂缓推送时在答复里说明原因并尽快补推。
 
 ## GitHub PAT 与宿主 git 工具链
 
