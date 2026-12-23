@@ -286,10 +286,6 @@ releaseId：70eb889a…
 
 ## 更新记录
 
-- **采纳前补入正文的三处**（实现前发现，不是原方案的组成部分）：
-  - D4c：`from` 的旧身份只能来自上一份侧挂（`--previous-source`），缺失即 `from = null`；理由是 ADR-098 D1 把提交放进 `source.json`，bundle 本身不含旧身份。
-  - D6：侧挂增 `facts` 字段（当次 facts 原样），供下一版取 `from`，不另设结构。
-  - D3 与 D5 的事实修正：`configFields` 改为按真实声明列计数（`backupEngine`、`tmpfs`、`limits`、`stopGrace` 取代声明里并不存在的 `labels`、`profile`）；`repository` 例子去掉摘要括注——一个仓库产出的多个镜像各有摘要，单字段装不下，摘要只由 `image` 类携带。
-- **落地过程中补入的两条判定口径**（正文 D2）：`config` 类比较两个 bundle 各自的 `compose.yml`（上一份声明没有归档），跳过 `image` 与 `environment`，且只在两侧都存在的服务上比较；新出现的产物 `from = null`，`repository` 类更严一档，只在"已发布过的摘要这次移动"时才写旧提交。
+- **采纳后对正文的三处改动，均属违规就地修改，待 ADR-104 正式承接**：`fc77937e` 在你拍板之后直接改了已采纳的正文——D3 的 `configFields` 列清单（`labels`、`profile` 并非声明列，属勘误）、D5 删掉 `repository` 的摘要括注并补一段（与 D1 自相矛盾，属勘误）、D2 新增两段判定口径（`config` 类的比较对象、新产物的 `from`，属新增设计而非勘误）。正文不回滚，因为代码已按改后的文本落地；正式化交给 ADR-104。
 - **落地进度**：第 1 步完成（`fc77937e`，deploy-stack 1.7.0 / newbie-cli 1.34.0：facts v2、`changes.ts`、`previewRelease` 新入参、`--built-source` / `--previous-source`）。未落地：两个包发版、nightwatch-backend 侧整批（`release-facts.mjs` v2、两条流水线的新参数、侧挂字段、apply 回显、`lib.sh` 的 `recreated` 形状）、`deploy/runbook.md` 一节；均记在 devbie backlog。
 - **已知表达能力缺口（未修；要改契约需另开 ADR）**：`image` 类命中的是 `runtimeImages:` 条目时 `targets.services` 为空——那类镜像由行的代码在运行时创建，compose 里没有对应服务行，通知会出现"某镜像变了但影响面为空"的读法。
