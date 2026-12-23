@@ -289,3 +289,14 @@
 - [x] **secret 补齐完成**（2026-12-21）：两个环境各加 10 键并写入新版本——`RELEASE_BUCKET`（本环境桶名）、`CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1`、`HEARTBEAT_ENDPOINT`/`HEARTBEAT_TOKEN` 与 `NW_*` 四键（后八项写空值，语义是"保持现状"：集成指引样本本来就是空、seed 对空 token 继续撤销 self-report 行，不自造凭证）。三个无人读的 `*_ENDPOINT` 孤儿键保留未删。核对结果：两环境 `declared=80`、staging `secret=102` / prod `secret=98`，`missing=none`。
 - [x] **阻塞项解除：`deploy/stack.yml` 与 secret 的键面已对齐**（2026-12-21）：两环境按渲染产物 `env.keys.json` 实测 `missing=none`，首次 apply 不会再在 `verify_env_keys_complete` 处 fail-closed。
 - [x] **本地开发迁出四层 compose**（2026-12-21 完成）：四层已合并为 `nightwatch-backend/deploy/compose.dev.yml`，`devbie/compose/nightwatch.yml` 的 include 只剩一行，四层删除；改动前后 `docker compose config` 逐字节相等（7 个容器不重建、卷名与项目名不变），nightwatch-backend 侧 §4.6 / §9.5 已同步。
+
+## ADR-103 发布变化清单（2026-12-23 入账）
+
+- [x] **框架侧第 1 步已落地**（`fc77937e`，deploy-stack 1.7.0 / newbie-cli 1.34.0）：`ReleaseFacts` 升 v2（`BuiltImage{reference,repository,commit}` / `PulledImage{reference,version}`，只读 `schemaVersion: 2`），新增 `changes.ts`（五类分类、固定顺序、`operation` 推导、`coverage` 计数、`from` 降级），`previewRelease(next, {declaration, facts, previousFacts?}, previous?)` 输出 `changes[]` / `coverage`；CLI 新增 `--built-source`（render 与 release）与 `--previous-source`（release）。deploy-stack 54 + newbie-cli 277 测试全绿。
+- [ ] **两个包尚未发版**：deploy-stack 1.7.0 / newbie-cli 1.34.0 只改了 `package.json`，还没 `npm publish`（发版按 `RELEASE_CHECKLIST.md`）。
+- [ ] **nightwatch-backend 侧整批落地（必须与 CLI 升级同一窗口，否则 v1 facts 被拒、发布流水线直接失败）**：
+  - `deploy/tools/release-facts.mjs` 输出 `schemaVersion: 2`，pulled 条目改 `{reference, version}`（`version` 取 `org.opencontainers.image.version`，与摘要同一次 `imagetools inspect`；缺失为 `null`）；
+  - 两条 release 流水线给 `deploy-stack release` 补 `--built-source <name>=<repository>@<commit>`（每个 built 名字一条，仓库是源码仓名）与 `--previous-source releases/<上一份 releaseId>/source.json`；
+  - 归档的 `source.json` 增 `facts` / `builds` / `changes` / `coverage`（`backendSha` / `frontendSha` / `runUrl` / `releaseWorkflow` 不变）；
+  - `deploy-apply.yml` 按 `changes[]` 编号回显状态；`deploy/scripts/lib.sh` 的 `deploy_summary_json` 把 `recreated` 改为 `{service, cause}`（`cause` 取 `image` / `config`）；
+  - `deploy/runbook.md` 增"如何读变化清单"一节。
