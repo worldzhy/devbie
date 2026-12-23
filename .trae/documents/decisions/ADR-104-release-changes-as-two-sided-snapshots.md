@@ -140,16 +140,17 @@ type ReleaseChange = {
 
 ## 取证
 
-待落地后补：
+2026-12-23 staging 首发（release `c82f2bc3…`，宿主 `15c55c35`）：
 
-1. 删掉一个 compose 服务 → 出现 `after: null` 的条目，而不是"无变化"；
-2. 上游重推同版本 → 条目 `before.version === after.version`，摘要不同；
-3. 没有版本标签的上游镜像被替换 → `version` 两侧都是 `null`，条目仍在；
-4. 同一提交重建 → `repository` 条目 `commit` 两侧相同，`images[].digest` 不同；
-5. 首次发布 → `coverage.baseline === "none"`，全部条目 `before === null`。
+1. 首次带清单的发布读到旧流水线写的侧挂（无 `facts`）→ `coverage.baseline: "previous-release"`，11 条全部 `before: null`。D4 的降级按预期落在结构上，摘要与影响面仍可比；通知加了一句"上一份侧挂未留身份，条目里的新增只表示上一份没留身份"，避免被读成"这些镜像刚被加进来"。
+2. apply 逐条回显同一套编号：镜像 1–9、代码 10–11，`nightwatch-backend` 一条点名重建的六个容器（`backend` / `clickhouse-migrate` / `db-seed` / `penetration-runner` / `postgres-migrate` / `web-scanner`），`nightwatch-frontend` 一条"容器均未重建"；同一 `releaseId` 重放 → 重建 0 个、保持 13 个，与 D7 的幂等一致。
+3. `pulled[].version` 实测有值（`caddy v2.11.9`、`mongo 24.04`、`docker-socket-proxy 0.2.0`），`clickhouse-server` / `postgres` / `redis` / `squid` / `zap-stable` 为 `null`——上游确实没打该标签，D1 的"字段为 null"读法成立。
+
+仍待自然发生：删除一个 compose 服务（`after: null`）与上游重推同版本（`version` 相同、`digest` 不同）。
 
 ## 更新记录
 
 - 2026-12-23 — 起草。承接 ADR-103 更新记录里登记的四处实现偏差（`configFields` 列清单、`repository` 摘要括注、`config` 比较基线、新产物的 `from`），并把三处契约缺陷（`null` 兼表不存在与未知、清单不含消失项、`operation` 按 kind 固定）一并收口。
 - 2026-12-23 — 重写为两侧快照。第一版在原有宽行上补 `field`、身份三态与加宽的 `targets.images`，正确性够但字段更宽、规则未减、还引入 `"unknown"` 保留字。改为快照后：顶层字段 5 个、判定规则 1 条、无保留字，`operation` 退回派生量。本文仍为提议中，按本仓纪律（ADR-054/055 先例：采纳前就地覆盖，不另起新 ADR）整体重写而非另开一份。
+- 2026-12-23 — staging 首发取证完成（见上节）。顺手补了两处通知可读性：所有 `before` 为空时声明"上一份侧挂未留身份"，以及把 apply 通知正文同时写进 run summary 与日志（此前只发飞书，事后无法核对）。
 - 2026-12-23 — 发版与宿主落地完成。deploy-stack 1.8.0 + newbie-cli 1.35.1 已发布（1.35.0 因仍声明 `deploy-stack ^1.6.0` 被标 deprecated，指向 1.35.1）；nightwatch-backend `dc1ecbf8` 落地 v2 事实、`--built-source` / `--previous-source`、侧挂 `facts`/`builds`/`changes`/`coverage`、apply 按编号回显、`recreated` 带 `cause`、runbook §1.8。**落地时暴露一处本文未写明的接缝**：侧挂的 `facts` 是 CLI 内部形状（built 条目带 `repository` / `commit`，由 `--built-source` 注入），不是 `release-facts.json` 原文；宿主归档时做这个 join，否则下一份发布的 `before` 恒为 `null`（D4 的"降级"会退化成永久缺身份）。取证：发布出去的 CLI 对宿主真实声明与事实跑通 —— 无上一份时 `baseline: none` 且全部 `before: null`；给上一份侧挂时 `repository` 条目两侧都有提交，同提交重建只出一条。上游漂移、删除 compose 服务两项仍待 staging 首发取证。
