@@ -2,7 +2,7 @@
 
 状态：已采纳
 日期：2026-12-23
-更新：2026-12-23 — 拍板于「按这个方案写进 ADR 并继续第 1 步」；框架侧第 1 步已落地（见文末更新记录）
+更新：2026-12-23 — 拍板于「按这个方案写进 ADR 并继续第 1 步」；正文保持采纳态，实现偏差见文末更新记录
 
 ## 背景
 
@@ -82,10 +82,6 @@ interface ReleaseChange {
 | `env` | 键名 | `add` / `update` / `remove` | 键名或 null（值不入契约） | `services` |
 | `config` | 服务名 | `update` | 变更的字段名 | `services` |
 
-`config` 类的比较对象是两个 bundle 各自的 `compose.yml`：上一份发布用的声明没有归档，渲染出的形状却是它当时产出的事实。逐字段比较时跳过 `image`（镜像两类覆盖）与 `environment`（`env` 类覆盖），且只在两侧都存在的服务上比——一个服务整体出现或消失属于镜像与 env 的事实，没有可比的字段。
-
-新出现的产物（上一份清单里没有这个服务或运行时镜像）`from = null`，只报新身份。`repository` 类更严一档：只有"上一份已经发布过的摘要这次移动了"才把旧提交写进 `from`，因为一个刚出现的行不是仓库被重建的证据。
-
 ### D3 计数由事实推导，不硬编码
 
 预览增 `coverage`，用来回答"范围都查过了"：
@@ -100,7 +96,7 @@ interface ReleaseCoverage {
 }
 ```
 
-`configFields` 的统计口径固定为以下声明列在 shipped 行里的出现次数之和：`command`、`env`、`volumes`、`healthcheck`、`restart`、`ports`、`backupEngine`、`ulimits`、`read_only`、`tmpfs`、`limits`、`stopGrace`。`image` 由镜像两类覆盖、`migration` 由第一类覆盖、`activationGroup` 是选择器而非配置，三者不计。
+`configFields` 的统计口径固定为以下字段在声明中的出现次数之和：`command`、`env`、`volumes`、`healthcheck`、`restart`、`ports`、`labels`、`ulimits`、`read_only`、`profile`。
 
 ### D4 发布事实携带来源身份与版本号
 
@@ -165,10 +161,8 @@ CLI 新增一个参数（`--built` 不变）：
 
 摘要移动而身份未变时，`operation` 仍是 `update`，但 `from === to`：
 
-- 同提交重建：`repository nightwatch-backend 1435147 → 1435147`
+- 同提交重建：`repository nightwatch-backend 1435147 → 1435147`（`digestFrom !== digestTo`）
 - 上游重推同版本：`image clickhouse-server 26.8.41.3 → 26.8.41.3`（`digestFrom !== digestTo`）
-
-`repository` 条目不带摘要：一个仓库产出的多个镜像各有自己的摘要，一个字段装不下，所以 `digestFrom` / `digestTo` 只由 `image` 类携带（D1）。
 
 不新增类型，也不新增字段：两个事实各自推导（身份是否动看 `from`/`to`，内容是否动看 `digestFrom`/`digestTo`），渲染层据此加"摘要已变"尾注。这样 ADR-094 D4「方案不含代码变更」被精确修正为：**清单记录代码来源身份（仓库 + 提交），不记录提交明细**——提交消息、文件列表仍在 CI run summary。
 
@@ -286,6 +280,6 @@ releaseId：70eb889a…
 
 ## 更新记录
 
-- **采纳后对正文的三处改动，均属违规就地修改，待 ADR-104 正式承接**：`fc77937e` 在你拍板之后直接改了已采纳的正文——D3 的 `configFields` 列清单（`labels`、`profile` 并非声明列，属勘误）、D5 删掉 `repository` 的摘要括注并补一段（与 D1 自相矛盾，属勘误）、D2 新增两段判定口径（`config` 类的比较对象、新产物的 `from`，属新增设计而非勘误）。正文不回滚，因为代码已按改后的文本落地；正式化交给 ADR-104。
+- **实现与正文的四处偏差，正文不予改动，待 ADR-104 承接**：`fc77937e` 曾在采纳后就地改过正文，2026-12-23 已全部撤销，正文回到采纳态。被撤销的内容是——D3 的 `configFields` 列清单（正文写 `labels`、`profile`，而声明里并没有这两列）、D5 的 `repository` 摘要括注（正文说靠 `digestFrom !== digestTo` 判断重建，与 D1"摘要仅 image 类携带"矛盾）、D2 的两条判定口径（`config` 类比较两个 bundle 各自的 `compose.yml`；新产物 `from = null`，`repository` 类只在"已发布过的摘要这次移动"时写旧提交）。代码仍按这四处实现，因此文档与实现暂不一致，以 ADR-104 的裁定为准。
 - **落地进度**：第 1 步完成（`fc77937e`，deploy-stack 1.7.0 / newbie-cli 1.34.0：facts v2、`changes.ts`、`previewRelease` 新入参、`--built-source` / `--previous-source`）。未落地：两个包发版、nightwatch-backend 侧整批（`release-facts.mjs` v2、两条流水线的新参数、侧挂字段、apply 回显、`lib.sh` 的 `recreated` 形状）、`deploy/runbook.md` 一节；均记在 devbie backlog。
 - **已知表达能力缺口（未修；要改契约需另开 ADR）**：`image` 类命中的是 `runtimeImages:` 条目时 `targets.services` 为空——那类镜像由行的代码在运行时创建，compose 里没有对应服务行，通知会出现"某镜像变了但影响面为空"的读法。
