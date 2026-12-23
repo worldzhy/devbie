@@ -64,7 +64,7 @@ export interface TemplateFile {
 }
 
 /**
- * Full ownership registry of the 35 tracked starter-template files
+ * Full ownership registry of the 37 tracked starter-template files
  * (package-lock.json is per-project by nature and excluded, see
  * TEMPLATE_SCAN_IGNORED_FILES).
  */
@@ -135,6 +135,12 @@ export const TEMPLATE_FILES: readonly TemplateFile[] = [
   { path: ".github/dependabot.yml", ownership: "template-shipped-host-owned" },
   { path: ".github/workflows/ci.yml", ownership: "template-shipped-host-owned" },
   { path: ".github/workflows/dependabot-triage.yml", ownership: "template-shipped-host-owned" },
+  // The release driver (ADR-105): one implementation (`release.yml`, called by
+  // the entry) plus one entry (`deploy.yml`). Shipped once, host-owned after
+  // that, so a host changes its own notification wording and its own registry
+  // without a cross-repo release (D1/D5).
+  { path: ".github/workflows/release.yml", ownership: "template-shipped-host-owned" },
+  { path: ".github/workflows/deploy.yml", ownership: "template-shipped-host-owned" },
   { path: ".github/pull_request_template.md", ownership: "template-shipped-host-owned" },
 ];
 
