@@ -159,24 +159,37 @@ a preview, which is why it may be coarse:
 `input` is `{ declaration, facts, previousFacts? }`: the two bundles alone cannot
 say which repository built an image, which version an upstream one is, or which
 rows run a migration. `previousFacts` is the previous release's `source.json`
-sidecar; without it `from` stays null instead of being guessed (ADR-103 D4c).
+sidecar; without it an input cannot be named, so its `before` side is absent
+rather than guessed (ADR-104 D4).
 
-`changes[]` is the approval list (ADR-103):
+`changes[]` is the approval list (ADR-104): one entry per input, carrying a
+snapshot of each side. Absence is structural (`before: null` = this release adds
+it, `after: null` = it drops it), a missing identity stays a field
+(`version: null` = upstream labels none), and an entry appears exactly when the
+two snapshots differ — so `operation` is derived from the sides, not stored.
 
-| Field                          | Content                                                                                    |
-| ------------------------------ | ------------------------------------------------------------------------------------------ |
-| `kind`                         | `migration`, `image`, `repository`, `env`, `config`, in that order — hardest to undo first |
-| `subject`                      | engine, upstream image name, repository, env key or service                                |
-| `operation`                    | `add`, `update` or `remove`                                                                |
-| `from` / `to`                  | identity (version, commit, migration name, key, field), never a digest                     |
-| `digestFrom` / `digestTo`      | both digests of an upstream image; null elsewhere                                          |
-| `targets.images` / `.services` | what the change touches; the two are mutually exclusive                                    |
+| Field              | Content                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------ |
+| `kind`             | `migration`, `image`, `repository`, `env`, `config`, in that order — hardest to undo first |
+| `subject`          | migration name, upstream image name, repository, env key or service                        |
+| `before` / `after` | that side's snapshot, `null` when the release does not have it                             |
 
-A number is an entry's position, so nothing carries one. `coverage` reports how
-much was surveyed (`codeRepositories`, `upstreamImages`, `datastores`,
-`envKeys`, `configFields`) so "nothing changed" cannot read as "nothing was
-checked". Neither field enters `releaseId`: the bundle is content, the list is an
-aid (ADR-103 D6).
+Each kind snapshots its own facts, and nothing else:
+
+| kind         | side                                                                                         |
+| ------------ | -------------------------------------------------------------------------------------------- |
+| `migration`  | `{ engine, services }`                                                                       |
+| `image`      | `{ version, digest, services }` — `version` is the upstream label, `null` when there is none |
+| `repository` | `{ commit, images: [{ name, digest, services }] }` — every image the repository produced     |
+| `env`        | `{ readers }` — values never enter the contract                                              |
+| `config`     | `{ field, value }` — the field's canonical single-line value on that side                    |
+
+A number is an entry's position, so nothing carries one. `coverage` reports what
+the list was compared against (`baseline`: `previous-release` or `none`) and how
+much it surveyed (`codeRepositories`, `upstreamImages`, `datastores`, `envKeys`,
+`configFields`), so "nothing changed" cannot read as "nothing was checked".
+Neither field enters `releaseId`: the bundle is content, the list is an aid
+(ADR-103 D6).
 
 Deciding whether a release may execute (`apply`) is not in this package
 (ADR-097 D3); the instance only sees the bundle and its `releaseId`.
@@ -214,8 +227,8 @@ one, a registry port (`localhost:5000/app`) is.
 — the declaration columns, the render inputs and the `{ path, content }` artifact
 shape. `ReleaseManifest`, `ReleaseBundle`, `ReleasePreview`, `PreviewInput`,
 `MigrationChange` — the bundle contract; `BundleMembers`, `BundleMember` — the
-file list `releaseId` hashes; `ReleaseChange`, `ReleaseChangeKind`,
-`ReleaseChangeOperation`, `ReleaseCoverage` — the approval list (ADR-103).
+file list `releaseId` hashes; `ReleaseChange`, `ChangeSide`, `ReleaseChangeKind`, `DeploymentEngine`,
+`ReleaseCoverage` — the approval list (ADR-104).
 `isOneShot(row)` answers the `restart: "no"` question in one place;
 `isActiveRow(row, environment)` answers whether a row or a runtime image ships;
 `ARTIFACT_PATHS` names the four rendered files, `RELEASE_MEMBER_PATHS` the five

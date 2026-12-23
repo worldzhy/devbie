@@ -293,10 +293,12 @@
 ## ADR-103 发布变化清单（2026-12-23 入账）
 
 - [x] **框架侧第 1 步已落地**（`fc77937e`，deploy-stack 1.7.0 / newbie-cli 1.34.0）：`ReleaseFacts` 升 v2（`BuiltImage{reference,repository,commit}` / `PulledImage{reference,version}`，只读 `schemaVersion: 2`），新增 `changes.ts`（五类分类、固定顺序、`operation` 推导、`coverage` 计数、`from` 降级），`previewRelease(next, {declaration, facts, previousFacts?}, previous?)` 输出 `changes[]` / `coverage`；CLI 新增 `--built-source`（render 与 release）与 `--previous-source`（release）。deploy-stack 54 + newbie-cli 277 测试全绿。
-- [ ] **两个包尚未发版**：deploy-stack 1.7.0 / newbie-cli 1.34.0 只改了 `package.json`，还没 `npm publish`（发版按 `RELEASE_CHECKLIST.md`）。
+- [x] **ADR-104 已采纳并落地（快照式清单，2026-12-23）**：`ReleaseChange` 改为 `{kind, subject, before, after}`，每类 side 自带事实（`migration{engine,services}` / `image{version,digest,services}` / `repository{commit,images[]}` / `env{readers}` / `config{field,value}`）；`operation` 退出契约、改为派生；条目判据 = `canonicalJson(before) !== canonicalJson(after)`；消失的产物以 `after: null` 进清单，仓库类摘要随 `images[].digest` 给出；`coverage` 增 `baseline`，`configFields` 改用 compose 键集合（排除 `image`/`environment`/`labels`）并按 ship 后的行统计。deploy-stack 61 + newbie-cli 277 测试全绿。
+- [ ] **两个包尚未发版**：deploy-stack 1.8.0 / newbie-cli 1.35.0 只改了 `package.json`，还没 `npm publish`（发版按 `RELEASE_CHECKLIST.md`）。
 - [ ] **nightwatch-backend 侧整批落地（必须与 CLI 升级同一窗口，否则 v1 facts 被拒、发布流水线直接失败）**：
   - `deploy/tools/release-facts.mjs` 输出 `schemaVersion: 2`，pulled 条目改 `{reference, version}`（`version` 取 `org.opencontainers.image.version`，与摘要同一次 `imagetools inspect`；缺失为 `null`）；
   - 两条 release 流水线给 `deploy-stack release` 补 `--built-source <name>=<repository>@<commit>`（每个 built 名字一条，仓库是源码仓名）与 `--previous-source releases/<上一份 releaseId>/source.json`；
   - 归档的 `source.json` 增 `facts` / `builds` / `changes` / `coverage`（`backendSha` / `frontendSha` / `runUrl` / `releaseWorkflow` 不变）；
   - `deploy-apply.yml` 按 `changes[]` 编号回显状态；`deploy/scripts/lib.sh` 的 `deploy_summary_json` 把 `recreated` 改为 `{service, cause}`（`cause` 取 `image` / `config`）；
+  - 通知模板改读 `before` / `after` 两侧快照（`after === null` 即"不再运行"、`before === null` 即"新增"）与 `coverage.baseline`（`none` 时声明"以下全部按新增列出"）；
   - `deploy/runbook.md` 增"如何读变化清单"一节。

@@ -144,12 +144,12 @@ export interface ReleasePreview {
   /** Unified diff of `compose.yml`; empty when the file did not change. */
   compose: string;
   /**
-   * The approval list: one entry per input whose identity moved, in a fixed
-   * order (ADR-103 D1/D2). This is what a notification reads; the blocks above
-   * stay as the projections and the troubleshooting entry point.
+   * The approval list: one entry per input, each carrying a snapshot of both
+   * sides, in a fixed order (ADR-104 D1/D2). This is what a notification reads;
+   * the blocks above stay as the projections and the troubleshooting entry point.
    */
   changes: ReleaseChange[];
-  /** How much the list above surveyed, so "nothing changed" cannot read as "nothing was checked" (ADR-103 D3). */
+  /** How much the list above surveyed, so "nothing changed" cannot read as "nothing was checked" (ADR-104 D5). */
   coverage: ReleaseCoverage;
 }
 

@@ -337,11 +337,12 @@ describe("previewRelease", () => {
     assert.deepEqual(result.env, { added: [], removed: [], changed: [] });
     assert.deepEqual(result.changes, []);
     assert.deepEqual(result.coverage, {
+      baseline: "previous-release",
       codeRepositories: 2,
       upstreamImages: 2,
       datastores: 1,
       envKeys: 10,
-      configFields: 21,
+      configFields: 19,
     });
   });
 
@@ -388,88 +389,119 @@ describe("previewRelease", () => {
   });
 });
 
-describe("releaseChanges", () => {
-  it("lists the five kinds in the order they are read (ADR-103 D2)", () => {
-    const next = assemble();
-    const result = preview(next, release, assemble(previousFacts, previousDeclaration), previousFacts);
+/** The change list of one release against the one before it, in the fixture's terms. */
+function moved() {
+  return preview(assemble(), release, assemble(previousFacts, previousDeclaration), previousFacts);
+}
 
-    assert.deepEqual(result.changes, [
-      {
-        kind: "migration",
-        subject: "postgres",
-        operation: "add",
-        from: null,
-        to: "20261220_add_index",
-        digestFrom: null,
-        digestTo: null,
-        targets: { images: [], services: ["backend", "postgres-migrate"] },
+describe("releaseChanges", () => {
+  it("lists the five kinds in the order they are read (ADR-104 D6)", () => {
+    assert.deepEqual(
+      moved().changes.map((entry) => entry.kind),
+      ["migration", "image", "image", "repository", "env", "config"],
+    );
+  });
+
+  it("snapshots a migration as an addition, with the rows that apply it (ADR-104 D1)", () => {
+    const entry = moved().changes.find((change) => change.kind === "migration");
+    assert.deepEqual(entry, {
+      kind: "migration",
+      subject: "20261220_add_index",
+      before: null,
+      after: { engine: "postgres", services: ["backend", "postgres-migrate"] },
+    });
+  });
+
+  it("reports an upstream image whose version moved even when its digest did not (ADR-104 D2)", () => {
+    const entry = moved().changes.find((change) => change.kind === "image" && change.subject === "caddy");
+    assert.deepEqual(entry, {
+      kind: "image",
+      subject: "caddy",
+      before: { version: "2.9.0", digest: pinned("caddy", "3"), services: ["caddy"] },
+      after: { version: "2.10.0", digest: pinned("caddy", "3"), services: ["caddy"] },
+    });
+  });
+
+  it("carries both digests of an upstream image and the rows that pull it (ADR-104 D1)", () => {
+    const entry = moved().changes.find((change) => change.kind === "image" && change.subject === "postgres");
+    assert.deepEqual(entry?.before, { version: "15.7", digest: pinned("postgres", "5"), services: ["postgres"] });
+    assert.deepEqual(entry?.after, { version: "16.13", digest: pinned("postgres", "4"), services: ["postgres"] });
+  });
+
+  it("names the repository with the commit and every image it produced (ADR-104 D1)", () => {
+    const entry = moved().changes.find((change) => change.kind === "repository");
+    const readers = ["backend", "db-seed", "postgres-migrate"];
+    assert.deepEqual(entry, {
+      kind: "repository",
+      subject: "ghcr.io/example/backend",
+      before: {
+        commit: "9999999",
+        images: [{ name: "backend", digest: pinned("ghcr.io/example/backend", "9"), services: readers }],
       },
-      {
-        kind: "image",
-        subject: "postgres",
-        operation: "update",
-        from: "15.7",
-        to: "16.13",
-        digestFrom: pinned("postgres", "5"),
-        digestTo: pinned("postgres", "4"),
-        targets: { images: [], services: ["postgres"] },
+      after: {
+        commit: "1111111",
+        images: [{ name: "backend", digest: pinned("ghcr.io/example/backend", "1"), services: readers }],
       },
-      {
-        kind: "repository",
-        subject: "ghcr.io/example/backend",
-        operation: "update",
-        from: "9999999",
-        to: "1111111",
-        digestFrom: null,
-        digestTo: null,
-        targets: { images: ["backend"], services: [] },
-      },
+    });
+  });
+
+  it("shows an env key's readers on the side that has them (ADR-104 D1)", () => {
+    assert.deepEqual(
+      moved().changes.find((change) => change.kind === "env"),
       {
         kind: "env",
         subject: "HOSTNAME",
-        operation: "add",
-        from: null,
-        to: "HOSTNAME",
-        digestFrom: null,
-        digestTo: null,
-        targets: { images: [], services: ["frontend"] },
+        before: null,
+        after: { readers: ["frontend"] },
       },
-      {
-        kind: "config",
-        subject: "frontend",
-        operation: "update",
-        from: "healthcheck",
-        to: "healthcheck",
-        digestFrom: null,
-        digestTo: null,
-        targets: { images: [], services: ["frontend"] },
-      },
-    ]);
+    );
   });
 
-  it("leaves `from` null when the previous sidecar carried no facts (ADR-103 D4c)", () => {
+  it("carries a configuration field's old and new value (ADR-104 D1)", () => {
+    const entry = moved().changes.find((change) => change.kind === "config");
+    assert.equal(entry?.subject, "frontend");
+    if (entry?.kind !== "config") throw new Error("expected a config entry");
+    assert.equal(entry.before?.field, "healthcheck");
+    assert.equal(entry.after?.field, "healthcheck");
+    assert.equal(JSON.parse(entry.before?.value as string).interval, "15s");
+    assert.equal(JSON.parse(entry.after?.value as string).interval, "30s");
+  });
+
+  it("leaves the `before` side absent when the previous sidecar carried no facts (ADR-104 D4)", () => {
     const result = preview(assemble(), release, assemble(previousFacts, previousDeclaration));
-
-    const repository = result.changes.find((entry) => entry.kind === "repository");
-    const image = result.changes.find((entry) => entry.kind === "image");
-    assert.equal(repository?.from, null);
-    assert.equal(image?.from, null);
-    assert.equal(image?.to, "16.13", "the new identity is still reported");
+    for (const entry of result.changes.filter((change) => change.kind === "image" || change.kind === "repository")) {
+      assert.equal(entry.before, null, "without facts the input cannot even be named");
+    }
+    assert.equal(result.coverage.baseline, "previous-release");
   });
 
-  it("keeps an unchanged identity whose content moved (ADR-103 D5)", () => {
-    const sameCommit = factsOf({
-      images: {
-        ...release.images,
-        built: { ...release.images.built, backend: built("ghcr.io/example/backend", "1", "9999999") },
-      },
-      migrations: release.migrations,
-    });
-    const result = preview(assemble(), sameCommit, assemble(previousFacts), sameCommit);
+  it("reports an addition as an addition when there is no previous release (ADR-104 D4)", () => {
+    const result = preview(assemble());
+    assert.equal(result.coverage.baseline, "none");
+    assert.equal(
+      result.changes.every((entry) => entry.before === null),
+      true,
+    );
+  });
 
-    const repository = result.changes.find((entry) => entry.kind === "repository");
-    assert.equal(repository?.from, "9999999");
-    assert.equal(repository?.to, "9999999");
+  it("keeps an unchanged identity whose content moved (ADR-104 D2)", () => {
+    const images = (backendDigest: string) => ({
+      ...release.images,
+      built: {
+        backend: built("ghcr.io/example/backend", backendDigest, "9999999"),
+        frontend: built("ghcr.io/example/frontend", "2", "2222222"),
+      },
+    });
+    const before = factsOf({ images: images("9"), migrations: release.migrations });
+    const after = factsOf({ images: images("1"), migrations: release.migrations });
+    const result = preview(assemble(after), after, assemble(before), before);
+
+    const entry = result.changes.find((change) => change.kind === "repository");
+    if (entry?.kind !== "repository" || entry.before === null || entry.after === null) {
+      throw new Error("expected a repository entry with both sides");
+    }
+    assert.equal(entry.before.commit, entry.after.commit, "the identity did not move");
+    assert.notEqual(entry.before.images[0].digest, entry.after.images[0].digest, "the content did");
   });
 });
 

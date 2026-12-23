@@ -1,6 +1,6 @@
 # ADR-103: 发布变化清单——用「输入变化 → 动作」表达预览
 
-状态：已采纳
+状态：已采纳（D1/D2/D3/D5 由 ADR-104 取代）
 日期：2026-12-23
 更新：2026-12-23 — 拍板于「按这个方案写进 ADR 并继续第 1 步」；正文保持采纳态，实现偏差见文末更新记录
 
@@ -283,3 +283,5 @@ releaseId：70eb889a…
 - **实现与正文的四处偏差，正文不予改动，待 ADR-104 承接**：`fc77937e` 曾在采纳后就地改过正文，2026-12-23 已全部撤销，正文回到采纳态。被撤销的内容是——D3 的 `configFields` 列清单（正文写 `labels`、`profile`，而声明里并没有这两列）、D5 的 `repository` 摘要括注（正文说靠 `digestFrom !== digestTo` 判断重建，与 D1"摘要仅 image 类携带"矛盾）、D2 的两条判定口径（`config` 类比较两个 bundle 各自的 `compose.yml`；新产物 `from = null`，`repository` 类只在"已发布过的摘要这次移动"时写旧提交）。代码仍按这四处实现，因此文档与实现暂不一致，以 ADR-104 的裁定为准。
 - **落地进度**：第 1 步完成（`fc77937e`，deploy-stack 1.7.0 / newbie-cli 1.34.0：facts v2、`changes.ts`、`previewRelease` 新入参、`--built-source` / `--previous-source`）。未落地：两个包发版、nightwatch-backend 侧整批（`release-facts.mjs` v2、两条流水线的新参数、侧挂字段、apply 回显、`lib.sh` 的 `recreated` 形状）、`deploy/runbook.md` 一节；均记在 devbie backlog。
 - **已知表达能力缺口（未修；要改契约需另开 ADR）**：`image` 类命中的是 `runtimeImages:` 条目时 `targets.services` 为空——那类镜像由行的代码在运行时创建，compose 里没有对应服务行，通知会出现"某镜像变了但影响面为空"的读法。
+- **两处事实性笔误，正文按本仓纪律不改，以本节为准**：D1 括号里写类型定义在 `packages/deploy-stack/src/release.ts`，实际在 `src/changes.ts`（`release.ts` 只是再导出并把类型挂到 `ReleasePreview` 上）；D4b 说 `source.json` 新增 `builds` / `changes` / `coverage`，漏了 D6 定义的 `facts`。
+- **ADR-104 已起草（2026-12-23，提议中）**，承接上述四处偏差，并把 `ReleaseChange` 从宽行改成「两侧快照」：`from`/`to`/`digestFrom`/`digestTo`/`targets` 五个并列字段由 `before`/`after` 取代，`operation` 退回派生量，`coverage` 增 `baseline`。因此修订 D1、D2、D3、D5；D4（发布事实携带来源身份与版本号）与 D6（清单随侧挂持久化）不变。ADR-104 采纳时本 ADR 的状态行改为「已采纳（D1/D2/D3/D5 由 ADR-104 取代）」。

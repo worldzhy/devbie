@@ -259,7 +259,7 @@ describe("deploy-stack commands", () => {
     await fs.rm(legacy, { recursive: true, force: true });
   });
 
-  it("fills the `from` side of the change list from the previous release's sidecar", async () => {
+  it("fills the `before` side of the change list from the previous release's sidecar", async () => {
     const printed: string[] = [];
     console.info = (line: string) => printed.push(line);
     await runDeployStackRelease({ cwd: project, dryRun: false, env: "staging", release: "release.json", builtSource });
@@ -288,7 +288,11 @@ describe("deploy-stack commands", () => {
           images: {
             ...release.images,
             built: {
-              ...release.images.built,
+              backend: {
+                reference: pinned("ghcr.io/example/backend", "1"),
+                repository: "example-backend",
+                commit: "1111111",
+              },
               frontend: {
                 reference: pinned("ghcr.io/example/frontend", "2"),
                 repository: "example-frontend",
@@ -313,12 +317,17 @@ describe("deploy-stack commands", () => {
     });
 
     const preview = JSON.parse(printed.at(-1) as string) as {
-      changes: { kind: string; subject: string; from: string | null; to: string | null }[];
+      changes: {
+        kind: string;
+        subject: string;
+        before: { commit: string | null } | null;
+        after: { commit: string | null } | null;
+      }[];
     };
     const repository = preview.changes.find((entry) => entry.kind === "repository");
     assert.equal(repository?.subject, "example-frontend");
-    assert.equal(repository?.from, "9999999");
-    assert.equal(repository?.to, "2222222");
+    assert.equal(repository?.before?.commit, "9999999");
+    assert.equal(repository?.after?.commit, "2222222");
   });
 
   after(() => {

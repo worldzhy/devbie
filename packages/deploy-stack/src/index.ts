@@ -19,10 +19,11 @@ export {
 export {
   releaseChanges,
   releaseCoverage,
+  type ChangeSide,
+  type DeploymentEngine,
   type ReleaseChange,
   type ReleaseChangeInput,
   type ReleaseChangeKind,
-  type ReleaseChangeOperation,
   type ReleaseCoverage,
 } from "./changes";
 export {
