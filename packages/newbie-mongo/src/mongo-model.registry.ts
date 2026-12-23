@@ -33,7 +33,10 @@ export class MongoModelRegistry {
     if (existing) {
       return existing;
     }
-    return this.connection.model<T>(name, schema, collection);
+    // Mongoose 9's generic `connection.model<T>()` overload makes `tsc` blow
+    // past the heap limit, so the model is resolved without the type argument
+    // and narrowed once here; the runtime result is identical.
+    return this.connection.model(name, schema, collection) as unknown as Model<T>;
   }
 
   /** The shared connection, for consumers that need it directly. */

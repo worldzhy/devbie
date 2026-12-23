@@ -24,7 +24,7 @@ export function resolveImage(
   release: ReleaseFacts,
 ): string | undefined {
   const cell = imageCell(row, environment);
-  return "build" in cell ? release.images.built[cell.build] : release.images.pulled[cell.pull];
+  return "build" in cell ? release.images.built[cell.build]?.reference : release.images.pulled[cell.pull]?.reference;
 }
 
 /**
@@ -38,7 +38,6 @@ export function resolveRuntimeImage(
   release: ReleaseFacts,
 ): string | undefined {
   const facts = release.runtimeImages;
-  if (facts === undefined) return undefined;
   const cell = imageCell(entry, environment);
-  return "build" in cell ? facts.built[cell.build] : facts.pulled[cell.pull];
+  return "build" in cell ? facts.built[cell.build]?.reference : facts.pulled[cell.pull]?.reference;
 }

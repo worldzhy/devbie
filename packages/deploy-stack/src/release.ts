@@ -17,10 +17,14 @@ import { createHash } from "node:crypto";
 
 import { parse as parseYaml } from "yaml";
 
+import { canonicalJson } from "./canonical-json";
+import { releaseChanges, releaseCoverage, type ReleaseChange, type ReleaseCoverage } from "./changes";
 import type { ReleaseEnvironment, RenderedFile, ValidatedDeclaration } from "./declaration";
 import type { EnvironmentIdentity, ReleaseFacts } from "./environment";
 import { ARTIFACT_PATHS, renderEnvironment } from "./render-environment";
 import type { DeclarationIssue } from "./validate-declaration";
+
+export { canonicalJson } from "./canonical-json";
 
 /** Version of `release.json`; the instance rejects a bundle that carries another (ADR-098 D1). */
 export const RELEASE_SCHEMA_VERSION = 1;
@@ -139,24 +143,34 @@ export interface ReleasePreview {
   env: { added: string[]; removed: string[]; changed: { key: string; from: string[]; to: string[] }[] };
   /** Unified diff of `compose.yml`; empty when the file did not change. */
   compose: string;
+  /**
+   * The approval list: one entry per input, each carrying a snapshot of both
+   * sides, in a fixed order (ADR-104 D1/D2). This is what a notification reads;
+   * the blocks above stay as the projections and the troubleshooting entry point.
+   */
+  changes: ReleaseChange[];
+  /** How much the list above surveyed, so "nothing changed" cannot read as "nothing was checked" (ADR-104 D5). */
+  coverage: ReleaseCoverage;
+}
+
+/** What a preview needs beyond the two bundles: where the current release came from (ADR-103 D1, D4c). */
+export interface PreviewInput {
+  /** The declaration the bundle was assembled from; a migration change names the rows that run it. */
+  declaration: ValidatedDeclaration;
+  /** The facts the bundle was assembled from: image identity and versions. */
+  facts: ReleaseFacts;
+  /**
+   * The facts the release being observed was assembled from, read out of its
+   * `source.json` sidecar. Absent leaves `from` null — a first release, or one
+   * produced before the sidecar carried facts (ADR-103 D4c).
+   */
+  previousFacts?: ReleaseFacts;
 }
 
 const DIFF_CONTEXT = 3;
 
 function sha256(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
-}
-
-/** JSON with sorted keys and no whitespace: the form both sides hash. */
-export function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (value && typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, entry]) => entry !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`).join(",")}}`;
-  }
-  return JSON.stringify(value ?? null);
 }
 
 function comparePaths(left: string, right: string): number {
@@ -415,8 +429,8 @@ export function assembleRelease(
     images: imageDigests((members.get(ARTIFACT_PATHS.compose) as RenderedFile).content),
     runtimeImages: runtimeImageDigests((members.get(ARTIFACT_PATHS.runtimeImages) as RenderedFile).content),
     migrations: {
-      postgres: uniqueSorted(release.migrations?.postgres),
-      clickhouse: uniqueSorted(release.migrations?.clickhouse),
+      postgres: uniqueSorted(release.migrations.postgres),
+      clickhouse: uniqueSorted(release.migrations.clickhouse),
     },
     env: envSurface((members.get(ARTIFACT_PATHS.envKeys) as RenderedFile).content),
   };
@@ -447,11 +461,27 @@ export function assembleRelease(
 }
 
 /**
- * Diff a bundle against the previous release (ADR-098 D2). Without a previous
- * bundle every image is new and `compose.yml` diffs against an empty file.
+ * Diff a bundle against the previous release (ADR-098 D2) and list what the
+ * release changes (ADR-103). Without a previous bundle every artifact is new and
+ * `compose.yml` diffs against an empty file.
  */
-export function previewRelease(next: ReleaseBundle, previous?: ReleaseBundle): ReleasePreview {
+export function previewRelease(next: ReleaseBundle, input: PreviewInput, previous?: ReleaseBundle): ReleasePreview {
   const before = previous?.manifest;
+  const compose = memberOf(next, ARTIFACT_PATHS.compose);
+  const changeInput = {
+    declaration: input.declaration,
+    facts: input.facts,
+    manifest: next.manifest,
+    compose,
+    previous:
+      previous === undefined
+        ? undefined
+        : {
+            manifest: previous.manifest,
+            facts: input.previousFacts,
+            compose: memberOf(previous, ARTIFACT_PATHS.compose),
+          },
+  };
   return {
     releaseId: next.releaseId,
     environment: next.environment,
@@ -465,8 +495,10 @@ export function previewRelease(next: ReleaseBundle, previous?: ReleaseBundle): R
     env: envChanges(before?.env ?? [], next.manifest.env),
     compose: unifiedDiff(
       previous === undefined ? undefined : memberOf(previous, ARTIFACT_PATHS.compose),
-      memberOf(next, ARTIFACT_PATHS.compose),
+      compose,
       ARTIFACT_PATHS.compose,
     ),
+    changes: releaseChanges(changeInput),
+    coverage: releaseCoverage(changeInput),
   };
 }

@@ -28,12 +28,25 @@
     "prettier": "^3.10.3"
   },
   "overrides": {
+    "@jest/reporters": {
+      "glob": "14.0.9"
+    },
     "@nestjs/swagger": {
       "js-yaml": "5.5.0"
     },
-    "jest": {
-      "glob": "14.0.2",
-      "minimatch": "11.0.1"
+    "jest-config": {
+      "glob": "14.0.9"
+    },
+    "jest-environment-jsdom": {
+      "@types/jsdom": "30.0.0",
+      "jsdom": "27.4.0"
+    },
+    "jest-runtime": {
+      "glob": "14.0.9"
+    },
+    "test-exclude": {
+      "glob": "14.0.9",
+      "minimatch": "11.0.15"
     }
   }
 }

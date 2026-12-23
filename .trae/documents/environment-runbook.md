@@ -43,7 +43,7 @@ GitHub、npm registry 与容器出口全部经 Clash（`127.0.0.1:7897`，进程
 
 ### 镜像
 
-- 唯一 Node 工具链镜像是 `devbie-node:24`，定义在 `images/node/Dockerfile`（`node:24-bookworm-slim` + git / curl / jq / ripgrep，`corepack enable`，353 MB），重建：`docker build -t devbie-node:24 images/node`。
+- 唯一 Node 工具链镜像是 `devbie-node:24`，定义在 `images/node/Dockerfile`（`node:24-bookworm-slim` + git / curl / jq / ripgrep，`corepack enable`，npm 钉 `11.6.2`，398 MB），重建：`docker build -t devbie-node:24 images/node`。npm 必须与发布镜像（`node:24.13.0` 自带 11.6.2）同一版本：npm 11.21 起会静默跳过依赖的安装脚本，版本不同会让"本地装出来的树"与"发布构建装出来的树"语义分叉。镜像重建后只有**重建**各项目 `-shell` 容器才会生效，已在运行的容器继续用旧镜像。
 - 项目依赖不进共享镜像，一律装在各项目自己的 `node_modules` 卷里。
 - 数据存储镜像按 nightwatch 生产口径固定：`postgres:16-alpine`、`clickhouse/clickhouse-server:26.8-alpine`、`mongo:8`、`redis:8-alpine`；禁止用 `:latest`。
 - 一次性命令行走官方镜像临时容器；需要 node 时用 `devbie-node:24`，不再用 `node:24-alpine` / `node:22-*` / `worldzhy/node` / `crewbie-node`。
@@ -100,7 +100,7 @@ docker builder prune --filter until=168h
 | 开发 | `<repo>/deploy/compose.override.dev.yml` | 宿主仓 | 只写"本机与实例的差异" |
 
 - 数据存储的定义只有一份（宿主 `compose.datastores.yml`，四段同构、七项必填，ADR-093），开发环境不另抄一套，因此不会漂移；仓库根目录不再有 `docker-compose.yml`。
-- 开发覆盖层只写三类差异：宿主端口（nightwatch UI `3100 → 3001` / API `3101 → 3000`，crewbie web `3200 → 3001` / API `3201 → 3000` / 数据库 `127.0.0.1:3202 → 5432`）、源码挂载与 `devbie-node:24`（含 `<仓库>-node_modules` 卷）、仓库未入库的 env 文件（`postgres-env` / `clickhouse-env` / `mongodb-env` / `.env`）。镜像、健康检查、启动顺序、模块连线、容器名全部继承。
+- 开发覆盖层只写三类差异：宿主端口（nightwatch UI `3100 → 3001` / API `3101 → 3000`，crewbie web `3200 → 3001` / API `3201 → 3000` / 数据库 `127.0.0.1:3202 → 5432`）、源码挂载与 `devbie-node:24`（含 `<仓库>-node_modules` 卷）、仓库未入库的 `.env`。镜像、健康检查、启动顺序、模块连线、容器名全部继承。env 面只有 `.env` 一个（2026-12-23 收敛）：数据存储凭证也由它插值（`POSTGRES_*` 等），不再有 `postgres-env` / `clickhouse-env` / `mongodb-env` 这类每引擎凭证文件；实例侧同样只渲染一份 `.env`。
 - 部署链只显式传三层 `-f`（`start.sh` / `deploy.sh` / `backup.sh`），顺序为框架 → 资源 → 应用，覆盖层永远不进部署链；文件名也不用 `compose.override.yml`，避免被 Docker 自动加载。
 - 网络一律用 compose 默认网络（`<项目>_default`），任何层都不写 `networks:`；只有"必须被 compose 项目之外按名接入"的网络才显式声明（当前仅 `penetration-egress`，runner 通过 Docker API 按名 attach），且用完整语义名。
 - **结构性变更（网络 / 卷 / 服务拓扑）不需要专门的操作顺序**：发布动词只有一个——无参整栈收敛（ADR-092）。`deploy.sh` 不接受服务名，局部性来自期望状态与运行态的差异；镜像以完整引用（`<repo>@sha256:…`）持久化在 `deploy.config.json` 的四条键，由 `deploy.sh` 在 install 目录锁内回写，流水线注入 digest。每次发布的主机侧 plan / report 同时进入 SSM 输出与 `/opt/<app>/deploy-events.jsonl`，跨仓重启由此可见。实例私有的 compose 区块仍只由宿主手工维护（ADR-032），历史事故取证见 ADR-092「取证」。主机上仍跑着旧代 `deploy.sh` 时，第一次发布不是普通发布：按 ADR-092「补记（2026-12-17）：代际迁移条款」的六步执行。数据存储的定义与 env 面由 ADR-093 约束：服务定义只在 `compose.datastores.yml`，每个引擎服务只列举自己读的键（显式 `environment`，白名单相等由 `doctor` 校验；`env_file` 仅用于配置面就是应用键的服务，如 `backend` / `db-seed`）；部署管道键（镜像引用、ECR 前缀、APP_NAME、AWS_REGION）由入口脚本从 `deploy.config.json` export，不写任何文件、不进容器，`deploy.sh` 在就绪门之后断言运行中容器不含这些键。前端容器的运行时键按归属拆开：框架层声明绑定与前端框架自身的上报键（`PORT` / `HOSTNAME` / `HEARTBEAT_*`），产品键由宿主在 `compose.application.yml` 的 framework 块里以 `frontend: environment:` 追加。
@@ -207,7 +207,7 @@ LOCAL_HASH=$(git rev-parse HEAD)
 - HTTP/1.1 flag 与代理 flag 可叠加；不走 global git config，每次显式 `-c` 不污染系统状态。
 - 偶发 "Empty reply from server" 重试即可。
 - **禁止 push main**（worldzhy-knowledge 例外，直推 main）：GitHub ruleset 保护 main，agent 无 bypass 权限。
-- PENDING_PUSH.md 只在故意暂缓推送时登记一行，不再是常态清单。
+- 仓内不再维护待推清单文件：故意暂缓推送时在答复里说明原因并尽快补推。
 
 ## GitHub PAT 与宿主 git 工具链
 

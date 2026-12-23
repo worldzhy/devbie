@@ -18,18 +18,22 @@ function pinned(repository: string, digit: string): string {
 }
 
 const release = {
+  schemaVersion: 2,
   images: {
     built: {
       backend: pinned("ghcr.io/example/backend", "1"),
       frontend: pinned("ghcr.io/example/frontend", "2"),
     },
     pulled: {
-      "caddy:2-alpine": pinned("caddy", "3"),
-      "postgres:16-alpine": pinned("postgres", "4"),
+      "caddy:2-alpine": { reference: pinned("caddy", "3"), version: "2.10.0" },
+      "postgres:16-alpine": { reference: pinned("postgres", "4"), version: "16.13" },
     },
   },
   migrations: { postgres: ["20261219_init"], clickhouse: [] },
 };
+
+/** The `--built-source` arguments every render and release needs: one per built name (ADR-103 D4). */
+const builtSource = ["backend=example-backend@1111111", "frontend=example-frontend@2222222"];
 
 describe("deploy-stack commands", () => {
   let project: string;
@@ -63,7 +67,7 @@ describe("deploy-stack commands", () => {
   });
 
   it("writes the four artifacts a release carries", async () => {
-    await runDeployStackRender({ cwd: project, dryRun: false, env: "staging", release: "release.json" });
+    await runDeployStackRender({ cwd: project, dryRun: false, env: "staging", release: "release.json", builtSource });
     const out = path.join(project, "deploy/out/staging");
     const written = (await fs.readdir(out)).sort();
     assert.deepEqual(written, ["Caddyfile", "compose.yml", "env.keys.json", "runtime-images.json"]);
@@ -81,7 +85,7 @@ describe("deploy-stack commands", () => {
     await fs.copyFile(path.join(project, "release.json"), path.join(broken, "release.json"));
 
     await assert.rejects(
-      () => runDeployStackRelease({ cwd: broken, dryRun: false, env: "staging", release: "release.json" }),
+      () => runDeployStackRelease({ cwd: broken, dryRun: false, env: "staging", release: "release.json", builtSource }),
       (error: unknown) =>
         error instanceof CliError && /services\.migrate\.owner/.test(error.message) && /invalid/.test(error.message),
     );
@@ -92,7 +96,7 @@ describe("deploy-stack commands", () => {
     const printed: string[] = [];
     console.info = (line: string) => printed.push(line);
 
-    await runDeployStackRelease({ cwd: project, dryRun: false, env: "staging", release: "release.json" });
+    await runDeployStackRelease({ cwd: project, dryRun: false, env: "staging", release: "release.json", builtSource });
 
     const out = path.join(project, printed[0].slice(0, printed[0].lastIndexOf("/")));
     const releaseId = out.split("/").pop() as string;
@@ -143,7 +147,7 @@ describe("deploy-stack commands", () => {
   it("diffs a release against the bundle the operator names", async () => {
     const printed: string[] = [];
     console.info = (line: string) => printed.push(line);
-    await runDeployStackRelease({ cwd: project, dryRun: false, env: "staging", release: "release.json" });
+    await runDeployStackRelease({ cwd: project, dryRun: false, env: "staging", release: "release.json", builtSource });
     const previous = printed[0].slice(0, printed[0].lastIndexOf("/"));
 
     const next = path.join(project, "next.json");
@@ -165,6 +169,7 @@ describe("deploy-stack commands", () => {
       dryRun: false,
       env: "staging",
       release: "next.json",
+      builtSource,
       previous,
     });
 
@@ -187,7 +192,7 @@ describe("deploy-stack commands", () => {
   it("refuses to preview against a bundle whose bytes or file list disagree", async () => {
     const printed: string[] = [];
     console.info = (line: string) => printed.push(line);
-    await runDeployStackRelease({ cwd: project, dryRun: false, env: "staging", release: "release.json" });
+    await runDeployStackRelease({ cwd: project, dryRun: false, env: "staging", release: "release.json", builtSource });
     const previous = printed[0].slice(0, printed[0].lastIndexOf("/"));
 
     // A member edited after the bundle was identified: the file list still names
@@ -196,7 +201,15 @@ describe("deploy-stack commands", () => {
     const original = await fs.readFile(compose, "utf8");
     await fs.writeFile(compose, `${original}# edited after the fact\n`, "utf8");
     await assert.rejects(
-      () => runDeployStackRelease({ cwd: project, dryRun: false, env: "staging", release: "release.json", previous }),
+      () =>
+        runDeployStackRelease({
+          cwd: project,
+          dryRun: false,
+          env: "staging",
+          release: "release.json",
+          builtSource,
+          previous,
+        }),
       (error: unknown) => error instanceof CliError && /compose\.yml does not hash/.test(error.message),
     );
     await fs.writeFile(compose, original, "utf8");
@@ -204,7 +217,15 @@ describe("deploy-stack commands", () => {
     // A bundle archived before ADR-101 carries no file list at all.
     await fs.rm(path.join(project, previous, "members.json"));
     await assert.rejects(
-      () => runDeployStackRelease({ cwd: project, dryRun: false, env: "staging", release: "release.json", previous }),
+      () =>
+        runDeployStackRelease({
+          cwd: project,
+          dryRun: false,
+          env: "staging",
+          release: "release.json",
+          builtSource,
+          previous,
+        }),
       (error: unknown) => error instanceof CliError && /members\.json is missing/.test(error.message),
     );
   });
@@ -212,13 +233,101 @@ describe("deploy-stack commands", () => {
   it("refuses a release file that pins no images", async () => {
     const empty = await fs.mkdtemp(path.join(os.tmpdir(), "newbie-deploy-stack-empty-"));
     await fs.cp(path.join(project, "deploy"), path.join(empty, "deploy"), { recursive: true });
-    await fs.writeFile(path.join(empty, "release.json"), JSON.stringify({ images: {} }), "utf8");
+    await fs.writeFile(path.join(empty, "release.json"), JSON.stringify({ schemaVersion: 2, images: {} }), "utf8");
 
     await assert.rejects(
-      () => runDeployStackRelease({ cwd: empty, dryRun: false, env: "staging", release: "release.json" }),
+      () => runDeployStackRelease({ cwd: empty, dryRun: false, env: "staging", release: "release.json", builtSource }),
       (error: unknown) => error instanceof CliError && /pins no images/.test(error.message),
     );
     await fs.rm(empty, { recursive: true, force: true });
+  });
+
+  it("refuses release facts written before the change list existed", async () => {
+    const legacy = await fs.mkdtemp(path.join(os.tmpdir(), "newbie-deploy-stack-legacy-"));
+    await fs.cp(path.join(project, "deploy"), path.join(legacy, "deploy"), { recursive: true });
+    // v1 pinned a digest and nothing else: no identity, no version (ADR-103 D4b).
+    await fs.writeFile(
+      path.join(legacy, "release.json"),
+      JSON.stringify({ images: { built: { backend: pinned("ghcr.io/example/backend", "1") } } }),
+      "utf8",
+    );
+
+    await assert.rejects(
+      () => runDeployStackRelease({ cwd: legacy, dryRun: false, env: "staging", release: "release.json", builtSource }),
+      (error: unknown) => error instanceof CliError && /carries schemaVersion undefined/.test(error.message),
+    );
+    await fs.rm(legacy, { recursive: true, force: true });
+  });
+
+  it("fills the `before` side of the change list from the previous release's sidecar", async () => {
+    const printed: string[] = [];
+    console.info = (line: string) => printed.push(line);
+    await runDeployStackRelease({ cwd: project, dryRun: false, env: "staging", release: "release.json", builtSource });
+    const previous = printed[0].slice(0, printed[0].lastIndexOf("/"));
+
+    const next = path.join(project, "next.json");
+    await fs.writeFile(
+      next,
+      JSON.stringify({
+        ...release,
+        images: {
+          ...release.images,
+          built: { ...release.images.built, frontend: pinned("ghcr.io/example/frontend", "6") },
+        },
+      }),
+      "utf8",
+    );
+    const sidecar = path.join(project, "source.json");
+    await fs.writeFile(
+      sidecar,
+      JSON.stringify({
+        schemaVersion: 1,
+        facts: {
+          ...release,
+          runtimeImages: { built: {}, pulled: {} },
+          images: {
+            ...release.images,
+            built: {
+              backend: {
+                reference: pinned("ghcr.io/example/backend", "1"),
+                repository: "example-backend",
+                commit: "1111111",
+              },
+              frontend: {
+                reference: pinned("ghcr.io/example/frontend", "2"),
+                repository: "example-frontend",
+                commit: "9999999",
+              },
+            },
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    printed.length = 0;
+    await runDeployStackRelease({
+      cwd: project,
+      dryRun: false,
+      env: "staging",
+      release: "next.json",
+      builtSource,
+      previous,
+      previousSource: "source.json",
+    });
+
+    const preview = JSON.parse(printed.at(-1) as string) as {
+      changes: {
+        kind: string;
+        subject: string;
+        before: { commit: string | null } | null;
+        after: { commit: string | null } | null;
+      }[];
+    };
+    const repository = preview.changes.find((entry) => entry.kind === "repository");
+    assert.equal(repository?.subject, "example-frontend");
+    assert.equal(repository?.before?.commit, "9999999");
+    assert.equal(repository?.after?.commit, "2222222");
   });
 
   after(() => {

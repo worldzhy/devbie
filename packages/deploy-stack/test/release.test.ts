@@ -13,12 +13,15 @@ import {
   canonicalJson,
   computeReleaseId,
   previewRelease,
+  RELEASE_FACTS_SCHEMA_VERSION,
   RELEASE_MANIFEST_PATH,
   RELEASE_MEMBER_PATHS,
   validateDeclaration,
   verifyBundle,
+  type BuiltImage,
   type BundleMembers,
   type EnvironmentIdentity,
+  type PulledImage,
   type ReleaseBundle,
   type ReleaseFacts,
 } from "../src/index";
@@ -32,6 +35,32 @@ function pinned(repository: string, digit: string): string {
   return `${repository}@sha256:${digit.repeat(64)}`;
 }
 
+/** A built image: the reference plus the source repository and commit behind it (ADR-103 D4). */
+function built(repository: string, digit: string, commit = digit.repeat(7)): BuiltImage {
+  return { reference: pinned(repository, digit), repository, commit };
+}
+
+/** An upstream image: the digest CI resolved plus the version upstream publishes (ADR-103 D4). */
+function pulled(repository: string, digit: string, version: string | null): PulledImage {
+  return { reference: pinned(repository, digit), version };
+}
+
+/** Release facts with everything empty unless a test says otherwise. */
+function factsOf(
+  overrides: {
+    images?: Partial<ReleaseFacts["images"]>;
+    runtimeImages?: Partial<ReleaseFacts["images"]>;
+    migrations?: Partial<ReleaseFacts["migrations"]>;
+  } = {},
+): ReleaseFacts {
+  return {
+    schemaVersion: RELEASE_FACTS_SCHEMA_VERSION,
+    images: { built: {}, pulled: {}, ...overrides.images },
+    runtimeImages: { built: {}, pulled: {}, ...overrides.runtimeImages },
+    migrations: { postgres: [], clickhouse: [], ...overrides.migrations },
+  };
+}
+
 const staging: EnvironmentIdentity = {
   name: "staging",
   appName: "example",
@@ -41,19 +70,33 @@ const staging: EnvironmentIdentity = {
   approvalRequired: false,
 };
 
-const release: ReleaseFacts = {
+const release: ReleaseFacts = factsOf({
   images: {
-    built: {
-      backend: "ghcr.io/example/backend@sha256:1111111111111111111111111111111111111111111111111111111111111111",
-      frontend: "ghcr.io/example/frontend@sha256:2222222222222222222222222222222222222222222222222222222222222222",
-    },
+    built: { backend: built("ghcr.io/example/backend", "1"), frontend: built("ghcr.io/example/frontend", "2") },
     pulled: {
-      "caddy:2-alpine": "caddy@sha256:3333333333333333333333333333333333333333333333333333333333333333",
-      "postgres:16-alpine": "postgres@sha256:4444444444444444444444444444444444444444444444444444444444444444",
+      "caddy:2-alpine": pulled("caddy", "3", "2.10.0"),
+      "postgres:16-alpine": pulled("postgres", "4", "16.13"),
     },
   },
   migrations: { postgres: ["20261220_add_index", "20261219_init", "20261220_add_index"], clickhouse: [] },
-};
+});
+
+/** The same stack one release earlier: an older postgres, an older backend, one migration less. */
+const previousFacts: ReleaseFacts = factsOf({
+  images: {
+    built: { backend: built("ghcr.io/example/backend", "9"), frontend: built("ghcr.io/example/frontend", "2") },
+    pulled: { "caddy:2-alpine": pulled("caddy", "3", "2.9.0"), "postgres:16-alpine": pulled("postgres", "5", "15.7") },
+  },
+  migrations: { postgres: ["20261219_init"], clickhouse: [] },
+});
+
+/** The declaration that produced `previousFacts`: no `HOSTNAME` on the frontend, a shorter health probe. */
+const previousDeclaration = goldenDeclaration
+  .replace("      - HOSTNAME\n", "")
+  .replace(
+    "      interval: 30s\n      timeout: 5s\n      retries: 3\n      start_period: 20s",
+    "      interval: 15s\n      timeout: 5s\n      retries: 3\n      start_period: 20s",
+  );
 
 function validate(text = goldenDeclaration) {
   const result = validateDeclaration(text, goldenSchema);
@@ -67,6 +110,17 @@ function assemble(facts = release, text = goldenDeclaration, environment = stagi
   assert.equal(result.ok, true, JSON.stringify(result.ok ? {} : result.issues));
   if (!result.ok) throw new Error(JSON.stringify(result.issues));
   return result.bundle;
+}
+
+/** Preview a bundle against the declaration and facts it was assembled from (ADR-103 D1). */
+function preview(
+  next: ReleaseBundle,
+  facts: ReleaseFacts = release,
+  previous?: ReleaseBundle,
+  previousFacts?: ReleaseFacts,
+  declaration = goldenDeclaration,
+) {
+  return previewRelease(next, { declaration: validate(declaration), facts, previousFacts }, previous);
 }
 
 function member(bundle: ReleaseBundle, name: string): string {
@@ -141,10 +195,10 @@ describe("assembleRelease", () => {
 
   it("projects the runtime image refs into the manifest and the identity", () => {
     const declaration = `${goldenDeclaration}\nruntimeImages:\n  nuclei:\n    owner: host\n    image: { build: nuclei }\n`;
-    const facts: ReleaseFacts = {
+    const facts = factsOf({
       images: release.images,
-      runtimeImages: { built: { nuclei: pinned("registry/nuclei", "a") }, pulled: {} },
-    };
+      runtimeImages: { built: { nuclei: built("registry/nuclei", "a") } },
+    });
     const result = assembleRelease(validate(declaration), staging, facts);
     assert.equal(result.ok, true);
     if (!result.ok) return;
@@ -155,7 +209,7 @@ describe("assembleRelease", () => {
       `{\n  "nuclei": "${pinned("registry/nuclei", "a")}"\n}\n`,
     );
     // The digest is content: a package that does not pin it cannot assemble.
-    const unpinned = assembleRelease(validate(declaration), staging, { images: release.images });
+    const unpinned = assembleRelease(validate(declaration), staging, factsOf({ images: release.images }));
     assert.equal(unpinned.ok, false);
     if (unpinned.ok) return;
     assert.deepEqual(
@@ -201,7 +255,7 @@ describe("assembleRelease", () => {
   });
 
   it("fails instead of shipping a bundle that does not cover the declaration", () => {
-    const result = assembleRelease(validate(), staging, { images: { built: release.images.built, pulled: {} } });
+    const result = assembleRelease(validate(), staging, factsOf({ images: { built: release.images.built } }));
     assert.equal(result.ok, false);
     if (result.ok) return;
     assert.deepEqual(
@@ -231,85 +285,75 @@ describe("assembleRelease", () => {
 });
 
 describe("previewRelease", () => {
-  const previousRelease: ReleaseFacts = {
-    images: {
-      built: {
-        backend: "ghcr.io/example/backend@sha256:9999999999999999999999999999999999999999999999999999999999999999",
-        frontend: release.images.built.frontend,
-      },
-      pulled: release.images.pulled,
-    },
-    migrations: { postgres: ["20261219_init"], clickhouse: [] },
-  };
-
   it("reports the images, migrations and env keys a release changes", () => {
-    const previous = assemble(previousRelease, goldenDeclaration.replace("      - HOSTNAME\n", ""));
-    const preview = previewRelease(assemble(), previous);
+    const previous = assemble(previousFacts, previousDeclaration);
+    const result = preview(assemble(), release, previous, previousFacts);
 
-    assert.equal(preview.releaseId, assemble().releaseId);
-    const moved = {
-      from: previousRelease.images.built.backend,
-      to: release.images.built.backend,
-    };
-    assert.deepEqual(preview.images, [
+    assert.equal(result.releaseId, assemble().releaseId);
+    const moved = { from: previousFacts.images.built.backend.reference, to: release.images.built.backend.reference };
+    assert.deepEqual(result.images, [
       { service: "backend", ...moved },
       { service: "db-seed", ...moved },
+      { service: "postgres", from: pinned("postgres", "5"), to: pinned("postgres", "4") },
       { service: "postgres-migrate", ...moved },
     ]);
-    assert.deepEqual(preview.migrations.postgres, { added: ["20261220_add_index"], removed: [] });
-    assert.deepEqual(preview.env.added, ["HOSTNAME"]);
-    assert.deepEqual(preview.env.removed, []);
-    assert.deepEqual(preview.env.changed, []);
+    assert.deepEqual(result.migrations.postgres, { added: ["20261220_add_index"], removed: [] });
+    assert.deepEqual(result.env.added, ["HOSTNAME"]);
+    assert.deepEqual(result.env.removed, []);
+    assert.deepEqual(result.env.changed, []);
   });
 
   it("diffs the compose file into hunks", () => {
-    const preview = previewRelease(assemble(), assemble(previousRelease));
+    const result = preview(assemble(), release, assemble(previousFacts));
 
-    assert.match(preview.compose, /^--- a\/compose\.yml$/m);
-    assert.match(preview.compose, /^\+\+\+ b\/compose\.yml$/m);
-    assert.match(preview.compose, /^@@ -\d+,\d+ \+\d+,\d+ @@$/m);
-    assert.match(preview.compose, /^- {4}image: ghcr\.io\/example\/backend@sha256:9+$/m);
-    assert.match(preview.compose, /^\+ {4}image: ghcr\.io\/example\/backend@sha256:1+$/m);
-    assert.doesNotMatch(preview.compose, /caddy@sha256/, "an unchanged image stays out of the diff");
+    assert.match(result.compose, /^--- a\/compose\.yml$/m);
+    assert.match(result.compose, /^\+\+\+ b\/compose\.yml$/m);
+    assert.match(result.compose, /^@@ -\d+,\d+ \+\d+,\d+ @@$/m);
+    assert.match(result.compose, /^- {4}image: ghcr\.io\/example\/backend@sha256:9+$/m);
+    assert.match(result.compose, /^\+ {4}image: ghcr\.io\/example\/backend@sha256:1+$/m);
+    assert.doesNotMatch(result.compose, /caddy@sha256/, "an unchanged image stays out of the diff");
   });
 
   it("treats every image as new when there is no previous release", () => {
-    const preview = previewRelease(assemble());
+    const result = preview(assemble());
 
-    assert.match(preview.compose, /^--- \/dev\/null$/m);
+    assert.match(result.compose, /^--- \/dev\/null$/m);
     assert.equal(
-      preview.images.every((entry) => entry.from === null),
+      result.images.every((entry) => entry.from === null),
       true,
     );
-    assert.equal(preview.images.length, 6);
-    assert.deepEqual(preview.migrations.postgres, { added: ["20261219_init", "20261220_add_index"], removed: [] });
+    assert.equal(result.images.length, 6);
+    assert.deepEqual(result.migrations.postgres, { added: ["20261219_init", "20261220_add_index"], removed: [] });
   });
 
   it("reports nothing but the identity when a bundle is compared with itself", () => {
     const bundle = assemble();
-    const preview = previewRelease(bundle, bundle);
+    const result = preview(bundle, release, bundle, release);
 
-    assert.equal(preview.compose, "");
-    assert.deepEqual(preview.images, []);
-    assert.deepEqual(preview.runtimeImages, []);
-    assert.deepEqual(preview.migrations.postgres, { added: [], removed: [] });
-    assert.deepEqual(preview.env, { added: [], removed: [], changed: [] });
+    assert.equal(result.compose, "");
+    assert.deepEqual(result.images, []);
+    assert.deepEqual(result.runtimeImages, []);
+    assert.deepEqual(result.migrations.postgres, { added: [], removed: [] });
+    assert.deepEqual(result.env, { added: [], removed: [], changed: [] });
+    assert.deepEqual(result.changes, []);
+    assert.deepEqual(result.coverage, {
+      baseline: "previous-release",
+      codeRepositories: 2,
+      upstreamImages: 2,
+      datastores: 1,
+      envKeys: 10,
+      configFields: 19,
+    });
   });
 
   it("reports runtime images this release installs, moves or stops running", () => {
     const withEngines = (cells: string[]) => `${goldenDeclaration}\nruntimeImages:\n${cells.join("\n")}\n`;
     const previous = assemble(
-      {
+      factsOf({
         images: release.images,
-        runtimeImages: {
-          built: {},
-          pulled: {
-            "nuclei:3": pinned("nuclei", "3"),
-            "sqlmap:1": pinned("sqlmap", "1"),
-          },
-        },
+        runtimeImages: { pulled: { "nuclei:3": pulled("nuclei", "3", "3"), "sqlmap:1": pulled("sqlmap", "1", "1") } },
         migrations: release.migrations,
-      },
+      }),
       withEngines([
         "  sqlmap:",
         "    owner: host",
@@ -320,28 +364,144 @@ describe("previewRelease", () => {
       ]),
     );
     const next = assemble(
-      {
+      factsOf({
         images: release.images,
-        runtimeImages: { built: {}, pulled: { "nuclei:4": pinned("nuclei", "4") } },
+        runtimeImages: { pulled: { "nuclei:4": pulled("nuclei", "4", "4") } },
         migrations: release.migrations,
-      },
+      }),
       withEngines(["  nuclei:", "    owner: host", '    image: { pull: "nuclei:4" }']),
     );
 
-    assert.deepEqual(previewRelease(next, previous).runtimeImages, [
+    assert.deepEqual(preview(next, release, previous).runtimeImages, [
       { name: "nuclei", from: pinned("nuclei", "3"), to: pinned("nuclei", "4") },
       { name: "sqlmap", from: pinned("sqlmap", "1"), to: null },
     ]);
   });
 
   it("reports migrations the release no longer carries", () => {
-    const withExtra: ReleaseFacts = {
+    const withExtra = factsOf({
       images: release.images,
-      migrations: { postgres: [...(release.migrations?.postgres ?? []), "20261221_drop_index"], clickhouse: [] },
-    };
-    const preview = previewRelease(assemble(), assemble(withExtra));
+      migrations: { postgres: [...release.migrations.postgres, "20261221_drop_index"], clickhouse: [] },
+    });
+    const result = preview(assemble(), release, assemble(withExtra), withExtra);
 
-    assert.deepEqual(preview.migrations.postgres, { added: [], removed: ["20261221_drop_index"] });
+    assert.deepEqual(result.migrations.postgres, { added: [], removed: ["20261221_drop_index"] });
+  });
+});
+
+/** The change list of one release against the one before it, in the fixture's terms. */
+function moved() {
+  return preview(assemble(), release, assemble(previousFacts, previousDeclaration), previousFacts);
+}
+
+describe("releaseChanges", () => {
+  it("lists the five kinds in the order they are read (ADR-104 D6)", () => {
+    assert.deepEqual(
+      moved().changes.map((entry) => entry.kind),
+      ["migration", "image", "image", "repository", "env", "config"],
+    );
+  });
+
+  it("snapshots a migration as an addition, with the rows that apply it (ADR-104 D1)", () => {
+    const entry = moved().changes.find((change) => change.kind === "migration");
+    assert.deepEqual(entry, {
+      kind: "migration",
+      subject: "20261220_add_index",
+      before: null,
+      after: { engine: "postgres", services: ["backend", "postgres-migrate"] },
+    });
+  });
+
+  it("reports an upstream image whose version moved even when its digest did not (ADR-104 D2)", () => {
+    const entry = moved().changes.find((change) => change.kind === "image" && change.subject === "caddy");
+    assert.deepEqual(entry, {
+      kind: "image",
+      subject: "caddy",
+      before: { version: "2.9.0", digest: pinned("caddy", "3"), services: ["caddy"] },
+      after: { version: "2.10.0", digest: pinned("caddy", "3"), services: ["caddy"] },
+    });
+  });
+
+  it("carries both digests of an upstream image and the rows that pull it (ADR-104 D1)", () => {
+    const entry = moved().changes.find((change) => change.kind === "image" && change.subject === "postgres");
+    assert.deepEqual(entry?.before, { version: "15.7", digest: pinned("postgres", "5"), services: ["postgres"] });
+    assert.deepEqual(entry?.after, { version: "16.13", digest: pinned("postgres", "4"), services: ["postgres"] });
+  });
+
+  it("names the repository with the commit and every image it produced (ADR-104 D1)", () => {
+    const entry = moved().changes.find((change) => change.kind === "repository");
+    const readers = ["backend", "db-seed", "postgres-migrate"];
+    assert.deepEqual(entry, {
+      kind: "repository",
+      subject: "ghcr.io/example/backend",
+      before: {
+        commit: "9999999",
+        images: [{ name: "backend", digest: pinned("ghcr.io/example/backend", "9"), services: readers }],
+      },
+      after: {
+        commit: "1111111",
+        images: [{ name: "backend", digest: pinned("ghcr.io/example/backend", "1"), services: readers }],
+      },
+    });
+  });
+
+  it("shows an env key's readers on the side that has them (ADR-104 D1)", () => {
+    assert.deepEqual(
+      moved().changes.find((change) => change.kind === "env"),
+      {
+        kind: "env",
+        subject: "HOSTNAME",
+        before: null,
+        after: { readers: ["frontend"] },
+      },
+    );
+  });
+
+  it("carries a configuration field's old and new value (ADR-104 D1)", () => {
+    const entry = moved().changes.find((change) => change.kind === "config");
+    assert.equal(entry?.subject, "frontend");
+    if (entry?.kind !== "config") throw new Error("expected a config entry");
+    assert.equal(entry.before?.field, "healthcheck");
+    assert.equal(entry.after?.field, "healthcheck");
+    assert.equal(JSON.parse(entry.before?.value as string).interval, "15s");
+    assert.equal(JSON.parse(entry.after?.value as string).interval, "30s");
+  });
+
+  it("leaves the `before` side absent when the previous sidecar carried no facts (ADR-104 D4)", () => {
+    const result = preview(assemble(), release, assemble(previousFacts, previousDeclaration));
+    for (const entry of result.changes.filter((change) => change.kind === "image" || change.kind === "repository")) {
+      assert.equal(entry.before, null, "without facts the input cannot even be named");
+    }
+    assert.equal(result.coverage.baseline, "previous-release");
+  });
+
+  it("reports an addition as an addition when there is no previous release (ADR-104 D4)", () => {
+    const result = preview(assemble());
+    assert.equal(result.coverage.baseline, "none");
+    assert.equal(
+      result.changes.every((entry) => entry.before === null),
+      true,
+    );
+  });
+
+  it("keeps an unchanged identity whose content moved (ADR-104 D2)", () => {
+    const images = (backendDigest: string) => ({
+      ...release.images,
+      built: {
+        backend: built("ghcr.io/example/backend", backendDigest, "9999999"),
+        frontend: built("ghcr.io/example/frontend", "2", "2222222"),
+      },
+    });
+    const before = factsOf({ images: images("9"), migrations: release.migrations });
+    const after = factsOf({ images: images("1"), migrations: release.migrations });
+    const result = preview(assemble(after), after, assemble(before), before);
+
+    const entry = result.changes.find((change) => change.kind === "repository");
+    if (entry?.kind !== "repository" || entry.before === null || entry.after === null) {
+      throw new Error("expected a repository entry with both sides");
+    }
+    assert.equal(entry.before.commit, entry.after.commit, "the identity did not move");
+    assert.notEqual(entry.before.images[0].digest, entry.after.images[0].digest, "the content did");
   });
 });
 

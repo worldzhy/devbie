@@ -16,7 +16,25 @@ export {
   type StackRow,
   type ValidatedDeclaration,
 } from "./declaration";
-export { isActiveRow, type EnvironmentIdentity, type ReleaseFacts } from "./environment";
+export {
+  releaseChanges,
+  releaseCoverage,
+  type ChangeSide,
+  type DeploymentEngine,
+  type ReleaseChange,
+  type ReleaseChangeInput,
+  type ReleaseChangeKind,
+  type ReleaseCoverage,
+} from "./changes";
+export {
+  isActiveRow,
+  RELEASE_FACTS_SCHEMA_VERSION,
+  type BuiltImage,
+  type EnvironmentIdentity,
+  type ImageFacts,
+  type PulledImage,
+  type ReleaseFacts,
+} from "./environment";
 export {
   imageReferenceFromIndex,
   isImageReference,
@@ -41,6 +59,7 @@ export {
   type BundleMembers,
   type BundleMember,
   type MigrationChange,
+  type PreviewInput,
   type ReleaseBundle,
   type ReleaseManifest,
   type ReleasePreview,
