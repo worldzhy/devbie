@@ -248,7 +248,8 @@
 
 ## @devbie/newbie-mongo 的 mongoose 驱动 CVE（2026-12-19 入账）
 
-- [ ] **mongoose 7 → 9**：`npm audit --omit=dev --workspaces` 报 `mongodb`（`>=3.3.3 <7.8.0`）与 `mongoose`（`5.7.6 - 9.11.4`）两条 critical，属 SRV 校验缺陷（可把数据库流量重定向到域名外）。当前 `@devbie/newbie-mongo` 装 `mongoose@7.8.17`（`mongodb@5.9.2`）。发 `@devbie/newbie-cli@1.27.0` 时按"依赖 major 默认不做"豁免（宿主 `MONGO_URL` 是栈内直连、无 SRV），条目已登记在 `RELEASE_CHECKLIST.md`。修复动作：bump mongoose 到 >= 9.11.5 并核对 `@nestjs/mongoose@12` 支持范围（或评估改用原生 `mongodb` 驱动），落地后撤掉该豁免条目。
+- [x] **mongoose 7 → 9** — **done（2026-12-23，本地提交未推送）**：`@devbie/newbie-mongo` 依赖改为 `mongoose@^9.13.6` + `@nestjs/mongoose@^12.0.3`（`mongodb@7.9.1`，两条 critical 消失）；`MongoModelRegistry.getOrCreateModel` 去掉泛型 `connection.model<T>()` 调用（mongoose 9 的该重载会让 `tsc` 堆爆 4 GB，改为无泛型调用后窄化）。消费侧同步：newbie-modules `b6cd59b2` 把 frontend-monitor 迁到 mongoose 9 API（`Model.count` → `countDocuments`、`updateOne({multi:true})` → `updateMany`、`DeleteResult` 改从 mongoose 的 `mongo` 命名空间取、`cron-parser` 4→5 改 `CronExpressionParser.parse`、`newbie.module.json` 依赖改 `cron-parser: 5.x`），nightwatch-backend 用 `NEWBIE_MODULES_PATH` + `NEWBIE_MODULES_REF=HEAD` 重装并把宿主依赖升到 `cron-parser@^5.11.0`。`RELEASE_CHECKLIST.md` 的豁免条目已在同轮移除。**推送时序（未完成）**：先发 `@devbie/newbie-mongo@1.1.0`，再推 newbie-modules `dev`，最后把宿主的 `newbie-modules.json` pin 从本地 sha 改回 registry `origin/dev` 并推宿主——顺序颠倒会让宿主 `modules apply --check` 指向不存在的提交。
+- [ ] **mongoose 9 运行时回归**：`npm run build` / `lint` / 单测已过，但 mongo 侧（`countDocuments`、`updateMany`、`toObject` 展开、cron-parser 5 的 `prev()`）尚未在 `nightwatch` 本地栈上做接口级冒烟，下一次重启前后端时补做 pvuvip / site / resource 相关端点验证。
 
 ## 发布两段式（ADR-095）后续（2026-12-20 入账；2026-12-21 起以 ADR-098 为口径）
 
