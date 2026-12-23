@@ -119,7 +119,7 @@ apply job（environment: 输入值，需 required reviewers）→ 等待批准�
 
 - **release 半段端到端跑通**。从 `release.yml` 原样抽出「Build and push the images」「Assemble the release facts」「Assemble the bundle」三个 `run` 块，用一个只模拟 `docker buildx` 的桩（`build --push --metadata-file` 写摘要、`imagetools inspect` 回摘要）在容器里连跑：生成 `releaseId 404c5144…` 的 bundle（`Caddyfile` / `compose.yml` / `env.keys.json` / `members.json` / `release.json` / `runtime-images.json` 六件），变化清单 10 条、两行形态（`变化N（类）: 身份` + `动作：…`），`approvalRequired=true`、`coverage.baseline=none`。首跑暴露并修掉一处真实缺陷：`prisma/migrations` 不存在时 `for` 循环的退出码经 `pipefail` 毒化整个 facts 步骤（已改为 `find`/`ls` + `|| true` 的取数函数）。
 - **语法门**：`ci.yml` 新增的「Deploy driver syntax」步骤抽出 23 个 `run` 块全部通过 `bash -n`（`${{ … }}` 先替换为占位）。
-- **归属登记**：用工作区 `newbie-cli`（未发布）对 `newbie-starter` 跑 `template update --check --template-path .` → 「Ownership registry is complete for every template file」。仓库自带的 `npm run check:template` 仍红，因为已发布的 `@devbie/newbie-cli` 1.35.1 还不认识这两个文件——与 ADR-009 的框架改动节奏一致，CLI 发版后转绿。
+- **归属登记**：用工作区 `newbie-cli`（未发布）对 `newbie-starter` 跑 `template update --check --template-path .` → 「Ownership registry is complete for every template file」。仓库自带的 `npm run check:template` 当时仍红，因为已发布的 `@devbie/newbie-cli` 1.35.1 还不认识这两个文件；1.36.0 发布、模板锁到 1.36.0 后同一条命令转绿（证据见 `.trae/documents/references/dependency-compatibility.md`）。
 - **声明校验**：`npx newbie doctor` 0 error。
 - **模板自证过程中发现的既有缺陷**：`deploy/stack.yml` 声明了 `frontend`（`image: { build: frontend }`），而本仓库没有任何 frontend 源码，release facts 因此永远凑不齐该镜像。已删除该行——发布事实只钉「本仓库真的构建的东西」。
 - **未做**：真实 GHCR 推送与 S3/SSM 的 apply 全链路。它需要一套仓库变量（`APP_NAME`、`SITE_DOMAIN_*`、`ACME_EMAIL`、`AWS_REGION`、`SECRET_ID_*`、`AWS_CI_ROLE_ARN`）和一台已 `provision.sh` 过的实例，属宿主配置，不在本仓 CI 的能力范围内。
