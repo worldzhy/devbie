@@ -122,9 +122,29 @@ apply job（environment: 输入值，需 required reviewers）→ 等待批准�
 - **归属登记**：用工作区 `newbie-cli`（未发布）对 `newbie-starter` 跑 `template update --check --template-path .` → 「Ownership registry is complete for every template file」。仓库自带的 `npm run check:template` 当时仍红，因为已发布的 `@devbie/newbie-cli` 1.35.1 还不认识这两个文件；1.36.0 发布、模板锁到 1.36.0 后同一条命令转绿（证据见 `.trae/documents/references/dependency-compatibility.md`）。
 - **声明校验**：`npx newbie doctor` 0 error。
 - **模板自证过程中发现的既有缺陷**：`deploy/stack.yml` 声明了 `frontend`（`image: { build: frontend }`），而本仓库没有任何 frontend 源码，release facts 因此永远凑不齐该镜像。已删除该行——发布事实只钉「本仓库真的构建的东西」。
-- **未做**：真实 GHCR 推送与 S3/SSM 的 apply 全链路。它需要一套仓库变量（`APP_NAME`、`SITE_DOMAIN_*`、`ACME_EMAIL`、`AWS_REGION`、`SECRET_ID_*`、`AWS_CI_ROLE_ARN`）和一台已 `provision.sh` 过的实例，属宿主配置，不在本仓 CI 的能力范围内。
+2026-12-24 真实全链路自证（`newbie-starter` + 同一 AWS 账号里另建的一套临时资源，跑完已清理）：
+
+- **触发与结果**：`Deploy` dispatch（`ref=dev`、`environment=staging`）→ release job 1m54s 成功 → apply job 等批准，批准后 90s 内 `Success`。`releaseId affb93781503163710559bdc5f45890dbdb4bce7c423650a9490a1b834c73311`。
+- **归档**：bundle 六件落 `s3://<RELEASE_BUCKET>/releases/<id>/`（`Caddyfile` / `compose.yml` / `env.keys.json` / `members.json` / `release.json` / `runtime-images.json`），host-scripts 的 tar.gz 与 json 落 `host-scripts/<id>.*`，`/<app>/<env>/host-scripts` 与 `/<app>/<env>/release-id` 两条参数都写入。
+- **变化清单** 10 条（`caddy`、`postgres` 两个上游镜像、Newbie Starter 代码、7 个 env 键），首跑 `coverage.baseline=none`，两行形态在 job summary 里可读。
+- **宿主侧**：`/opt/<app>` 落地 `compose.yml`、`Caddyfile`、`env.keys.json`、`release.json` 与 `scripts/`；`events.jsonl` 记 `kind=apply`、`approval.by=worldzhy`、`approval.ref=<run url>`；`deployed.json` 记五个服务的容器与 digest 引用；日志出现 `readiness gate passed: backend caddy db-seed postgres postgres-migrate`，三个常驻容器 `Up (healthy)`，两个 one-shot 退出 0（模板没有 `prisma/migrations`，`prisma migrate deploy` 仍成功建出 `_prisma_migrations`）。
+- **目标收紧的现场验证**：同区同时存在带 `Environment=staging` 的另一套应用主机；双谓词 target 的探测命令只产生 **1 条** invocation（仅自证主机），单谓词时代会命中 2 台——AND 语义实测成立，`CommandInvocations[0]` 不再有歧义。
+- **清理**：空桶 → `delete-stack`（`DELETE_COMPLETE`）→ 删两条 SSM 参数 → `Project=bdrill-20261224` 的 tag sweep 无残余 → GitHub 仓库的 vars / secret / environment 全部归零；同区另一套应用的 prod/staging 主机全程未动（只读盘点）。一次性产物 `ghcr.io/worldzhy/newbie-starter/backend` 未删：删除需要 `delete:packages` scope，现有凭据都没有，按公开包留档。
+- **仍属宿主缺口（不是驱动缺陷）**：模板不发行 host 引导入口（没有 `deploy/aws/*`、没有 UserData），virgin host 上的 `/opt/<app>/scripts/deploy.sh` 与 `env.config.json` 必须由宿主自己落地——nightwatch 用它的 `bootstrap.sh`，本次用一次性 CFN + SSM 脚本补齐，两者等价。
+- **GHCR 默认通道的前提**：`GITHUB_TOKEN` 推的包从**公开仓库**继承 public 可见性，宿主的匿名 `docker compose pull` 才成立；私有仓库需要一个模板未发行的 registry 凭证路径（属 D4 的宿主替换项，`lib.sh` 的 `ecr_login` 对非 ECR 引用直接跳过）。
 
 `newbie create` 出来的新项目：分发路径是整树复制，两个 workflow 随模板落地；首次发布只需按文件头注释配好变量与环境，不需要改驱动。
+
+## 补记（2026-12-24）：apply 的目标必须带应用身份
+
+`apply` 半段用 `--targets Key=tag:Environment,Values=<env>` 选机器。这个谓词是 region 级、且不认识应用：同区第二个应用只要也打 `Environment=staging`，一次 `send-command` 就同时下发到两台。命中本身不写盘（对方机器上 `INSTALL_ROOT/scripts/deploy.sh` 不存在，脚本首行守卫即退出），但判定会坏——`list-command-invocations` 的 `CommandInvocations[0]` 没有排序保证，绿 run 可能取自别人的机器。
+
+- **决策**：目标改成两个 `--targets` 谓词的 AND —— `Environment=<env>` 与 `App=<APP_NAME>`；宿主的实例必须同时带这两个 tag。这是 D4「沿用框架通道」的收紧，没有新增通道。
+- **为什么不用现成的 `Name` / `Role` tag**：两者都是显示性命名（`Name=<app>-<env>`、`Role=<app>-<env>`），改一次机器名就换了一次发布目标；`App` 是专为"这台机器属于哪个应用"存在的谓词，语义与用途一致。
+- **为什么不是"一个 region 只跑一个应用"**：隔离度只差这一步——写状态的地方早已带 `APP_NAME`（`/<APP_NAME>/<env>/…`、`<APP_NAME>/<env>/env`、`<APP_NAME>-<env>-release-…`），唯独"选哪台机器"没带。补上这一维后，同区多应用共存不需要额外约定。
+- **影响面**：模板 `deploy.yml` 头部把"宿主侧两个 tag"写进首跑配置清单；部署角色的 `ssm:SendCommand` 条件应同步收窄到 `ssm:resourceTag/App`，否则 IAM 仍允许跨应用下发（模板不发 IAM，这条写在驱动注释里作为宿主要求）。`nightwatch` 不在本次范围（它的驱动、CFN、deployer 角色都自持，未采用模板驱动）；它若改用模板驱动，需在 `deploy/aws/environment.yml` 的实例上补 `App` tag，否则收紧后的 target 会打不到它的机器。
+- **残留窗口**：`nightwatch` 自己的 `Environment` 单谓词驱动仍在线上跑。它发命令时，同区任何带 `Environment=staging` 的机器（包括本次自证的临时主机）都会被命中——反向风险只能靠"该窗口内不跑 nightwatch 发布"来规避，或对 nightwatch 也做同样的收紧。
+- **取证**：2026-12-24 实测，同区并存另一台 `Environment=staging` 主机时，双谓词 target 的探测命令只产生 1 条 invocation；单谓词会命中 2 台。细节见下文取证节。
 
 ## 更新记录
 
@@ -132,3 +152,4 @@ apply job（environment: 输入值，需 required reviewers）→ 等待批准�
 - 2026-12-23 — 两处边界按"怎么简洁干净怎么选"拍板：审批走 `environment` 保护 + 同一次 run 内先出清单再等批准（D7，取代 nightwatch 的两次手动 dispatch），模板只发实现与一个入口两个文件（D8）。
 - 2026-12-23 — 采纳。落地前核对了两件与本文假设相关的事实：`newbie create` 是整树复制（`runCreate` → `fs.cp`，与 ownership 类别无关），所以新增两条 `TEMPLATE_FILES` 只是登记、不改分发；`deploy/scripts/lib.sh` 的 bundle/apply 通道已是 AWS，据此把 D4 拆成"镜像可换、通道沿用"两段。
 - 2026-12-23 — 采纳时登记 D2 体量目标与实际值的出入：实测 539 行（代码 417、注释与空行 122），目标是 ≤300 行。超出集中在 apply 半段与框架通道的必需步骤（宿主脚本归档与提升约 40 行、SSM 下发与等待约 45 行、身份由变量生成约 20 行）；再压下去就得删掉 ADR-101 D3 的脚本通道或 facts 里的 migrations，模板会从"能跑"退化成"能跑一半"。相对 nightwatch 的 1264 行仍是 -57%。
+- 2026-12-24 — 补记：`apply` 的 SSM target 从单谓词 `Environment` 收紧为 `Environment` + `App` 双谓词。起因是自证方案讨论中暴露的缺陷——单谓词按 region 选机器，同区第二个应用会被隔壁应用的发布命中，而判定只读 `CommandInvocations[0]`。
