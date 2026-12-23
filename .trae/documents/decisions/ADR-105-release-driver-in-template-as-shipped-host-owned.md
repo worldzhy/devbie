@@ -128,7 +128,7 @@ apply job（environment: 输入值，需 required reviewers）→ 等待批准�
 - **归档**：bundle 六件落 `s3://<RELEASE_BUCKET>/releases/<id>/`（`Caddyfile` / `compose.yml` / `env.keys.json` / `members.json` / `release.json` / `runtime-images.json`），host-scripts 的 tar.gz 与 json 落 `host-scripts/<id>.*`，`/<app>/<env>/host-scripts` 与 `/<app>/<env>/release-id` 两条参数都写入。
 - **变化清单** 10 条（`caddy`、`postgres` 两个上游镜像、Newbie Starter 代码、7 个 env 键），首跑 `coverage.baseline=none`，两行形态在 job summary 里可读。
 - **宿主侧**：`/opt/<app>` 落地 `compose.yml`、`Caddyfile`、`env.keys.json`、`release.json` 与 `scripts/`；`events.jsonl` 记 `kind=apply`、`approval.by=worldzhy`、`approval.ref=<run url>`；`deployed.json` 记五个服务的容器与 digest 引用；日志出现 `readiness gate passed: backend caddy db-seed postgres postgres-migrate`，三个常驻容器 `Up (healthy)`，两个 one-shot 退出 0（模板没有 `prisma/migrations`，`prisma migrate deploy` 仍成功建出 `_prisma_migrations`）。
-- **目标收紧的现场验证**：同区同时存在带 `Environment=staging` 的另一套应用主机；双谓词 target 的探测命令只产生 **1 条** invocation（仅自证主机），单谓词时代会命中 2 台——AND 语义实测成立，`CommandInvocations[0]` 不再有歧义。
+- **目标收紧的现场验证（结论已更正，见补记）**：同区同时存在带 `Environment=staging` 的另一套应用主机；当时写的双谓词 target 只产生 **1 条** invocation（仅自证主机），单谓词会命中 2 台。这个结果与"重复 `--targets` 只剩最后一个谓词"完全一致——那次自证主机是唯一带 `App` tag 的机器——因此它不构成 AND 语义的证据；AND 的正确写法在 2026-12-24 的补记里重新实测。
 - **清理**：空桶 → `delete-stack`（`DELETE_COMPLETE`）→ 删两条 SSM 参数 → `Project=bdrill-20261224` 的 tag sweep 无残余 → GitHub 仓库的 vars / secret / environment 全部归零；同区另一套应用的 prod/staging 主机全程未动（只读盘点）。一次性产物 `ghcr.io/worldzhy/newbie-starter/backend` 未删：删除需要 `delete:packages` scope，现有凭据都没有，按公开包留档。
 - **仍属宿主缺口（不是驱动缺陷）**：模板不发行 host 引导入口（没有 `deploy/aws/*`、没有 UserData），virgin host 上的 `/opt/<app>/scripts/deploy.sh` 与 `env.config.json` 必须由宿主自己落地——nightwatch 用它的 `bootstrap.sh`，本次用一次性 CFN + SSM 脚本补齐，两者等价。
 - **GHCR 默认通道的前提**：`GITHUB_TOKEN` 推的包从**公开仓库**继承 public 可见性，宿主的匿名 `docker compose pull` 才成立；私有仓库需要一个模板未发行的 registry 凭证路径（属 D4 的宿主替换项，`lib.sh` 的 `ecr_login` 对非 ECR 引用直接跳过）。
@@ -139,12 +139,13 @@ apply job（environment: 输入值，需 required reviewers）→ 等待批准�
 
 `apply` 半段用 `--targets Key=tag:Environment,Values=<env>` 选机器。这个谓词是 region 级、且不认识应用：同区第二个应用只要也打 `Environment=staging`，一次 `send-command` 就同时下发到两台。命中本身不写盘（对方机器上 `INSTALL_ROOT/scripts/deploy.sh` 不存在，脚本首行守卫即退出），但判定会坏——`list-command-invocations` 的 `CommandInvocations[0]` 没有排序保证，绿 run 可能取自别人的机器。
 
-- **决策**：目标改成两个 `--targets` 谓词的 AND —— `Environment=<env>` 与 `App=<APP_NAME>`；宿主的实例必须同时带这两个 tag。这是 D4「沿用框架通道」的收紧，没有新增通道。
+- **决策**：目标改成两个谓词的 AND —— `Environment=<env>` 与 `App=<APP_NAME>`，写在**同一个** `--targets` 后面（`--targets "Key=tag:Environment,Values=<env>" "Key=tag:App,Values=<APP_NAME>"`）；宿主的实例必须同时带这两个 tag。这是 D4「沿用框架通道」的收紧，没有新增通道。
+- **写法是真的有坑（2026-12-24 实测）**：`--targets A --targets B` 这种重复 flag 的写法**不是** AND。CLI 会把两次出现合并成**一个** target，同一个 key 后者覆盖前者，于是命令只按最后一个谓词下发——在本文的场景里等于把 `Environment` 过滤整个丢掉，一次 staging apply 会命中所有 `App=<APP_NAME>` 的机器（含生产）。同一组谓词用单 flag 双值或 JSON 数组下发时才是服务端的 AND。本文最初按重复 flag 写的版本和据此得出的"AND 语义成立"结论都是错的，已按实测更正。
 - **为什么不用现成的 `Name` / `Role` tag**：两者都是显示性命名（`Name=<app>-<env>`、`Role=<app>-<env>`），改一次机器名就换了一次发布目标；`App` 是专为"这台机器属于哪个应用"存在的谓词，语义与用途一致。
 - **为什么不是"一个 region 只跑一个应用"**：隔离度只差这一步——写状态的地方早已带 `APP_NAME`（`/<APP_NAME>/<env>/…`、`<APP_NAME>/<env>/env`、`<APP_NAME>-<env>-release-…`），唯独"选哪台机器"没带。补上这一维后，同区多应用共存不需要额外约定。
-- **影响面**：模板 `deploy.yml` 头部把"宿主侧两个 tag"写进首跑配置清单；部署角色的 `ssm:SendCommand` 条件应同步收窄到 `ssm:resourceTag/App`，否则 IAM 仍允许跨应用下发（模板不发 IAM，这条写在驱动注释里作为宿主要求）。`nightwatch` 不在本次范围（它的驱动、CFN、deployer 角色都自持，未采用模板驱动）；它若改用模板驱动，需在 `deploy/aws/environment.yml` 的实例上补 `App` tag，否则收紧后的 target 会打不到它的机器。
-- **残留窗口**：`nightwatch` 自己的 `Environment` 单谓词驱动仍在线上跑。它发命令时，同区任何带 `Environment=staging` 的机器（包括本次自证的临时主机）都会被命中——反向风险只能靠"该窗口内不跑 nightwatch 发布"来规避，或对 nightwatch 也做同样的收紧。
-- **取证**：2026-12-24 实测，同区并存另一台 `Environment=staging` 主机时，双谓词 target 的探测命令只产生 1 条 invocation；单谓词会命中 2 台。细节见下文取证节。
+- **影响面**：模板 `deploy.yml` 头部把"宿主侧两个 tag"写进首跑配置清单；部署角色的 `ssm:SendCommand` 条件应同步收窄到 `ssm:resourceTag/App`，否则 IAM 仍允许跨应用下发（模板不发 IAM，这条写在驱动注释里作为宿主要求）。`nightwatch` 自持驱动，本次同步收紧（`deploy/aws/environment.yml` 补 `App` tag、`shared.yml` 两个 deployer 角色的 `ssm:SendCommand` 条件补 `ssm:ResourceTag/App`、`release.yml` / `deploy-apply.yml` 三处 target 改双谓词）。
+- **残留窗口**：已关闭（2026-12-24 把 nightwatch 一并收紧）；此前它的 `Environment` 单谓词驱动发命令时，同区任何带 `Environment=staging` 的机器都会被命中。
+- **取证（更正后）**：2026-12-24 在同区两套 nightwatch 主机（`Environment=prod` / `staging`，都带 `App=nightwatch`）上实测三种写法——重复 flag 的 `staging + App=nightwatch` 命中 **2 台**（正是"只剩最后一个谓词"的表现）；单 flag 双值的 `staging + App=nightwatch` 命中 **1 台**（staging），`staging + App=not-nightwatch` 命中 **0 台**，`staging + Name=nightwatch-prod`（两个都不可能同时成立的组合）命中 **0 台**；JSON 数组写法结果与单 flag 双值一致。原自证（临时主机只有它带 `App` tag 时"双谓词只产生 1 条 invocation"）与"只剩最后一个谓词"完全一致，不能作为 AND 的证据，已从取证节移除该结论。
 
 ## 更新记录
 
@@ -153,3 +154,4 @@ apply job（environment: 输入值，需 required reviewers）→ 等待批准�
 - 2026-12-23 — 采纳。落地前核对了两件与本文假设相关的事实：`newbie create` 是整树复制（`runCreate` → `fs.cp`，与 ownership 类别无关），所以新增两条 `TEMPLATE_FILES` 只是登记、不改分发；`deploy/scripts/lib.sh` 的 bundle/apply 通道已是 AWS，据此把 D4 拆成"镜像可换、通道沿用"两段。
 - 2026-12-23 — 采纳时登记 D2 体量目标与实际值的出入：实测 539 行（代码 417、注释与空行 122），目标是 ≤300 行。超出集中在 apply 半段与框架通道的必需步骤（宿主脚本归档与提升约 40 行、SSM 下发与等待约 45 行、身份由变量生成约 20 行）；再压下去就得删掉 ADR-101 D3 的脚本通道或 facts 里的 migrations，模板会从"能跑"退化成"能跑一半"。相对 nightwatch 的 1264 行仍是 -57%。
 - 2026-12-24 — 补记：`apply` 的 SSM target 从单谓词 `Environment` 收紧为 `Environment` + `App` 双谓词。起因是自证方案讨论中暴露的缺陷——单谓词按 region 选机器，同区第二个应用会被隔壁应用的发布命中，而判定只读 `CommandInvocations[0]`。
+- 2026-12-24 — 更正：补记原先写的"两个 `--targets` 谓词的 AND"是错的。实测重复 flag 会被 CLI 合并成一个 target（后者的 key 覆盖前者），命令只剩最后一个谓词；AND 必须写在同一个 `--targets` 里（双值或 JSON 数组）。据此改了模板 `deploy.yml`、nightwatch 三处 target，并把上一版"AND 语义成立的现场验证"降级为"与最后谓词覆盖一致"。
