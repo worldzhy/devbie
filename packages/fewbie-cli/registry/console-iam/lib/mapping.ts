@@ -23,9 +23,7 @@ import type {
  * file only owns pure shape transforms. ADR-084.
  */
 
-// ---------------------------------------------------------------------------
-// Output: host row → module type
-// ---------------------------------------------------------------------------
+// Host row -> module type.
 
 export function fromUserRow(row: any): IamUser {
   return {
@@ -105,9 +103,7 @@ export function fromPermissionGroupDetailRow(row: any): IamPermissionGroupDetail
   };
 }
 
-// ---------------------------------------------------------------------------
-// Input: module type → host DTO payload
-// ---------------------------------------------------------------------------
+// Module type -> host DTO payload.
 
 export function toCreateUserInput(input: IamUserInput) {
   return {

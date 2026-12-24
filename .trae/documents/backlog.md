@@ -65,7 +65,7 @@
 
 - [x] `[2026-12-09]` **精简代码注释**：代码注释容易过时而误导 Agent；清理冗余或失效注释，仅保留解释非显然约束、设计原因与意图的注释。2026-12-24 全仓收口：devbie `6eb02333` + `a2741631`、newbie-starter `ceb3756`、fewbie-starter `bf38706` + `d7741e9`（含 `.fewbie/framework.json` 基线重生成）、nightwatch-backend `37e52b41`、nightwatch-frontend `71a7a708` + `bc47e45e`，registry 侧 newbie-modules `15229bf2`（中文注释英文化 + 装饰横幅收敛）与 fewbie-modules `ea2c2e2`，两侧重装后 `modules apply --check` / `modules update --check` 均绿；仅剩 newbie-modules 两处中文断言文案（非注释）未译。
 
-- [ ] `[2026-12-24 注释清理收尾]` **两处需 main 提升后才生效的尾巴**：① fewbie-starter `d7741e9` 的框架文件横幅改动只在 dev，nightwatch-frontend 要等 fewbie-starter dev→main 提升后跑 `fewbie template update` 才落地（模板基线与宿主现在仍一致，不是漂移）；② fewbie-modules `ea2c2e2` 的注释改动进入 main 后，须在 devbie 跑 `npm run registry:sync -w @devbie/fewbie-cli` 重生成 `packages/fewbie-cli/registry`，否则快照钉在旧 commit（现为 main 的 `b7ae5d6`，`check:registry-snapshot` 当前绿；从 dev 直接 sync 会被判 stale）。
+- [x] `[2026-12-24 注释清理收尾]` **两处需 main 提升后才生效的尾巴** — done：fewbie-starter PR #80（`58c19eb`）与 fewbie-modules PR #35（`21556cc`）已合并，nightwatch-frontend 跑 `fewbie template update` 落地（`63ebacdb`，`check:template` 绿），devbie 快照重生成到 `21556cc`（`check:registry-snapshot` 绿）。
 
 - （已完成）外部 registry 验证：`@devbie/fewbie-cli` 1.12.0 已发布，nwf 升级后 `modules apply/update/adapters --check` 全绿并挂进 CI（`1d5978c` + `8584cbc`）。crewbie 不在工作区，其 pin 升级仍由下文条目跟踪。
 

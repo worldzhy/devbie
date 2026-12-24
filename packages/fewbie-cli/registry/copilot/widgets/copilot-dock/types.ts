@@ -70,11 +70,9 @@ export interface CopilotLabels {
   queryTruncated: string;
 }
 
-// ---------------------------------------------------------------------------
 // Neutral agent event protocol (v1). This is the item's input contract; the
 // host adapts its transport (SSE, WebSocket, ...) to it. Structurally identical
 // to the backend protocol, so it is a serialization, not a second protocol.
-// ---------------------------------------------------------------------------
 
 export const COPILOT_PROTOCOL_VERSION = 1 as const;
 
