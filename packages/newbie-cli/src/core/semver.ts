@@ -10,7 +10,7 @@ export function parseSemverTag(tag: string): SemverTag | null {
   if (!match) return null;
 
   return {
-    tag: match[0].startsWith("v") ? match[0] : match[0],
+    tag: match[0],
     major: Number(match[1]),
     minor: Number(match[2]),
     patch: Number(match[3]),
