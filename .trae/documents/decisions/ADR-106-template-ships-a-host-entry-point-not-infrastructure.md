@@ -29,12 +29,25 @@ ADR-105 把发布驱动发进了模板，D3 要求"没有自证可跑的驱动�
 2. **身份在仓库里已经有一份，但它是另一份东西**：`deploy/environments/<env>/env.config.json` 是 CI 生成、供渲染用的环境身份（`appName` / `siteDomain` / `acmeEmail` / `approvalRequired` / `activeGroups`）；主机上那份是主机身份（`region` / `secretId` / `appName` / `environment` / `approvalRequired`）。同名不同物，不能互相套用。
 3. **主机身份的五个字段全都可以不看人**：`App` 与 `Environment` 两个 tag 已被 ADR-105 D9 强制；`secretId` 在模板里本来就是 `<app>/<env>/env` 这个形状（`deploy.yml` 头部注释与 README 都这么写）；`region` 在框架里早有 IMDS 兜底（`lib.sh` 的 `resolve_region`）；`approvalRequired` 只用于"收紧"，模板 CI 生成的渲染身份也恒为 `true`。
 
+## 这条线划在哪：形状归框架，取值归宿主
+
+"部署在 AWS 上"不是一个事实，而是三个不同归属的事实：
+
+- **通道**（SSM 参数、S3 前缀、环境密钥、指标、registry 取 token）归框架，写死 AWS 实现：它决定所有宿主同构、可升级；抽象成 provider 只会退回"每个宿主写一遍 adapter"。
+- **供给**（实例、IAM、安全组、DNS、证书、备份）归宿主：它编码组织策略（账号、网络、合规），模板给不出默认值。
+- **身份的形状**（`App` / `Environment` 两个 tag、`secretId` 约定）由框架定：它是"apply 选机器"与"主机认身份"的共用契约。
+- **身份的取值**（tag 打什么、IAM 授什么）归宿主：打 tag 与授 `ec2:DescribeTags` 都是供给动作。
+
+判据是三句问话：换一个宿主（同云）要改吗？要改 → 取值 → 宿主。换一个云要改吗？要改的是形状 → 框架必须把它做成具名替换点（ADR-105 D4 已把镜像仓库列为此类），不假装中立。漂移了要回流吗？通道漂移必须回流，供给漂移不必。
+
+不做云中立抽象的理由是成本曲线：没有第二个 provider 时，抽象只换来"每个宿主写一遍 adapter"，把 ADR-101 消灭掉的重复请回来。判据是**换云成本是否为常数**——改几张表算可替换，要改几十个调用点就只是假设。
+
 ## 候选方案
 
 | 方案 | 内容 | 结论 |
 | --- | --- | --- |
 | A 只写清单 | 在模板 README 写"手工把 scripts 与 env.config.json 落到位" | 不采纳：等于把 ADR-101 要消灭的人工步骤写成文档，且每个新宿主都要重新推导一次（自证时就推导了一次） |
-| B 模板发 AWS 参考实现 | 一份最小 CFN + UserData（不带 DNS/备份/告警） | 不采纳：模板目前零云厂商词汇，发 CFN 就把"实例怎么来"收进模板；而实例、IAM、DNS 是宿主决策，模板给不出默认值 |
+| B 模板发 AWS 参考实现 | 一份最小 CFN + UserData（不带 DNS/备份/告警） | 不采纳：模板目前不含任何**云资源创建**词汇，但通道调用是 AWS 写死的（SSM 参数、S3 前缀、环境密钥、ECR 取 token）。发 CFN 越的是另一条线——把"实例怎么来"收进模板；而实例、IAM、DNS 是宿主决策，模板给不出默认值（切法见下一节） |
 | C 模板发主机侧入口脚本，身份从调用方传参 | `install-host.sh <env> --app … --region … --secret-id …` | 不采纳为最终形态：参数一多，"UserData 末尾一行"就变成五行；身份写进 UserData 还会踩 `provision.sh` 已记下的坑——UserData 一改就换实例 |
 | D 模板发主机侧入口脚本，身份从实例 tag 来 | 发 `deploy/host/install-host.sh`：零参数，从 `App` / `Environment` tag 取身份，取回 host-scripts、校验哈希、落 `env.config.json`、`exec deploy.sh --apply` | **采纳** |
 | E apply 端自举 | apply 作业发现主机没有 `scripts/` 时，先从 backend 镜像 `docker cp` 出脚本经 SSM 装上去再 apply | 不采纳（保留为 D 的退化路径）：身份能从 tag 推之后这条路技术上可行，但它把写盘塞进"已批准的 apply"，违反 ADR-098 D3 的动词划分，且引导逻辑只在"主机缺脚本"时才触发，等于把它藏进发布路径 |
@@ -66,6 +79,8 @@ ADR-105 把发布驱动发进了模板，D3 要求"没有自证可跑的驱动�
 
 ### D2 `deploy/host/install-host.sh` 零参数，只做四步
 
+脚本由 apply 作业经 SSM 投递（D3），因此它运行时 `host-scripts` 参数必然已存在。
+
 1. 读身份（D1），自检（D4）；
 2. 读 `/<appName>/<environment>/host-scripts` 参数（ADR-101 D3 的形状：`{releaseId, s3Key, sha256}`），从 `s3://<RELEASE_BUCKET>/host-scripts/<releaseId>.tar.gz` 取回并校验 `sha256`（不符即拒绝）；
 3. 解包到 `$INSTALL_ROOT/scripts`，`chmod 0755`；`$INSTALL_ROOT/env.config.json` 缺席时按 D1 写一份；
@@ -79,15 +94,26 @@ ADR-105 把发布驱动发进了模板，D3 要求"没有自证可跑的驱动�
 - 不自己挑版本：`releaseId` 与脚本字节都来自发布角色写的那条参数，与 ADR-101 D3 的信任边界一致；
 - 不引入新通道：读的仍是 SSM 参数 + S3 前缀 + 环境密钥，与 `lib.sh` 的通道同源（ADR-105 D4）。
 
-### D3 模板仍不发 `deploy/aws/*`，三种触发方式共用零参数的脚本
+### D3 触发只有一个：apply 作业投递，阻塞用的守卫因此消失
 
-| 做法 | 场景 |
-| --- | --- |
-| UserData 末尾一行 `install-host.sh` | 宿主有自己的 CFN/Terraform（nightwatch 的做法） |
-| `aws ssm send-command --targets ...` 跑一次 | 主机已存在、SSM 可达 |
-| 登录主机手工跑一次 | 只有一台、且人已经在机器上 |
+不是"宿主在 apply 之前触发引导"，而是**apply 作业把引导脚本本身作为 SSM 载荷发下去**：
 
-三条是同一件事的三个触发方式，不是三套实现。零参数正是为了让第一行真的是一行。nightwatch 的 `bootstrap.sh` 与此等价（它把 1–4 直接内联在 UserData 里），不要求它改用本脚本。
+```
+ssm send-command --targets "Key=tag:Environment…" "Key=tag:App…" \
+  --parameters commands=file://deploy/host/install-host.sh
+```
+
+原因是时序而不是偏好：`host-scripts` 参数只在该作业内、批准之后才写（`deploy.yml` 的「Publish the approved bundle」步）。任何宿主侧触发者（UserData 开机、运维手工）都**早于**参数存在，virgin host 上必然读到空；而批准之后到 apply 之间没有人会再回头重跑一次。作业内投递是唯一"参数已存在"的时刻。
+
+这样 `no `__INSTALL_ROOT__/scripts/deploy.sh` on the host; apply a release with `--apply` support first` 这条守卫就没有存在必要了：它的作用被引导脚本接管——脚本在，就跑；脚本不在，就先装再跑。apply 期间写脚本也不是新类别：`deploy.sh` 每次 apply 都会用 `install_scripts_from_bundle` 刷新 `scripts/`，生成代际不匹配时还会用 `install_scripts_from_channel` 覆盖并 re-exec。
+
+三条手动路径退为**破窗**，不再承担首次落地：
+
+- `aws ssm send-command --parameters commands=file://…`——主机已存在、SSM 可达，但流水线不可用；
+- 登录主机 `scp` 后手工跑一次——只有一台、且人已经在机器上；
+- UserData 内联（宿主自己的 CFN/Terraform）——宿主希望机器起来即自愈。`provision.sh` 的既有判断是 UserData 一改就换实例，所以只放脚本字节、不放身份。
+
+零参数让"投递一次"就够，也让这三条不需要记参数。nightwatch 的 `bootstrap.sh` 与此等价（它把职责直接内联在 UserData 里），不要求它改用本脚本。
 
 ### D4 前置条件写在脚本里，不写在手册里
 
@@ -96,14 +122,15 @@ ADR-105 把发布驱动发进了模板，D3 要求"没有自证可跑的驱动�
 - 两个 tag 都能读到（缺时报"实例缺 `App` / `Environment` tag"，并指出 ADR-105 D9 为什么要求它们）；
 - 实例角色能 `ec2:DescribeTags`、读该 SSM 参数与该 S3 前缀（缺权限时报具体 action，不报"发布不存在"）；
 - `region` 能从 IMDS 解析；
+- `INSTALL_ROOT` 定为 `/opt/<appName>`（与 `deploy.yml` 的 `INSTALL_ROOT: /opt/${{ vars.APP_NAME }}` 同一约定；脚本独立运行，不继承 `lib.sh` 的推导）；
 - `docker` 存在（缺则提示先跑 `provision.sh`）；
 - `env.config.json` 已存在时，其 `environment` 必须等于 `Environment` tag（预写文件的宿主也要满足这条交叉校验）。
 
 ### D5 判据
 
-1. 一台带两个 tag 的实例 + 一个 releaseId，跑一次 `install-host.sh` 之后站点可服务；模板不再缺"第一半"。
+1. 一台带两个 tag 的 virgin 实例上，一次批准后的 apply 即可让站点可服务（引导在作业内投递）；模板不再缺"第一半"。
 2. 身份零输入：脚本不接受任何参数，`env.config.json` 的五个字段全部来自 tag / 约定 / IMDS / 常量。
-3. 脚本零基础设施词汇：不出现 CloudFormation / Terraform；读 tag 是读身份，不是建资源。
+3. 脚本零**资源创建**词汇：不出现 CloudFormation / Terraform；读 tag 是读身份，不是建资源。
 4. 重跑幂等：第二次运行不重写 `env.config.json`、不重复装脚本内容、apply 是重放。
 5. `host-scripts` 参数缺席、`releaseId` 不符或 `sha256` 不符时 fail-closed，报错指名原因（这是 ADR-101 D3 的 `host-generation` 在模板侧的唯一落点）。
 
@@ -127,7 +154,8 @@ ADR-105 把发布驱动发进了模板，D3 要求"没有自证可跑的驱动�
 
 ## 影响
 
-- **newbie-starter**：新增 `deploy/host/install-host.sh`；`README.md` 的"模板发什么"补一行，并把"操作者写 `env.config.json`"改为"引导脚本按 tag 写一次，宿主可预写覆盖"；`ci.yml` 的 driver syntax 步骤覆盖它（`bash -n`）。
+- **newbie-starter**：新增 `deploy/host/install-host.sh`；`deploy.yml` 把 `no __INSTALL_ROOT__/scripts/deploy.sh …` 那条守卫换成"投递引导脚本"（D3），两阶段审批与 SSM 目标谓词不变；`README.md` 的"模板发什么"补一行，并把"操作者写 `env.config.json`"改为"引导脚本按 tag 写一次，宿主可预写覆盖"；`ci.yml` 的 driver syntax 步骤覆盖它（`bash -n`）。
+- **宿主的 IAM**：实例角色补 `ec2:DescribeTags`（读身份），这是宿主侧的取值，模板不发 IAM（ADR-009）。
 - **框架文件的注释要同步**：`deploy/scripts/lib.sh` 头部把 `env.config.json` 描述为"written once by the operator"，`deploy/scripts/provision.sh` 的首启 runbook 也这么写——写入者变成引导脚本后，这两处必须改口，否则代码注释与事实相反。
 - **`@devbie/newbie-cli`**：`TEMPLATE_FILES` 增一条 `template-shipped-host-owned`（`deploy/host/install-host.sh`），需发版；`newbie create` 分发是整树复制，无需改分发逻辑（ADR-105 已核对）。
 - **nightwatch**：不受影响（它已有 `bootstrap.sh`；本 ADR 只把等价物补进模板）。
@@ -135,12 +163,14 @@ ADR-105 把发布驱动发进了模板，D3 要求"没有自证可跑的驱动�
 
 ## 待办（按序）
 
-1. 用户确认方案 D、"身份只从 tag 来"与"不发基础设施"的边界。
-2. `newbie-starter` 落地脚本、README 两处、`lib.sh` / `provision.sh` 的注释改口、`ci.yml` 语法门，`format:check` 与 `bash -n` 绿。
+1. 用户确认方案 D、"身份只从 tag 来"、"触发在 apply 作业内"与"不发基础设施"的边界。
+2. `newbie-starter` 落地脚本、`deploy.yml` 的守卫替换、README 两处、`lib.sh` / `provision.sh` 的注释改口、`ci.yml` 语法门，`format:check` 与 `bash -n` 绿。
 3. `@devbie/newbie-cli` 登记 ownership 并发版，模板锁到新版本，`check:template` 绿。
-4. 自证 D5 的五条：一次性实例 + `ssm send-command` 跑通一次，产物（`scripts/` 内容、`env.config.json`、`deployed.json`）与 2026-12-24 手工补齐的结果逐项等价；再验一次"预写文件不被覆盖"与"tag 与文件冲突时拒绝"；清理后把取证写进本 ADR。
+4. 自证 D5 的五条：virgin 实例上走一次真实批准后的 apply（不先手工铺脚本），产物（`scripts/` 内容、`env.config.json`、`deployed.json`）与 2026-12-24 手工补齐的结果逐项等价；再验一次"预写文件不被覆盖"与"tag 与文件冲突时拒绝"；清理后把取证写进本 ADR。
 
 ## 更新记录
 
 - 2026-12-24 — 起草。起因是 ADR-105 全链路自证的收尾：驱动自证跑通，但"主机上先有 `scripts/` 与 `env.config.json`"这一步是手工补的，属于模板缺口而不是驱动缺陷。
 - 2026-12-24 — 细化：身份改为只从实例 tag（`App` / `Environment`）来，脚本零参数；`secretId` 走既有约定、`region` 走 IMDS、`approvalRequired` 恒为 `true`。原稿写"输入 `<environment>`"，与"要写五个字段"对不上，这一版把输入收敛成一个真源，`env.config.json` 的存在本身成为唯一覆盖机制。
+- 2026-12-24 — 触发收敛：由"宿主在 apply 之前触发"改为"apply 作业把引导脚本作为 SSM 载荷投递"，`no scripts/deploy.sh` 的守卫随之删除。原稿的触发时序不成立——`host-scripts` 参数只在该作业内、批准之后才写，宿主侧的任何触发者都早于它，virgin host 的第一次 apply 必然失败。三条手动路径降为破窗。
+- 2026-12-24 — 补一节「这条线划在哪」：AWS 事实按"形状归框架、取值归宿主"切，修正原稿"模板零云厂商词汇"的错误说法（通道调用本来就写死 AWS，不中立的是**资源创建**）。
