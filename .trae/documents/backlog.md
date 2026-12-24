@@ -63,7 +63,7 @@
 
 ## 其他
 
-- [ ] `[2026-12-09]` **精简代码注释**：代码注释容易过时而误导 Agent；清理冗余或失效注释，仅保留解释非显然约束、设计原因与意图的注释。
+- [x] `[2026-12-09]` **精简代码注释**：代码注释容易过时而误导 Agent；清理冗余或失效注释，仅保留解释非显然约束、设计原因与意图的注释。2026-12-24 全仓收口：devbie `6eb02333`、newbie-starter `ceb3756`、fewbie-starter `bf38706`、nightwatch-backend `37e52b41`、nightwatch-frontend `71a7a708`，registry 侧 newbie-modules `15229bf2`（中文注释英文化 + 装饰横幅收敛）与 fewbie-modules `ea2c2e2`，两侧重装后 `modules apply --check` / `modules update --check` 均绿；仅剩 newbie-modules 两处中文断言文案（非注释）未译。
 
 - （已完成）外部 registry 验证：`@devbie/fewbie-cli` 1.12.0 已发布，nwf 升级后 `modules apply/update/adapters --check` 全绿并挂进 CI（`1d5978c` + `8584cbc`）。crewbie 不在工作区，其 pin 升级仍由下文条目跟踪。
 
