@@ -166,14 +166,45 @@ ssm send-command --targets "Key=tag:Environment…" "Key=tag:App…" \
 1. ~~用户确认方案 D、"身份只从 tag 来"、"触发在 apply 作业内"与"不发基础设施"的边界。~~（2026-12-24 已采纳）
 2. ~~`newbie-starter` 落地脚本、`deploy.yml` 的守卫替换、README 两处、`lib.sh` / `provision.sh` 的注释改口、`ci.yml` 语法门，`format:check` 与 `bash -n` 绿。~~（2026-12-24 完成，见「落地记录」）
 3. ~~`@devbie/newbie-cli` 登记 ownership 并发版，模板锁到新版本，`check:template` 绿。~~（2026-12-24 完成：CLI 1.37.0，受管文件 37 → 38）
-4. 自证 D5 的五条：virgin 实例上走一次真实批准后的 apply（不先手工铺脚本），产物（`scripts/` 内容、`env.config.json`、`deployed.json`）与 2026-12-24 手工补齐的结果逐项等价；再验一次"预写文件不被覆盖"与"tag 与文件冲突时拒绝"；清理后把取证写进本 ADR。
+4. ~~自证 D5 的五条：virgin 实例上走一次真实批准后的 apply（不先手工铺脚本），产物（`scripts/` 内容、`env.config.json`、`deployed.json`）与 2026-12-24 手工补齐的结果逐项等价；再验一次"预写文件不被覆盖"与"tag 与文件冲突时拒绝"；清理后把取证写进本 ADR。~~（2026-12-24 完成，见「取证」）
 
 ## 落地记录（2026-12-24）
 
 - **`newbie-starter`**：新增 `deploy/host/install-host.sh`（零参数、身份取 `App` / `Environment` tag、五条自检、`env.config.json` 缺席才写、`exec deploy.sh --apply`）；`deploy.yml` 删掉 `no __INSTALL_ROOT__/scripts/deploy.sh` 守卫，改为 `actions/checkout` + 把该脚本作为 SSM 载荷投递（两个审批变量以 `export` 前置，投递字节与仓库文件一致）；`README.md` 补「宿主入口」类目与一段引导说明；`lib.sh` / `provision.sh` 的 `env.config.json` 注释改口为"引导脚本写一次、宿主可预写"；`ci.yml` 增 `Host entry script syntax` 步骤（`deploy/host/*.sh` 与 `deploy/scripts/*.sh` 全部 `bash -n`）；`AGENTS.md` 框架块补一条宿主入口归属。
 - **`@devbie/newbie-cli` 1.37.0**：`TEMPLATE_FILES` 增 `deploy/host/install-host.sh`（`template-shipped-host-owned`），受管文件 37 → 38、host-owned 21 → 22，测试断言同步；干净重建后 277 测试全绿、`prettier --check` 与 `npm audit`（0 漏洞）通过后发布。newbie-starter 锁升 `^1.37.0`，`check:template` → `✓ Ownership registry is complete for every template file.`。
 - **验证证据**：starter 侧 `prettier --check .` 绿；`test:deploy` 四个用例全绿（新增 `registry-login.test.sh` 19 条断言）；CI 的 driver 语法门在本地产出 `24 run block(s) parse as bash`（1.36.0 时 23 个）。
-- **未完成**：自证（第 4 项）需要一台 virgin 实例与一次真实批准后的 apply，属一次性资源，按 ADR-105 的做法另起一轮并清理后补「取证」。
+- **补记（同日，随 ADR-107 自证）**：`install-host.sh` 的自检项从 ADR-107 初版的"半个键对"改为"`DOCKER_AUTH_CONFIG` 必须是 JSON 对象"（键对形态已在 ADR-107 补记中删除）。
+
+## 取证
+
+2026-12-24，真实全链路（临时 AWS 资源 + `newbie-starter` 的 staging environment，跑完已清理）。资源形状：CFN 栈 `bdrill-20261224`（VPC `10.99.0.0/16` + 公网子网 + no-inbound SG、AL2023 `t3.medium` 实例 `i-0e4090534f5a6a350`、tag `App=bdrill` + `Environment=staging`、实例角色 `bdrill-instance` 带 `AmazonSSMManagedInstanceCore` + `ec2:DescribeTags` + `ssm:GetParameter` on `/bdrill/staging/host-scripts` + `s3:GetObject` + `secretsmanager:GetSecretValue` + CloudWatch agent 三项）、S3 `bdrill-20261224-release`、密钥 `bdrill/staging/env`、CI 角色 `bdrill-ci`（OIDC `sub` = `repo:worldzhy/newbie-starter:environment:staging`）。
+
+**同批顺带闭合了 ADR-107**：仓库临时切 private、GHCR 包临时 Private，取证见该 ADR「取证」；下文的主机同时是 ADR-107 正路径的那台机器。
+
+- **virgin 状态（判据 1 的前提）**：主机只跑过模板的 `provision.sh`（从 S3 取到 `/opt/bdrill/scripts/provision.sh` 后执行），此后 `/opt/bdrill` 下只有 `data/` 与 `scripts/provision.sh`；`env.config.json` **ABSENT**、`scripts/deploy.sh` **ABSENT**，docker 已就绪。没有手工铺任何框架脚本。
+- **批准前什么都没发生**：run 的 apply job 停在 environment 门时，SSM 无任何 `/bdrill/*` 参数、S3 只有 `provision.sh`（`host-scripts/` 与 `releases/` 均未出现）。批准（`worldzhy` 在 UI 点 Approve）后 90 秒内 apply `Success`。
+- **一次真实批准后的 apply 即让站点可服务（判据 1）**：release `c1a7909b3cfde5adae5961359e0d892d09a768cf11ad02ced37256faae9bf3fb`（变化清单 10 项，`coverage.baseline=none`、`approvalRequired=true`）。主机侧按序出现：
+
+  ```
+  [install-host] installed host-scripts/c1a7909b….tar.gz at /opt/bdrill/scripts for release c1a7909b…
+  [install-host] wrote /opt/bdrill/env.config.json from tags App=bdrill Environment=staging
+  [install-host] handing over to /opt/bdrill/scripts/deploy.sh --apply c1a7909b…
+  readiness gate passed: backend caddy db-seed postgres postgres-migrate
+  ```
+
+  产物：`scripts/` 四件（`backup.sh` / `deploy.sh` / `lib.sh` / `provision.sh`）、`env.config.json`（`region=us-east-1`、`secretId=bdrill/staging/env`、`appName=bdrill`、`environment=staging`、`approvalRequired=true`）、`deployed.json`（五个服务的容器与 digest 引用）、`events.jsonl`（`kind=apply`、`approval.by=worldzhy`、`approval.ref=<run url>`）；三个常驻容器 `Up (healthy)`、两个 one-shot 退出 0、边缘对 `http://127.0.0.1/` 答 `308`。
+- **身份零输入（判据 2）**：投递的载荷只有两个 `export`（批准人与批准链接）+ 仓库里那份脚本原文，脚本自身零参数；`env.config.json` 五个字段全部来自 tag / 约定 / IMDS / 常量。
+- **零资源创建词汇（判据 3）**：`grep -inE 'cloudformation|terraform|create-stack|run-instances' deploy/host/install-host.sh` 无命中（185 行脚本）。
+- **重跑幂等（判据 4）**：同一份载荷再投一次 → `keeping the existing /opt/bdrill/env.config.json`；`env.config.json` 的 sha256 `5cddd34f…` 与 mtime `2026-12-24 06:08:10.770034905` 均未变；`scripts/*.sh` 四个 sha256 不变（同一 tarball 原地覆盖）；`deploy summary` 为 `kind=replay`、`recreated=[]`、`no service changes`。
+- **预写文件不被覆盖（判据 4 / D1 覆盖机制）**：宿主预写一份单行 `env.config.json`（含额外 `owner` 字段，sha256 `de409d9e…`）→ 重跑：`keeping the existing …`，该文件逐字节不变，apply 仍成功（读取方忽略未知字段）。
+- **tag 与文件冲突时拒绝（D4）**：把 `env.config.json` 预写成 `environment=production` → 重跑直接拒绝，且未装脚本、未 apply：
+
+  ```
+  ERROR: /opt/bdrill/env.config.json says environment 'production' but this instance is tagged Environment=staging; refusing to run a host with two identities (ADR-106 D4)
+  ```
+
+- **fail-closed 三例（判据 5）**：参数缺席 → `could not read /bdrill/staging/host-scripts … AWS said: ParameterNotFound`；`sha256` 不符 → `host-scripts/….tar.gz hashes to 6d977f0c…, but /bdrill/staging/host-scripts claims 000…0; refusing to run scripts nobody authorized (ADR-101 D3)`；把记录里的 `releaseId` 换成没有发布的 `aaaa…` → 脚本照装，`deploy.sh --apply aaaa…` 在拉 bundle 时 `could not fetch members.json of release aaaa… from s3://bdrill-20261224-release/releases/aaaa…/; the stack is untouched`。
+- **清理**：CFN 栈 `DELETE_COMPLETE`、空桶删除、密钥与两条 SSM 参数删除、`Project=bdrill-20261224` tag sweep 无残余、GitHub 侧 vars / secret / environment 归零、仓库可见性恢复 public；同区 nightwatch 的 prod / staging 主机全程未动。
 
 ## 更新记录
 
