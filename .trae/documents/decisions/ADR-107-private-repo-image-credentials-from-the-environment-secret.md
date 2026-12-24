@@ -1,8 +1,8 @@
 # ADR-107：私有仓库的镜像凭证走环境密钥，一条登录路径
 
-状态：起草（待用户确认）
+状态：已采纳
 日期：2026-12-24
-关联：ADR-105（发布驱动进模板；D4 定"镜像仓库是宿主替换项"，本文补的是它自证暴露的缺口之一）、ADR-101 D3（主机脚本经 `host-scripts` 分发）、ADR-012（镜像即分发通道）、ADR-099（运行期镜像也是发布内容）、ADR-106（模板发宿主引导入口、身份只取实例 tag；其「这条线划在哪」一节是本文归属判断的依据，起草中）
+关联：ADR-105（发布驱动进模板；D4 定"镜像仓库是宿主替换项"，本文补的是它自证暴露的缺口之一）、ADR-101 D3（主机脚本经 `host-scripts` 分发）、ADR-012（镜像即分发通道）、ADR-099（运行期镜像也是发布内容）、ADR-106（模板发宿主引导入口、身份只取实例 tag；其「这条线划在哪」一节是本文归属判断的依据）
 
 ## 背景
 
@@ -102,17 +102,29 @@ ADR-105 D4 把镜像仓库列为"宿主可自由替换的一层"，但"可替换
 - **nightwatch**：不受影响（ECR 路径不改）。
 - **`@devbie/deploy-stack`**：不动（镜像引用形状不变）。
 - **模板默认行为**：不改——公开仓库仍是零配置。
-- **ADR-106 若采纳**：`install-host.sh` 的自检项补一条"私有镜像需要凭证"。
+- **ADR-106（已采纳）**：`install-host.sh` 的自检项补一条"私有镜像需要凭证"。
 
 ## 待办（按序）
 
-1. 用户确认方案 B、键名（`REGISTRY_USERNAME` / `REGISTRY_TOKEN`）与 `DOCKER_AUTH_CONFIG` 逃生口。
-2. `newbie-starter` 落地 `registry_login`、调用点改名、README 一段；`test:deploy` 补两例（只给一个键时 fail-closed、公开镜像零登录）。
+1. ~~用户确认方案 B、键名（`REGISTRY_USERNAME` / `REGISTRY_TOKEN`）与 `DOCKER_AUTH_CONFIG` 逃生口。~~（2026-12-24 已采纳）
+2. ~~`newbie-starter` 落地 `registry_login`、调用点改名、README 一段；`test:deploy` 补两例（只给一个键时 fail-closed、公开镜像零登录）。~~（2026-12-24 完成，见「落地记录」）
 3. 自证 D5 的四条：私有仓库临时环境跑一次 `--apply`，取证写进本 ADR（含 `docker pull` 成功与缺键报错的原文），跑完清理。
-4. 按取证结果决定是否需要 `@devbie/newbie-cli` 发版（只改模板脚本内容则随模板锁版本即可）。
+4. 按取证结果决定是否需要 `@devbie/newbie-cli` 发版（只改模板脚本内容则随模板锁版本即可）。~~本次随 ADR-106 的 1.37.0 一并锁版，`lib.sh` 内容本身不改 CLI 行为。~~
+
+## 落地记录（2026-12-24）
+
+- **`lib.sh`**：`ecr_login` → `registry_login`，按引用分派（D1 五条顺序）：`*.dkr.ecr.*` 走实例角色（`ecr_login_registry`，行为不变）；其余 registry 先看 `DOCKER_AUTH_CONFIG`（写 `~/.docker/config.json`，600，一次运行一次写），否则用 `REGISTRY_USERNAME` / `REGISTRY_TOKEN` 登录；两个键都不在即匿名（公开包路径），只有一个则 fail-closed 并指名缺哪个。登录失败不再吞 stderr：本地已有该发布全部镜像时只告警（离线重放仍成立），否则 `die` 并指名 registry。另加 `registry_of_ref`（无 `.` / `:` / `localhost` 的首段按 Docker Hub）、`all_images_local`。
+- **`deploy.sh`**：调用点改为 `registry_login`；`$COMPOSE pull` 包进 `if !`，失败时先补一句"若是私有镜像，环境密钥缺 `REGISTRY_USERNAME` / `REGISTRY_TOKEN`"再 `die`（D2），失败路径仍走 `report_deploy_failure`。
+- **`deploy/host/install-host.sh`**：按本文「影响」补一条自检——两个键只出现一个时在下载脚本之前就拒绝（ADR-107 D5）。
+- **测试**：新增 `deploy/test/registry-login.test.sh`（19 条断言：公开零登录、半个凭证拒绝且不进 `docker login`、完整对登录、ECR 走实例角色、混合 registry 各登录一次、`DOCKER_AUTH_CONFIG` 压过凭证对并落 600 文件、登录失败在有/无本地镜像时的两种走向、`registry_of_ref` 三例），接进 `npm run test:deploy`。
+- **README**：补「Private images（ADR-107）」一段（两种凭证形态、PAT 形态与到期、半个对拒绝、为何不入 `deploy/stack.yml`）。
+- **验证**：`deploy/test` 四个套件全绿，`prettier --check .` 绿，`bash -n deploy/scripts/*.sh` 绿。
+- **未完成**：自证（第 3 项）需要私有仓库临时环境跑一次 `--apply`，随 ADR-106 的 virgin 实例自证一并执行。
 
 ## 更新记录
 
 - 2026-12-24 — 起草。起因是 ADR-105 自证暴露的前提：主机端匿名拉取只在"公开仓库 + 包继承 public"下成立，私有仓库没有任何凭证入口，而 `ecr_login` 对非 ECR 引用静默跳过。
 - 2026-12-24 — 收敛：凭证的落点从 `deploy/stack.yml` 的 env 行改为只读环境密钥（D3）。原稿把两个键登记进声明，但声明里的 env 行会被渲染成容器的 `environment`，等于把 registry 凭证交给业务容器；先例是 `RELEASE_BUCKET`——宿主机脚本 `secret_value` 直接读，不入声明、不入容器、不进缺键检查。代价（轮换不进变化清单）写进边界。
 - 2026-12-24 — 归属表述：`registry_login` 分派的是凭证形态（静态对 / 实例角色派生），不是厂商；`.dkr.ecr.` 是探测器，换云只改探测器。这条与 ADR-106「这条线划在哪」同源，写进 D1 与边界。
+- 2026-12-24 — 采纳。用户确认方案 B、键名 `REGISTRY_USERNAME` / `REGISTRY_TOKEN`、`DOCKER_AUTH_CONFIG` 逃生口，以及"两个键只由宿主机脚本从环境密钥读、不入 `stack.yml` 的 `env:` 行"。落地按「待办」第 2 项起执行。
+- 2026-12-24 — 落地（待办 2、4）：`registry_login` 分派与失败可见化、`deploy.sh` 调用点与拉取失败提示、README 段落、`registry-login.test.sh` 全部完成；CLI 随 ADR-106 的 1.37.0 锁版。自证（待办 3）未做，与 ADR-106 的 virgin 实例自证合并执行。

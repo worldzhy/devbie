@@ -64,7 +64,7 @@ export interface TemplateFile {
 }
 
 /**
- * Full ownership registry of the 37 tracked starter-template files
+ * Full ownership registry of the 38 tracked starter-template files
  * (package-lock.json is per-project by nature and excluded, see
  * TEMPLATE_SCAN_IGNORED_FILES).
  */
@@ -141,6 +141,11 @@ export const TEMPLATE_FILES: readonly TemplateFile[] = [
   // without a cross-repo release (D1/D5).
   { path: ".github/workflows/release.yml", ownership: "template-shipped-host-owned" },
   { path: ".github/workflows/deploy.yml", ownership: "template-shipped-host-owned" },
+  // The host entry point (ADR-106): shipped once, then owned by the host, which
+  // decides how to trigger it (the apply driver sends it as its SSM payload).
+  // It reads the identity from the instance tags and creates no infrastructure,
+  // so a host with its own bootstrap (user data) simply does not adopt it.
+  { path: "deploy/host/install-host.sh", ownership: "template-shipped-host-owned" },
   { path: ".github/pull_request_template.md", ownership: "template-shipped-host-owned" },
 ];
 

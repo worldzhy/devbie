@@ -1,6 +1,6 @@
 # ADR-106：模板发一份宿主引导入口，身份只有一个真源
 
-状态：起草（待用户确认）
+状态：已采纳
 日期：2026-12-24
 关联：ADR-105（发布驱动进模板；本文补的是它自证暴露的缺口之一，并沿用 D9 的两个实例 tag）、ADR-009（模板文件归属四类）、ADR-096（`deploy/stack.yml` 是唯一发布来源）、ADR-098（发布契约是身份）、ADR-101（空白主机 + 一个 releaseId 即可服务）
 
@@ -163,10 +163,17 @@ ssm send-command --targets "Key=tag:Environment…" "Key=tag:App…" \
 
 ## 待办（按序）
 
-1. 用户确认方案 D、"身份只从 tag 来"、"触发在 apply 作业内"与"不发基础设施"的边界。
-2. `newbie-starter` 落地脚本、`deploy.yml` 的守卫替换、README 两处、`lib.sh` / `provision.sh` 的注释改口、`ci.yml` 语法门，`format:check` 与 `bash -n` 绿。
-3. `@devbie/newbie-cli` 登记 ownership 并发版，模板锁到新版本，`check:template` 绿。
+1. ~~用户确认方案 D、"身份只从 tag 来"、"触发在 apply 作业内"与"不发基础设施"的边界。~~（2026-12-24 已采纳）
+2. ~~`newbie-starter` 落地脚本、`deploy.yml` 的守卫替换、README 两处、`lib.sh` / `provision.sh` 的注释改口、`ci.yml` 语法门，`format:check` 与 `bash -n` 绿。~~（2026-12-24 完成，见「落地记录」）
+3. ~~`@devbie/newbie-cli` 登记 ownership 并发版，模板锁到新版本，`check:template` 绿。~~（2026-12-24 完成：CLI 1.37.0，受管文件 37 → 38）
 4. 自证 D5 的五条：virgin 实例上走一次真实批准后的 apply（不先手工铺脚本），产物（`scripts/` 内容、`env.config.json`、`deployed.json`）与 2026-12-24 手工补齐的结果逐项等价；再验一次"预写文件不被覆盖"与"tag 与文件冲突时拒绝"；清理后把取证写进本 ADR。
+
+## 落地记录（2026-12-24）
+
+- **`newbie-starter`**：新增 `deploy/host/install-host.sh`（零参数、身份取 `App` / `Environment` tag、五条自检、`env.config.json` 缺席才写、`exec deploy.sh --apply`）；`deploy.yml` 删掉 `no __INSTALL_ROOT__/scripts/deploy.sh` 守卫，改为 `actions/checkout` + 把该脚本作为 SSM 载荷投递（两个审批变量以 `export` 前置，投递字节与仓库文件一致）；`README.md` 补「宿主入口」类目与一段引导说明；`lib.sh` / `provision.sh` 的 `env.config.json` 注释改口为"引导脚本写一次、宿主可预写"；`ci.yml` 增 `Host entry script syntax` 步骤（`deploy/host/*.sh` 与 `deploy/scripts/*.sh` 全部 `bash -n`）；`AGENTS.md` 框架块补一条宿主入口归属。
+- **`@devbie/newbie-cli` 1.37.0**：`TEMPLATE_FILES` 增 `deploy/host/install-host.sh`（`template-shipped-host-owned`），受管文件 37 → 38、host-owned 21 → 22，测试断言同步；干净重建后 277 测试全绿、`prettier --check` 与 `npm audit`（0 漏洞）通过后发布。newbie-starter 锁升 `^1.37.0`，`check:template` → `✓ Ownership registry is complete for every template file.`。
+- **验证证据**：starter 侧 `prettier --check .` 绿；`test:deploy` 四个用例全绿（新增 `registry-login.test.sh` 19 条断言）；CI 的 driver 语法门在本地产出 `24 run block(s) parse as bash`（1.36.0 时 23 个）。
+- **未完成**：自证（第 4 项）需要一台 virgin 实例与一次真实批准后的 apply，属一次性资源，按 ADR-105 的做法另起一轮并清理后补「取证」。
 
 ## 更新记录
 
@@ -174,3 +181,5 @@ ssm send-command --targets "Key=tag:Environment…" "Key=tag:App…" \
 - 2026-12-24 — 细化：身份改为只从实例 tag（`App` / `Environment`）来，脚本零参数；`secretId` 走既有约定、`region` 走 IMDS、`approvalRequired` 恒为 `true`。原稿写"输入 `<environment>`"，与"要写五个字段"对不上，这一版把输入收敛成一个真源，`env.config.json` 的存在本身成为唯一覆盖机制。
 - 2026-12-24 — 触发收敛：由"宿主在 apply 之前触发"改为"apply 作业把引导脚本作为 SSM 载荷投递"，`no scripts/deploy.sh` 的守卫随之删除。原稿的触发时序不成立——`host-scripts` 参数只在该作业内、批准之后才写，宿主侧的任何触发者都早于它，virgin host 的第一次 apply 必然失败。三条手动路径降为破窗。
 - 2026-12-24 — 补一节「这条线划在哪」：AWS 事实按"形状归框架、取值归宿主"切，修正原稿"模板零云厂商词汇"的错误说法（通道调用本来就写死 AWS，不中立的是**资源创建**）。
+- 2026-12-24 — 采纳。用户确认方案 D 与四条边界：身份只从实例 tag 来（零参数）、触发在 apply 作业内投递、不发任何基础设施、`env.config.json` 已存在即不重写。落地按「待办」第 2 项起执行。
+- 2026-12-24 — 落地（待办 2–3）：模板脚本、驱动守卫替换、README/注释/语法门全部完成，`@devbie/newbie-cli` 1.37.0 登记该文件并发布；细节与证据见「落地记录」。自证（待办 4）未做。
