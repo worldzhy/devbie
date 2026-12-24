@@ -63,7 +63,7 @@
 
 ## 其他
 
-- [x] `[2026-12-09]` **精简代码注释**：代码注释容易过时而误导 Agent；清理冗余或失效注释，仅保留解释非显然约束、设计原因与意图的注释。2026-12-24 全仓收口：devbie `6eb02333` + `a2741631`、newbie-starter `ceb3756`、fewbie-starter `bf38706` + `d7741e9`（含 `.fewbie/framework.json` 基线重生成）、nightwatch-backend `37e52b41`、nightwatch-frontend `71a7a708` + `bc47e45e`，registry 侧 newbie-modules `15229bf2`（中文注释英文化 + 装饰横幅收敛）与 fewbie-modules `ea2c2e2`，两侧重装后 `modules apply --check` / `modules update --check` 均绿；仅剩 newbie-modules 两处中文断言文案（非注释）未译。
+- [x] `[2026-12-09]` **精简代码注释**：代码注释容易过时而误导 Agent；清理冗余或失效注释，仅保留解释非显然约束、设计原因与意图的注释。2026-12-24 全仓收口：devbie `6eb02333` + `a2741631`、newbie-starter `ceb3756`、fewbie-starter `bf38706` + `d7741e9`（含 `.fewbie/framework.json` 基线重生成）、nightwatch-backend `37e52b41`、nightwatch-frontend `71a7a708` + `bc47e45e`，registry 侧 newbie-modules `15229bf2`（中文注释英文化 + 装饰横幅收敛）与 fewbie-modules `ea2c2e2`，两侧重装后 `modules apply --check` / `modules update --check` 均绿。尾巴已于 2026-12-24 收口：newbie-modules 两处中文断言文案英文化（`492deb12`），nightwatch-backend 经本地 registry（`NEWBIE_MODULES_PATH`）`modules update` 提升 pin 并重装配（`ff893b7b`，`apply --check` 绿、build 绿）；nightwatch-frontend 的 `next-env.d.ts` 取消跟踪（`b5d6f4f2`），与 `.gitignore` 既有忽略一致，`next dev` / `next build` 的路径切换不再产生脏改动。
 
 - [x] `[2026-12-24 注释清理收尾]` **两处需 main 提升后才生效的尾巴** — done：fewbie-starter PR #80（`58c19eb`）与 fewbie-modules PR #35（`21556cc`）已合并，nightwatch-frontend 跑 `fewbie template update` 落地（`63ebacdb`，`check:template` 绿），devbie 快照重生成到 `21556cc`（`check:registry-snapshot` 绿）。
 
