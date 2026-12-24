@@ -10,11 +10,8 @@ import { runDrift, DRIFT_EXIT_DRIFT } from "../src/commands/modules/drift";
 import { REGISTRY_CACHE_DIR_ENV, REGISTRY_PATH_ENV } from "../src/lib/registry";
 
 /**
- * ADR-078: `modules drift` is the pre-commit gate. It is offline-only, proves
- * the installed copy against the provenance lock, and signals drift with exit
- * code 2 (so the hook can distinguish drift from a tooling error). It must
- * never require a registry checkout or git: when the registry is unavailable
- * the lock-tampered step is skipped, not failed.
+ * ADR-078: `modules drift` is the offline pre-commit gate — exit code 2 means actionable
+ * drift, and an unavailable registry skips the lock-tampered proof instead of failing.
  */
 describe("modules drift: exit code contract (ADR-078)", () => {
   let project: string;
@@ -117,7 +114,6 @@ describe("modules drift: exit code contract (ADR-078)", () => {
     process.exitCode = 0;
     await runDrift({ cwd: project });
     assert.equal(process.exitCode, DRIFT_EXIT_DRIFT);
-    // restore: re-apply to bring the copy back
     await runApply({ cwd: project, yes: true, skipPrismaGenerate: true });
   });
 
@@ -126,7 +122,6 @@ describe("modules drift: exit code contract (ADR-078)", () => {
     process.exitCode = 0;
     await runDrift({ cwd: project });
     assert.equal(process.exitCode, DRIFT_EXIT_DRIFT);
-    // restore the lock
     await runApply({ cwd: project, yes: true, skipPrismaGenerate: true });
   });
 
@@ -145,7 +140,6 @@ describe("modules drift: exit code contract (ADR-078)", () => {
     await runDrift({ cwd: project });
     assert.equal(process.exitCode, DRIFT_EXIT_DRIFT, "copy-modified must be caught without a registry");
 
-    // restore file + env
     await fs.writeFile(
       path.join(project, "src/modules/alpha/alpha.module.ts"),
       "export class AlphaModule {}\n",

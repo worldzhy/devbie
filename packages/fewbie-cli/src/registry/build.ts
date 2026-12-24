@@ -9,10 +9,9 @@ const SHADCN_ITEM_SCHEMA = "https://ui.shadcn.com/r/registry-item.json";
 
 /**
  * Build the shadcn-compatible registry: each authored
- * registry/<name>/fewbie.module.json plus its file contents is emitted as a
- * self-contained <outputRoot>/<name>/fewbie.module.json (files carry inlined
- * content), so both `fewbie modules add` and `npx shadcn add <url>` install the
- * exact same source.
+ * registry/<name>/fewbie.module.json plus its file contents becomes a
+ * self-contained <outputRoot>/<name>/fewbie.module.json, so `fewbie modules add`
+ * and `npx shadcn add <url>` install the exact same source.
  */
 export async function buildRegistry(sourceRoot: string, outputRoot: string): Promise<string[]> {
   const entries = await fs.readdir(sourceRoot, { withFileTypes: true });

@@ -1,7 +1,4 @@
-/**
- * Minimal unified-diff generator (LCS-backed) for small text files.
- * No external dependencies; works on any Node version >= 20.
- */
+/** Minimal LCS-backed unified-diff generator for small text files. */
 
 type Op = { type: "same" | "del" | "add"; line: string };
 
@@ -45,7 +42,6 @@ interface Hunk {
   lines: HunkLine[];
 }
 
-/** Group changed regions into hunks with `context` unchanged lines around them. */
 function buildHunks(ops: Op[], context: number): Hunk[] {
   const changed = ops.map((op) => op.type !== "same");
 

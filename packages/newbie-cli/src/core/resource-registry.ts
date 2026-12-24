@@ -1,15 +1,11 @@
 /**
- * Datastore resources a host may declare (ADR-093 D1/D3).
+ * Datastore resources a host may declare (ADR-093 D1/D3, ADR-096 D1).
  *
- * A datastore is a resource, not a registry module: the host declares the
- * engines it runs in `newbie-modules.json` (`resources: ["redis", ...]`) and
- * gives each one a row in `deploy/stack.yml` (ADR-096 D1). This table is the
- * CLI's only knowledge about them — it says which npm package provides the
- * adapter, which NestJS module to import, which config block the adapter reads
- * and which env keys that block references. Nothing here defines a container.
- *
- * Adding an engine means adding a package plus one entry here; the rows stay a
- * host decision (ADR-093 D5).
+ * This table is the CLI's only knowledge about them: which npm package provides
+ * the adapter, which NestJS module to import, which config block the adapter
+ * reads and which env keys that block references. The container itself is a row
+ * in the host's `deploy/stack.yml`, never defined here. Adding an engine means
+ * adding a package plus one entry below.
  */
 
 import type { EnvDeclaration } from "./module-manifest";
@@ -78,7 +74,6 @@ export function isDatastoreResource(key: string): boolean {
   return key in DATASTORE_RESOURCES;
 }
 
-/** Resource keys of a declaration, keeping only the ones this CLI knows. */
 export function knownResources(keys: readonly string[] | undefined): DatastoreResource[] {
   return (keys ?? [])
     .filter((key) => isDatastoreResource(key))

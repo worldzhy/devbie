@@ -16,10 +16,8 @@ import {
 } from "../src/lib/registry";
 
 /**
- * R7-01: newbie-modules.json#registry.ref/url must actually govern resolution.
- * Before the fix the block was write-only metadata — the cache clone silently
- * followed the remote default branch (main), and local checkouts ignored the
- * declared ref entirely.
+ * R7-01: newbie-modules.json#registry.ref/url governs resolution — neither the cache
+ * clone's remote default branch nor a local checkout's own HEAD may override it.
  */
 
 const directories: string[] = [];

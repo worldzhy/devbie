@@ -4,10 +4,9 @@
 
 /**
  * The apits generator is consumed as a project dev dependency (not bundled
- * with the CLI) so users own the tool version and can rerun it manually.
- * The canonical artifact is `@devbie/apits` (merged into this monorepo by
- * ADR-015, bin also named `apits`); the legacy unscoped `apits-gen` line and
- * `open-api-typescript-request-generator` are no longer scaffolded.
+ * with the CLI) so users own the tool version and can rerun it manually. The
+ * canonical artifact is `@devbie/apits` (merged into this monorepo by ADR-015,
+ * bin also named `apits`).
  */
 export const GENERATOR_PACKAGE_NAME = "@devbie/apits";
 export const GENERATOR_PACKAGE_SPEC = "@devbie/apits@^1.2.1";

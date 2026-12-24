@@ -1,24 +1,12 @@
 /**
- * Pure parsing/normalisation of `newbie.module.json`, the per-module manifest
- * that replaced the legacy `.newbie/<key>.settings.json` bundle.
- *
- * The manifest lives at the root of every module directory, both inside the
- * newbie-modules registry and in the consuming project (`src/modules/<key>`).
- *
- * Schema (ADR-034):
- *   key / layer          — identity domain (2 keys)
- *   wiring               — functional: NestJS entry + Prisma fragment + CLI namespace
- *   requires             — functional: module deps + env + config + npm packages
- *   collector            — metadata: collector-protocol participation + peer SDK
- *   deprecated           — metadata: end-of-life notice
- *
- * Unknown top-level or nested fields fail loudly (strict whitelist, not
- * fail-open). Empty child objects are omitted so the JSON stays minimal.
+ * Pure parsing/normalisation of `newbie.module.json` (ADR-034), the manifest at
+ * the root of every module directory in both the registry and the consuming
+ * project. Unknown top-level or nested fields fail loudly; empty child objects
+ * are omitted so the JSON stays minimal.
  */
 
 import { DATASTORE_RESOURCES, unknownResources } from "./resource-registry";
 
-/** Architectural layer of a module. */
 const VALID_LAYERS = new Set(["datastore", "infrastructure", "capability", "feature"]);
 
 export interface EnvDescriptor {
@@ -30,7 +18,6 @@ export interface EnvDescriptor {
 
 export type EnvDeclaration = string | EnvDescriptor;
 
-/** Fields an object-form env declaration may carry (ADR-033). */
 const ENV_DECLARATION_FIELDS = ["type", "example", "description"] as const;
 
 export interface ModuleWiring {
@@ -55,7 +42,7 @@ export interface ModuleRequires {
   /**
    * Datastore resources this module needs (ADR-093 D3). A resource is not a
    * registry module: the host declares it in `newbie-modules.json` and the CLI
-   * wires the adapter package. A declared resource the host has not enabled is
+   * wires the adapter package; a declared resource the host has not enabled is
    * a doctor error, never a silent fallback.
    */
   resources?: string[];
@@ -88,18 +75,14 @@ export interface ModuleManifest {
   requires?: ModuleRequires;
   collector?: ModuleCollector;
   /**
-   * Deprecation notice. When declared (non-empty string), the module is at
-   * end-of-life: the interactive picker (`newbie modules`) hides it and
-   * `newbie modules add` refuses to install it into a project
-   * that does not already have it, and `newbie doctor` emits a notice for
-   * hosts where it is still enabled. Already-installed hosts keep working —
-   * deprecation gates new adoption, not existing deployments. The string is
-   * the reason / successor guidance surfaced in those messages.
+   * Deprecation notice; the string is the reason / successor guidance surfaced
+   * in messages. A declared value puts the module at end-of-life: the picker
+   * hides it, `newbie modules add` refuses it for projects that do not already
+   * have it, and `newbie doctor` flags hosts that still enable it. Deprecation
+   * gates new adoption, not existing deployments.
    */
   deprecated?: string;
 }
-
-// — Strict whitelists —
 
 const VALID_TOP_LEVEL = new Set<keyof ModuleManifest>([
   "key",
@@ -120,8 +103,6 @@ const VALID_REQUIRES_FIELDS = new Set<keyof ModuleRequires>([
   "dependencies",
   "devDependencies",
 ]);
-
-// — Guards —
 
 function assertTopLevelKeys(data: Record<string, unknown>, key: string): void {
   for (const field of Object.keys(data)) {
@@ -211,7 +192,6 @@ function normalizeResourceDependencies(raw: unknown, key: string): string[] | un
   return keys;
 }
 
-/** Validate and normalise the optional `requires.modules` declaration. */
 function normalizeModuleDependencies(raw: unknown, key: string): string[] | undefined {
   if (raw === undefined) return undefined;
   if (!Array.isArray(raw) || !raw.every((item) => typeof item === "string" && item.trim().length > 0)) {
@@ -221,13 +201,10 @@ function normalizeModuleDependencies(raw: unknown, key: string): string[] | unde
 }
 
 /**
- * Validate and normalise the optional `env` declaration map (ADR-033).
- *
- * Object declarations accept exactly `type`, `example` and `description`.
- * The pre-ADR-033 field name `default` is rejected loudly rather than
- * silently ignored: it read as a runtime fallback while it only ever seeded
- * `.env.example`, which is how a required production key ends up missing
- * from the secret.
+ * The pre-ADR-033 field name `default` is rejected loudly rather than silently
+ * ignored: it read as a runtime fallback while it only ever seeded
+ * `.env.example`, which is how a required production key ends up missing from
+ * the secret.
  */
 function normalizeEnvDeclarations(raw: unknown, key: string): Record<string, EnvDeclaration> | undefined {
   if (raw === undefined) return undefined;
@@ -444,7 +421,6 @@ export function normalizeModuleManifest(raw: unknown, expectedKey?: string): Mod
   }
   const data = raw as Record<string, unknown>;
 
-  // Strict whitelist: unknown top-level fields fail loudly.
   assertTopLevelKeys(data, data.key as string);
 
   if (typeof data.key !== "string" || data.key.length === 0) {
@@ -478,7 +454,6 @@ export function moduleImportLine(key: string, manifest: ModuleManifest): string 
   return `import {${manifest.wiring.className}} from './${key}/${manifest.wiring.file}';`;
 }
 
-/** Validate/sanitise user-supplied module keys against a known key set. */
 export function sanitizeModuleNames(names: string[], knownKeys: ReadonlySet<string>): string[] {
   const seen = new Set<string>();
   const result: string[] = [];

@@ -34,7 +34,7 @@ export interface ModulesUpdateOptions {
  * `conflict`: both moved — only `--force` may resolve it.
  * `unlocked`: a lockfile exists but has no baseline for this file, so
  * ownership cannot be proven; only `--force` may overwrite it (R83-13).
- * `legacy`: the project has no lockfile yet; 1.8 behavior applies.
+ * `legacy`: the project has no lockfile at all.
  */
 type DriftKind = "pristine" | "host-modified" | "conflict" | "unlocked" | "legacy";
 
@@ -292,7 +292,7 @@ function dependenciesDiffer(module: LoadedModule, lockfile: Lockfile): boolean {
  *
  * Only meaningful once the file content matches the registry: then the
  * installed bytes are unambiguous, so the baseline can be advanced to them.
- * A missing lockfile keeps the 1.8 behavior and has no baseline to advance.
+ * A missing lockfile has no baseline to advance.
  */
 function needsBaseline(lockfile: Lockfile | null, module: string, target: string, latest: string): boolean {
   if (lockfile === null) return false;

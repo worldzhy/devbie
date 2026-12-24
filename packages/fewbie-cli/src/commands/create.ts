@@ -46,7 +46,6 @@ export interface ResolvedTemplate {
   cleanup?: () => Promise<void>;
 }
 
-/** Resolve the basic template: explicit path -> git clone of fewbie-starter. */
 export async function resolveTemplate(
   options: Pick<CreateOptions, "templatePath" | "templateRef" | "cwd">,
 ): Promise<ResolvedTemplate> {
@@ -63,9 +62,9 @@ export async function resolveTemplate(
   const ref = options.templateRef;
   if (ref !== undefined) assertSafeRef(ref);
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), "fewbie-template-"));
-  // `git clone --branch` accepts only branches and tags, so a commit SHA in
-  // --template-ref failed. Clone the default branch shallow, then fetch the
-  // requested ref (branch, tag or reachable commit) and check it out (R82-11).
+  // `git clone --branch` accepts only branches and tags, so a commit SHA needs a
+  // shallow clone of the default branch followed by fetch and checkout of the
+  // requested ref (R82-11).
   await execCapture("git", ["clone", "--quiet", "--depth", "1", TEMPLATE_REPOSITORY_URL, temp]);
   if (ref) {
     await execCapture("git", ["-C", temp, "fetch", "--quiet", "--depth", "1", "origin", ref]);

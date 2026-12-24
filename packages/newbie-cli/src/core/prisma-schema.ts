@@ -1,9 +1,3 @@
-/**
- * Update the `schemas = [...]` array inside the prisma datasource block.
- * Non-module entries (e.g. "application") are preserved; module entries are
- * addressed by their PostgreSQL namespace name (`module/<key>`).
- */
-
 // Bounded to a single datasource block: `[^}]*` stops at the block's closing
 // brace, so a greedy scan cannot drift into a later block or comment that
 // happens to mention `schemas =`.
@@ -27,9 +21,8 @@ export function updateDatasourceSchemas(content: string, addedPaths: string[], r
 /**
  * Reconcile the `schemas = [...]` array to exactly the desired module
  * namespaces. Non-module entries (e.g. "application") are preserved; every
- * entry starting with "module/" is replaced by the supplied set. This makes
- * the datasource block convergent instead of diff-based, so orphan entries
- * left by out-of-band module removal are dropped.
+ * entry starting with "module/" is replaced by the supplied set, so orphans
+ * left by an out-of-band module removal are dropped.
  */
 export function reconcileDatasourceSchemas(content: string, moduleNamespaces: string[]): string {
   return content.replace(DATASOURCE_SCHEMAS_RE, (_whole, prefix: string, arrayLiteral: string) => {
@@ -46,7 +39,6 @@ export function reconcileDatasourceSchemas(content: string, moduleNamespaces: st
   });
 }
 
-/** Namespace name used inside the datasource schemas array for a module key. */
 export function moduleSchemaNamespace(key: string): string {
   return `module/${key}`;
 }
@@ -69,7 +61,7 @@ interface ModelBlock {
   fields: string[];
 }
 
-/** Index just past the closing quote of the string literal starting at `openIndex`. */
+/** Index of the closing quote of the literal opening at `openIndex`; -1 when unterminated. */
 function skipString(content: string, openIndex: number): number {
   for (let index = openIndex + 1; index < content.length; index += 1) {
     if (content[index] === "\\") {
@@ -81,7 +73,7 @@ function skipString(content: string, openIndex: number): number {
   return -1;
 }
 
-/** Index of the `}` matching the `{` at `openIndex`; -1 when unbalanced. */
+/** Index of the `}` matching the `{` at `openIndex`; comments and strings are skipped, -1 when unbalanced. */
 function findClosingBrace(content: string, openIndex: number): number {
   let depth = 0;
   for (let index = openIndex; index < content.length; index += 1) {
@@ -121,7 +113,6 @@ function readFieldNames(body: string): string[] {
   return names;
 }
 
-/** Index the `model` blocks of a schema fragment by model name. */
 function readModelBlocks(content: string): Map<string, ModelBlock> {
   const blocks = new Map<string, ModelBlock>();
   MODEL_HEADER_RE.lastIndex = 0;

@@ -27,9 +27,8 @@ export const NEST_CLI_JSON = "nest-cli.json";
 export const PACKAGE_JSON_PATH = "package.json";
 
 /**
- * Retired module-layer compose file (ADR-008 D1, superseded by ADR-093): no
- * longer rendered, only removed when a project still carries the generated
- * copy. Datastore services are rows of the declaration below (ADR-096 D1).
+ * Retired compose file (ADR-008 D1, superseded by ADR-093): only removed when a project still carries
+ * the generated copy. Datastore services are rows of the declaration below (ADR-096 D1).
  */
 export const DEPLOY_COMPOSE_MODULES = "deploy/compose.modules.yml";
 
@@ -42,7 +41,6 @@ export const DEPLOY_STACK_SCHEMA = "deploy/stack.schema.json";
 /** Environment identities: domain, approval requirement, activation groups (ADR-091, ADR-096 D2). */
 export const DEPLOY_ENVIRONMENTS = "deploy/environments";
 
-/** Layout of the newbie-modules registry monorepo. */
 export const REGISTRY_MODULES_DIR = "packages/modules";
 
 /** env-tool config: new preferred location first, legacy location as fallback. */

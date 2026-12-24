@@ -42,8 +42,8 @@ export async function isRegistryRoot(candidate: string): Promise<boolean> {
 
 /**
  * Module directory inside a registry checkout. `packages/modules` wins; a flat
- * checkout (modules at its root) stays supported for older registries and for
- * the CLI's own built-in snapshot. Null when neither shape holds.
+ * checkout (modules at its root) stays supported for the CLI's own built-in
+ * snapshot. Null when neither shape holds.
  */
 export async function locateModulesDir(checkout: string): Promise<string | null> {
   const container = path.join(checkout, REGISTRY_MODULES_DIR);
@@ -119,8 +119,8 @@ async function withCacheLock<T>(cacheDir: string, run: () => Promise<T>): Promis
 /**
  * Freeze the checked-out modules of one commit so reads cannot race a concurrent
  * fetch/checkout of the shared cache (R83-14). A snapshot is materialized once
- * per commit and never rewritten; `unknown` commits (git unavailable) keep the
- * old behavior because there is no stable name to key on.
+ * per commit and never rewritten; `unknown` commits (git unavailable) are read in
+ * place because there is no stable name to key on.
  */
 async function materializeSnapshot(cacheDir: string, modulesDir: string, commit: string): Promise<string> {
   if (commit === "unknown") return modulesDir;
@@ -229,7 +229,6 @@ export interface RegistryContext {
   commit: string;
 }
 
-/** Resolve the registry root and the commit its files came from. */
 export async function resolveRegistryContext(projectRoot?: string): Promise<RegistryContext> {
   return resolveRegistry(projectRoot);
 }

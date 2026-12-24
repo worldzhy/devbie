@@ -7,9 +7,8 @@ import type { DatastoreResource } from "../core/resource-registry";
 import { readInstalledManifest } from "./module-install";
 
 /**
- * Collect missing .env variables per installed module and per declared
- * datastore resource.
- * Returns a map key -> missing keys. Empty map means everything is set.
+ * Missing .env keys per installed module key and per declared datastore
+ * resource; an empty map means everything is set.
  */
 export async function collectMissingEnv(
   cwd: string,

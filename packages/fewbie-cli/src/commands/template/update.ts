@@ -199,9 +199,9 @@ function assertTemplateOwnershipUnambiguous(): void {
 
 /**
  * The framework baseline the project last received (ADR-056 D3). Undefined for
- * a pre-manifest host: conflict detection had no baseline to compare against,
- * so `planTemplateUpdate` keeps the legacy upgrade behavior for that run; the
- * manifest shipped by this update takes effect from the next one.
+ * a pre-manifest host: there is no baseline to compare against, so
+ * `planTemplateUpdate` cannot detect conflicts on that run; the manifest shipped
+ * by this update takes effect from the next one.
  */
 async function readProjectBaseline(projectRoot: string): Promise<Record<string, string> | undefined> {
   const raw = await readTextIfExists(path.join(projectRoot, FRAMEWORK_MANIFEST_PATH));

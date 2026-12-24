@@ -1,5 +1,3 @@
-/** Semantic version tag helpers (vMAJOR.MINOR.PATCH). */
-
 export interface SemverTag {
   tag: string;
   major: number;
@@ -26,7 +24,6 @@ export function compareSemverTags(a: SemverTag, b: SemverTag): number {
   return a.patch - b.patch;
 }
 
-/** Pick the highest semver tag from an arbitrary list of tags. */
 export function pickLatestSemverTag(tags: string[]): string | null {
   const parsed = tags.map((tag) => parseSemverTag(tag)).filter((tag): tag is SemverTag => tag !== null);
   if (parsed.length === 0) return null;

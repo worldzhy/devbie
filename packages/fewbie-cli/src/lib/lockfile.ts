@@ -6,10 +6,9 @@ import { CliError } from "@devbie/cli-kit";
 /**
  * Module lockfile (ADR-057 D4).
  *
- * `fewbie.json` is hand-written intent; this file is machine-owned state. It
- * records the registry revision each module was installed from and the hash of
- * every installed file, which is what makes the three-way drift classification
- * possible after the registry moves.
+ * `fewbie.json` is hand-written intent; this file is machine-owned state: the
+ * registry revision each module came from and the hash of every installed file,
+ * which is what makes the three-way drift classification possible.
  */
 
 export const LOCKFILE = "fewbie.lock.json";
@@ -32,8 +31,7 @@ export interface LockfileModule {
   /**
    * npm packages the module declared in `fewbie.module.json: dependencies`
    * (ADR-079 D5). The host lint reads them to allow a module to import the
-   * packages it ships against; absent on lockfiles written before the field
-   * existed, which reads as "declared nothing".
+   * packages it ships against; absent means "declared nothing".
    */
   dependencies?: string[];
   /** Project-relative target -> `sha256-<hex>` of the installed bytes. */
@@ -46,7 +44,7 @@ export interface Lockfile {
   modules: Record<string, LockfileModule>;
 }
 
-/** Parsed lockfile, or null when the project has none (1.8 installs). */
+/** Parsed lockfile, or null when the project has none. */
 export async function readLockfile(projectRoot: string): Promise<Lockfile | null> {
   const target = path.join(projectRoot, LOCKFILE);
   let raw: string;
@@ -93,7 +91,7 @@ export async function readLockfile(projectRoot: string): Promise<Lockfile | null
     if (record.files === null || typeof record.files !== "object" || Array.isArray(record.files)) {
       throw new CliError(`${LOCKFILE}: modules.${name}.files must be a target -> hash object.`);
     }
-    // Optional: lockfiles written before ADR-079 have no dependencies field.
+    // Optional field (ADR-079), so an older lockfile without it stays readable.
     if (record.dependencies !== undefined) {
       if (!Array.isArray(record.dependencies) || record.dependencies.some((entry) => typeof entry !== "string")) {
         throw new CliError(`${LOCKFILE}: modules.${name}.dependencies must be an array of package names.`);
@@ -113,8 +111,7 @@ export async function readLockfile(projectRoot: string): Promise<Lockfile | null
  *
  * The host ESLint reads it to allow a module to import the npm packages it
  * declared, so it must mirror the manifest rather than the installed tree.
- * Omitted when the module declares nothing, which keeps the entry shape of
- * modules written before the field existed.
+ * Omitted when the module declares nothing.
  */
 export function declaredDependencies(dependencies: string[] | undefined): { dependencies?: string[] } {
   return dependencies && dependencies.length > 0 ? { dependencies: [...dependencies] } : {};

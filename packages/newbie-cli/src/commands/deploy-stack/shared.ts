@@ -33,7 +33,6 @@ export async function readJson<T>(cwd: string, relative: string): Promise<T> {
   }
 }
 
-/** Read the declaration and the column schema it is checked against. */
 export async function readSources(cwd: string): Promise<DeployStackSources> {
   return {
     declaration: await readText(cwd, DEPLOY_STACK),

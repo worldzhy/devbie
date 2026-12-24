@@ -1,12 +1,8 @@
 /**
- * Minimal unified diff generator (LCS-based line diff).
- *
- * Produces git-style unified diff output without external dependencies.
- * Only handles whole-line additions/deletions; inline hunk highlighting is
- * not needed for registry file updates.
+ * Git-style unified diff with no external dependency: whole-line additions and
+ * deletions only, since inline hunk highlighting is irrelevant to file updates.
  */
 
-/** Compute the longest common subsequence of two string arrays. */
 function lcs(a: string[], b: string[]): number[][] {
   const m = a.length;
   const n = b.length;
@@ -31,12 +27,11 @@ interface DiffLine {
  */
 const MAX_LCS_CELLS = 1_000_000;
 
-/** Coarse fallback: every old line removed, every new line added. */
+/** Coarse fallback used past the cell cap: every old line removed, every new line added. */
 function coarseDiff(a: string[], b: string[]): DiffLine[] {
   return [...a.map((text): DiffLine => ({ type: "-", text })), ...b.map((text): DiffLine => ({ type: "+", text }))];
 }
 
-/** Backtrack through the LCS table to produce the edit script. */
 function backtrack(dp: number[][], a: string[], b: string[]): DiffLine[] {
   const result: DiffLine[] = [];
   let i = a.length;
@@ -58,13 +53,7 @@ function backtrack(dp: number[][], a: string[], b: string[]): DiffLine[] {
 }
 
 /**
- * Generate a unified diff between two strings.
- *
- * @param oldContent Original content.
- * @param newContent New content.
- * @param oldLabel Label for the old file (e.g. "a/src/lib/api-client.ts").
- * @param newLabel Label for the new file (e.g. "b/src/lib/api-client.ts").
- * @returns Unified diff string, or empty string when contents are identical.
+ * Unified diff of two strings, or an empty string when their lines are identical.
  */
 export function unifiedDiff(oldContent: string, newContent: string, oldLabel: string, newLabel: string): string {
   const a = oldContent.split("\n");
@@ -121,14 +110,12 @@ export function unifiedDiff(oldContent: string, newContent: string, oldLabel: st
   return out.join("\n") + "\n";
 }
 
-/** Count non-"+" lines up to index `idx` (old-file line offset). */
 function oldLineNumber(lines: DiffLine[], idx: number): number {
   let n = 0;
   for (let i = 0; i < idx; i++) if (lines[i].type !== "+") n++;
   return n;
 }
 
-/** Count non-"-" lines up to index `idx` (new-file line offset). */
 function newLineNumber(lines: DiffLine[], idx: number): number {
   let n = 0;
   for (let i = 0; i < idx; i++) if (lines[i].type !== "-") n++;

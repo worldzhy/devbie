@@ -1,6 +1,5 @@
 import { CliError } from "@devbie/cli-kit";
 
-/** Whether the process can prompt the user. */
 export function isInteractive(): boolean {
   return Boolean(process.stdin.isTTY && process.stdout.isTTY);
 }

@@ -16,7 +16,6 @@ export interface DriftReport {
   removed: string[];
   /** Present on both sides with different content. */
   changed: string[];
-  /** True when the three lists are all empty. */
   clean: boolean;
 }
 
@@ -47,7 +46,6 @@ export function diffSnapshots(local: FileSnapshot, pristine: FileSnapshot): Drif
   };
 }
 
-/** Stable identifier list of the files a drift report touches. */
 export function driftPatchIds(report: DriftReport): string[] {
   return [...report.added, ...report.changed, ...report.removed].sort();
 }

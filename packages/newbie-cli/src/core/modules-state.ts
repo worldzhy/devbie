@@ -24,9 +24,9 @@ export function diffModuleKeys(current: string[], next: string[]): EnabledDiff {
 }
 
 /**
- * Produce the next state after changing the enabled module list. A record is
- * only its key; provenance is written to `newbie-modules.lock.json` by the
- * assemble step (ADR-041), so retained and new keys look the same.
+ * A record is only its key: provenance is written to
+ * `newbie-modules.lock.json` by the assemble step (ADR-041), so retained and
+ * new keys look the same.
  */
 export function withModuleKeys(state: ModulesState, nextKeys: string[]): ModulesState {
   const seen = new Set<string>();

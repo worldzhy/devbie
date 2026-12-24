@@ -1,13 +1,7 @@
 /**
- * The datastore check `doctor` runs, expressed on the declaration's rows
- * (ADR-093 D5, ADR-096 D1).
- *
- * ADR-093 D5 asked `doctor` to prove that every declared datastore was one
- * complete service in the host's own compose layer. That layer retired with
- * ADR-096 D1: a datastore is now a row under `services:`, and the column schema
- * already enforces its shape (image, healthcheck, migration, limits). What is
- * left for `doctor` is the part a schema cannot see — that a declared resource
- * has a row at all, and that the row tells `backup.sh` which engine it backs up.
+ * The datastore checks `doctor` runs on a declaration's `services` rows: a
+ * declared resource has a row at all, and the row tells `backup.sh` which
+ * engine it backs up (ADR-093 D5, ADR-096 D1).
  */
 
 import type { ValidatedDeclaration } from "@devbie/deploy-stack";

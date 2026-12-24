@@ -36,12 +36,10 @@ function cacheDir(): string {
  */
 const REGISTRY_REF_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 
-/** Whether NEWBIE_MODULES_REF is safe to pass to git as a revision. */
 export function isValidRegistryRef(ref: string): boolean {
   return REGISTRY_REF_RE.test(ref) && !ref.includes("..") && !ref.endsWith("/");
 }
 
-/** Read NEWBIE_MODULES_REF, rejecting values git could interpret as options. */
 function registryRefFromEnv(): string | undefined {
   const ref = process.env[REGISTRY_REF_ENV];
   if (!ref) return undefined;
@@ -53,7 +51,6 @@ function registryRefFromEnv(): string | undefined {
   return ref;
 }
 
-/** The registry block declared by the consumer's newbie-modules.json. */
 interface DeclaredRegistry {
   url?: string;
   ref?: string | null;
@@ -260,7 +257,6 @@ export async function resolveRegistry(options?: RegistryResolutionOptions): Prom
   };
 }
 
-/** Required registry variant; throws a guidance error when unavailable. */
 export async function requireRegistry(options?: RegistryResolutionOptions): Promise<RegistryLocation> {
   const registry = await resolveRegistry(options);
   if (!registry) {
@@ -271,7 +267,6 @@ export async function requireRegistry(options?: RegistryResolutionOptions): Prom
   return registry;
 }
 
-/** One-line human-readable summary of a resolved registry, for command output. */
 export function formatRegistryLocation(registry: RegistryLocation): string {
   const commit = registry.sourceCommit?.slice(0, 7) ?? "unknown";
   if (registry.local) return `local ${registry.root} @ ${registry.ref ?? "remote-default"} (${commit})`;
@@ -288,7 +283,6 @@ export function moduleRootInRegistry(registryRoot: string, key: string): string 
   return path.resolve(registryRoot, REGISTRY_MODULES_DIR, key);
 }
 
-/** List module keys present in a registry working tree. */
 export async function listRegistryKeys(registryRoot: string): Promise<string[]> {
   const dir = path.resolve(registryRoot, REGISTRY_MODULES_DIR);
   let dirents: import("node:fs").Dirent[];
@@ -318,7 +312,6 @@ export interface RegistryModule {
   manifest: import("../core/module-manifest").ModuleManifest;
 }
 
-/** Read the manifest of every module present in a registry working tree. */
 export async function listRegistryModules(registryRoot: string): Promise<RegistryModule[]> {
   const keys = await listRegistryKeys(registryRoot);
   const modules: RegistryModule[] = [];
@@ -329,7 +322,6 @@ export async function listRegistryModules(registryRoot: string): Promise<Registr
   return modules;
 }
 
-/** Deprecation notices keyed by module key, from the manifests' `deprecated` field. */
 export function deprecatedNoticesOf(modules: RegistryModule[]): Map<string, string> {
   return new Map(
     modules

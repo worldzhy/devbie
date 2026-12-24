@@ -6,10 +6,9 @@ import pkg from "../../package.json";
 import type { ModuleLayer, ModuleContract, ModuleLayerContract, ModuleState, RegistryManifest } from "./types";
 
 /**
- * Executable contract validation (ADR-057). The manifest's `contract` block is
- * the part of a module's `types.ts` interface the CLI can verify without
- * compiling the module: version, framework range, entry point and the label,
- * port, ui and state surfaces the host must satisfy.
+ * Executable contract validation (ADR-057): the parts of a module's `types.ts`
+ * interface the CLI can verify without compiling it — version, framework range,
+ * entry point, and the label, port, ui and state surfaces.
  */
 
 /** shadcn/ui primitives a module may declare; anything else is a typo or a host-coupled import. */
@@ -81,10 +80,9 @@ function assertStringList(moduleName: string, field: string, value: unknown, all
 }
 
 /**
- * Parse a layer's optional `defaults` (ADR-074). This is a shape check only:
- * keys must belong to the layer's labels and values must be non-empty strings.
- * Locale coverage is the host's gate (`modules adapters --check`), because only
- * the host knows the framework locale set it must cover.
+ * Parse a layer's optional `defaults` (ADR-074): a shape check only, since locale
+ * coverage is the host's gate (`modules adapters --check`) — only the host knows
+ * the framework locale set it must cover.
  */
 function parseLayerDefaults(
   moduleName: string,
@@ -177,9 +175,10 @@ function parseLayers(moduleName: string, value: unknown, version: string): Modul
 }
 
 /**
- * Top-level lists are the union of the layers. A key declared by two layers is
- * a hard failure: the generated adapter binds one key set, so a duplicate would
- * silently overwrite the other layer's translation (ADR-069 D5).
+ * Top-level lists are the union of the layers. Labels are translation keys: the
+ * adapter binds one key set, so a key declared by two layers would silently
+ * overwrite the other layer's copy and is a hard failure (ADR-069 D5). Ports and
+ * states may repeat across layers and are deduplicated.
  */
 function assertLayerUnion(
   moduleName: string,
@@ -187,10 +186,6 @@ function assertLayerUnion(
   layers: ModuleLayerContract[],
   declared: readonly string[],
 ): void {
-  // Labels are translation keys: the adapter binds one key set, so a duplicate
-  // would silently overwrite the other layer's copy. Ports and states may
-  // repeat across layers — the host implements a port once and states are
-  // enums, so they are deduplicated.
   const union = [...new Set(layers.flatMap((layer) => layer[field] as readonly string[]))];
   if (field === "labels") {
     const repeated = new Set<string>();

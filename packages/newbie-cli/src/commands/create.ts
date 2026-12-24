@@ -10,10 +10,8 @@ export const TEMPLATE_REPOSITORY_URL = "https://github.com/worldzhy/newbie-start
 /** Explicit local template root; useful for offline/development runs. */
 export const TEMPLATE_PATH_ENV = "NEWBIE_TEMPLATE_PATH";
 
-/** Node/npm package-name rule (lowercase, scoped names allowed). */
 const PACKAGE_NAME_RE = /^(?:@[a-z0-9][a-z0-9-._]*\/)?[a-z0-9][a-z0-9-._]*$/;
 
-/** Directories/files never copied out of the template. */
 const COPY_IGNORE = new Set(["node_modules", "dist", "generated", ".git", ".env", "backlog.md"]);
 
 export interface TemplateReference {
@@ -42,13 +40,11 @@ export interface ResolvedTemplate {
   temporary?: boolean;
 }
 
-/** Remove a disposable template clone; no-op for explicit/local template roots. */
 export async function cleanupTemplate(template: ResolvedTemplate): Promise<void> {
   if (!template.temporary) return;
   await fs.rm(template.root, { recursive: true, force: true }).catch(() => {});
 }
 
-/** Resolve the basic template: explicit path -> git clone of newbie-starter. */
 export async function resolveTemplate(options: TemplateResolutionOptions): Promise<ResolvedTemplate> {
   const explicit = options.templatePath ?? process.env[TEMPLATE_PATH_ENV];
   if (explicit) {

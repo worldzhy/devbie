@@ -415,8 +415,8 @@ test("update fails closed when a declared file has no lockfile baseline (R83-13)
     );
     const latest = "export const fixture = 9;\n";
     await fs.writeFile(path.join(fixture.registry, "fixture", STORAGE_TARGET), latest);
-    // Deleting one lockfile line used to downgrade the file to legacy, which is
-    // auto-writable; a corrupt baseline must not silently overwrite the host.
+    // Deleting one lockfile line must not downgrade the file to legacy, which is
+    // auto-writable: a corrupt baseline never silently overwrites the host.
     const lock = JSON.parse(await fs.readFile(path.join(fixture.project, "fewbie.lock.json"), "utf8"));
     delete lock.modules.fixture.files[TARGET];
     await fs.writeFile(path.join(fixture.project, "fewbie.lock.json"), JSON.stringify(lock));

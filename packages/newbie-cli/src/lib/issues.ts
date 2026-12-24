@@ -5,9 +5,8 @@ import { Sink } from "./sink";
 
 /**
  * Collects recoverable per-module problems (missing settings file, unknown
- * module name, ...). Steps keep going — matching legacy resilience — but the
- * command exits non-zero at the end when any issue was collected, instead of
- * the legacy behaviour of printing errors and exiting 0.
+ * module name, ...). Steps keep going, but the command exits non-zero at the
+ * end when any issue was collected.
  *
  * The recorded channel is `fatal`: every entry blocks the command, so it must
  * not be labelled a warning (R13-02).
@@ -37,8 +36,8 @@ export class IssueBag {
  * notes instead of counting as failures.
  *
  * Check mode is not a dry run: `--check` is a CI gate that must fail wherever
- * the real apply would fail. Downgrading its issues to skipped notes let a
- * green gate mask a failing apply.
+ * the real apply would fail; downgrading its issues to skipped notes would let
+ * a green gate mask a failing apply.
  */
 export function reportIssue(issues: IssueBag, sink: Sink, message: string): void {
   if (sink.dryRun && !sink.check) {

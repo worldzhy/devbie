@@ -8,10 +8,9 @@ import type { Lockfile } from "./lockfile";
 /**
  * A file the lockfile still attributes to a declared module, but which the
  * module's manifest no longer ships (the registry renamed or deleted it).
- *
- * `apply` and `update` both need this: neither one iterates the manifest for
- * these paths, so without an explicit scan a renamed target is left on disk
- * forever while the gates stay green (R82-08).
+ * Neither `apply` nor `update` iterates the manifest for these paths, so without
+ * this scan a renamed target stays on disk forever while the gates stay green
+ * (R82-08).
  */
 export interface StaleTarget {
   /** Declared module whose lockfile entry still names the target. */

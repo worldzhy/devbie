@@ -20,7 +20,6 @@ interface ModuleEntry {
   deprecated: string | null;
 }
 
-/** Whether the process can prompt the user. */
 function isInteractive(): boolean {
   return Boolean(process.stdin.isTTY && process.stdout.isTTY);
 }
@@ -96,7 +95,6 @@ async function printInventory(cwd: string): Promise<void> {
   }
 }
 
-/** Interactive enable/disable flow; converges the project after confirmation. */
 async function runPicker(options: ModulesDefaultOptions): Promise<void> {
   const { ctx } = await createContext(options, {
     ensureConfig: true,

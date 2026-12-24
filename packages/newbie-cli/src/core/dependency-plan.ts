@@ -1,7 +1,7 @@
 /**
- * Pure dependency planning extracted from the legacy assemble-dependencies:
- * a dependency declared by a removed module is only uninstalled when no other
- * still-enabled module (nor the removal set processed earlier) declares it.
+ * Pure dependency planning: what to install, what to remove and which
+ * conflicting ranges to surface. A dependency named by a removed module is only
+ * removed when no still-enabled module declares it.
  */
 
 import type { ManagedDependencies } from "@devbie/modules-state";
@@ -41,7 +41,6 @@ export function planDependencyRemovals(
   };
 }
 
-/** Build `name@range` install specs from settings declarations. */
 export function buildInstallSpecs(decls: DependencyDecls[]): {
   dependencies: string[];
   devDependencies: string[];

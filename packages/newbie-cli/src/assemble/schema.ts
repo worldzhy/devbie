@@ -15,7 +15,6 @@ const DO_NOT_EDIT_HEADER = `// THIS FILE IS MANAGED BY @devbie/newbie-cli. DO NO
 
 `;
 
-/** Read a host-owned file; null when absent. */
 async function readOptionalText(cwd: string, relativePath: string): Promise<string | null> {
   try {
     return await fs.readFile(path.resolve(cwd, relativePath), "utf8");
@@ -25,7 +24,6 @@ async function readOptionalText(cwd: string, relativePath: string): Promise<stri
   }
 }
 
-/** Keys of modules (among the given ones) that declare a Prisma fragment. */
 async function keysWithSchema(cwd: string, keys: string[]): Promise<{ key: string; fragment: string | null }[]> {
   const result: { key: string; fragment: string | null }[] = [];
   for (const key of keys) {
@@ -49,10 +47,9 @@ export async function assembleSchemaFiles(params: {
   const enabledSet = new Set(enabledKeys);
 
   // [step 1] Render a fragment for every enabled module into
-  // prisma/models/<key>.prisma, merging the host's optional additions
-  // (ADR-020). Rendering the enabled set rather than only newly added keys is
-  // what makes a host addition take effect on a plain `newbie modules apply` and
-  // keeps the generated file convergent.
+  // prisma/models/<key>.prisma, merging the host's optional additions (ADR-020).
+  // Rendering the enabled set rather than only newly added keys is what makes a
+  // host addition take effect on a plain `newbie modules apply`.
   for (const { key, fragment } of await keysWithSchema(cwd, enabledKeys)) {
     if (fragment === null) {
       reportIssue(issues, sink, `Declared Prisma fragment is missing inside ${path.posix.join(MODULES_DIR, key)}`);
@@ -79,9 +76,8 @@ export async function assembleSchemaFiles(params: {
   }
 
   // [step 2] Convergent removal: delete any prisma/models/<key>.prisma whose
-  // key is no longer in the enabled set. The previous diff-based removal
-  // relied on the src/modules/<key> manifest still being readable, which
-  // missed modules whose directory was removed out-of-band.
+  // key is no longer in the enabled set, even when the module directory was
+  // removed out-of-band and can no longer be read.
   const modelsDir = path.resolve(cwd, PRISMA_SCHEMA_MODELS_DIR);
   let modelFiles: string[] = [];
   try {
@@ -119,7 +115,7 @@ export async function assembleSchemaFiles(params: {
     }
   }
 
-  // [step 4] Regenerate the prisma client. Failures are fatal (legacy CLI swallowed them).
+  // [step 4] Regenerate the prisma client; failures are fatal.
   if (!skipPrismaGenerate && (await fileExists(cwd, PRISMA_SCHEMA_MAIN))) {
     await sink.run("npx", ["prisma", "generate"], "prisma generate");
   }

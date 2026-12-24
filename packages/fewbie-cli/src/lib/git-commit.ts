@@ -3,9 +3,8 @@ import { execCapture } from "@devbie/cli-kit";
 /**
  * Commit identity of a registry checkout (ADR-057 D4).
  *
- * A `FEWBIE_REGISTRY_PATH` override is a working tree, not a pinned revision,
- * so it is recorded as `dev`; the lockfile must never pretend a moving local
- * checkout is a release.
+ * A `FEWBIE_REGISTRY_PATH` override is a working tree, not a pinned revision:
+ * the lockfile must never pretend a moving local checkout is a release.
  */
 export const LOCAL_REGISTRY_COMMIT = "dev";
 

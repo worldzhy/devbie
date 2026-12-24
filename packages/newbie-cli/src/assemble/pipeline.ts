@@ -59,7 +59,6 @@ async function assertClosureResolvable(
   return closure;
 }
 
-/** Explain why a transitive module dependency is being enabled. */
 function describeClosureAdditions(
   added: readonly string[],
   graph: ReadonlyMap<string, readonly string[]>,
@@ -89,7 +88,6 @@ export function declaredResources(state: ModulesState): DatastoreResource[] {
   return knownResources(state.resources);
 }
 
-/** True when the recorded CLI-owned dependency set would not change. */
 function sameManagedDependencies(previous: ManagedDependencies | undefined, next: ManagedDependencies): boolean {
   const normalize = (value: ManagedDependencies | undefined) => ({
     dependencies: [...(value?.dependencies ?? [])].sort(),
@@ -154,17 +152,15 @@ function recordCopiedModules(
  * re-hashed from the installed tree; keys that already have an entry are left
  * untouched so a later `--check` can still report `copy-modified`.
  *
- * Migration rule (ADR-041 §6): an existing copy without a lock entry is only
- * adopted when it matches its recorded registry tree. A dirty copy is named
- * and refused — seeding the current state would launder real drift.
+ * An existing copy without a lock entry is adopted only when it matches its
+ * recorded registry tree (ADR-041 §6): seeding a dirty copy would launder real drift.
  */
 async function syncModuleLock(ctx: PipelineContext, enabledKeys: string[], copied: ReadonlySet<string>): Promise<void> {
   const { cwd, registry, sink } = ctx;
   const lockExists = (await readModuleLock(cwd)) !== null;
   const existing = await readModuleLockOrDefault(cwd);
   const entries = new Map(existing.modules.map((entry) => [entry.key, entry]));
-  // Migration window (ADR-041 §6): a project assembled by an older CLI has no
-  // lock, only the pins those versions stamped into newbie-modules.json.
+  // Legacy pins (ADR-041 §6) are the only baseline a project without a lock has.
   const pins = await readLegacyModulePins(cwd);
   let changed = false;
 
@@ -328,7 +324,8 @@ export async function applyPlanned(ctx: PipelineContext, changes: PlannedChange)
 /**
  * Interactive/`apply` flow: newbie-modules.json changes from old keys to next keys.
  * The requested set is expanded to the transitive moduleDependencies closure
- * before assembling. The new state is persisted before assembling.
+ * before assembling; the new state is persisted after, so the lock seeding can
+ * still read the legacy pins.
  */
 export async function applyModuleKeys(
   ctx: PipelineContext,

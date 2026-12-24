@@ -10,7 +10,6 @@ import { listRegistryKeys, readRegistryModule } from "../../lib/registry";
 /** Cross-module import reference, e.g. `@modules/account/account.service`. */
 const IMPORT_PATTERN = /@modules\/([a-z0-9-]+)/g;
 
-/** Collect the keys of other registry modules imported anywhere under `dir`. */
 async function moduleDependencies(dir: string, selfKey: string): Promise<string[]> {
   const dependencies = new Set<string>();
   const stack: string[] = [dir];

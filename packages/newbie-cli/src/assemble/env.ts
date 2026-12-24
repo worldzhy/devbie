@@ -96,9 +96,7 @@ export async function assembleEnv(params: {
   } catch {
     // A missing .env is the normal first-run state: `create` copies the
     // template without .env, and only .env.example ships. This step creates
-    // the file with the enabled modules' declared variables, so it must not
-    // be reported as an issue — a fatal entry here made the first
-    // `modules add`/`apply` exit non-zero after every write had landed.
+    // the file, so it must not be reported as an issue.
   }
 
   let lines: EnvLine[] = parseEnv(raw);
@@ -207,7 +205,7 @@ export async function assembleEnvExample(params: {
     const declared = envExampleValues(manifest.requires?.env);
     const entries = Object.entries(declared).filter(([envKey]) => ownsEnvKey(declarers, envKey, key));
     // A module whose declared keys are all owned by earlier declarers renders
-    // no section; modules declaring no env keep their (empty) header as before.
+    // no section; a module declaring no env keeps an empty section header.
     if (entries.length === 0 && Object.keys(declared).length > 0) continue;
     sections.set(key, entries);
   }

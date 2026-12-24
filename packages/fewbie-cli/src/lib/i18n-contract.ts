@@ -10,10 +10,9 @@ import { MODULES_FILE } from "./modules-file";
 /**
  * i18n declaration and label-adapter generation (ADR-057 D7).
  *
- * The module contract already names every label the host must supply, so the
- * host's label adapter is a mechanical projection of that list. Generation
- * keeps the key set in lockstep with the registry module; `modules adapters
- * --check` is the drift gate.
+ * The label adapter is a mechanical projection of `contract.labels`, so the key
+ * set stays in lockstep with the registry module; `modules adapters --check` is
+ * the drift gate.
  */
 
 /** Translation library the adapter generator understands. */

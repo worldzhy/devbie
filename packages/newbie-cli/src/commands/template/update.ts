@@ -35,7 +35,6 @@ export interface TemplateUpdateOptions extends GlobalOptions, TemplateReference 
   paths?: string[];
 }
 
-/** True when a template file path is equal to or nested under a filter prefix. */
 function matchesPathFilter(filePath: string, filter: string): boolean {
   const normalized = filter.replace(/^\.\//, "").replace(/\/+$/, "");
   if (normalized === "") return true;
@@ -60,7 +59,6 @@ async function readOrNull(root: string, rel: string): Promise<string | null> {
   }
 }
 
-/** POSIX-style paths of every file the template ships, excluding runtime output. */
 async function listTemplateFiles(root: string): Promise<string[]> {
   const found: string[] = [];
 

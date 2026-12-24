@@ -29,12 +29,10 @@ export type ModuleDriftReason =
 /**
  * One installed module whose sources do not match the provenance lock.
  *
- * The installed copy under `src/modules/<key>` is registry-owned wholesale
- * (ADR-019: module sources must stay byte-identical to the host copy, the
- * diff-empty back-port rule). This plan is the read-only side of the
- * `modules apply --check` / `modules update --check` drift gate (ADR-021,
- * refined by ADR-024 and ADR-041): nothing here can repair the drift, because
- * the fix lives in whichever repository carries the newer version.
+ * The installed copy is registry-owned wholesale (ADR-019 diff-empty back-port
+ * rule), and this plan is the read-only side of the `modules apply --check` /
+ * `modules update --check` drift gate (ADR-021, ADR-024, ADR-041): the fix lives
+ * in whichever repository carries the newer version.
  */
 export interface ModuleSourceDrift {
   key: string;
@@ -187,7 +185,6 @@ export async function diffModuleSources(params: {
 
 const short = (commit: string | null): string => (commit ? commit.slice(0, 7) : "unknown");
 
-/** Print one drift entry; shared by `apply --check` and `update --check`. */
 export function printSourceDrift(drift: ModuleSourceDrift): void {
   if (drift.reason === "lock-missing") {
     console.info(bold(`\n# ${drift.installedPath} (installed copy has no entry in newbie-modules.lock.json)`));
