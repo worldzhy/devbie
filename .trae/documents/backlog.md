@@ -308,5 +308,5 @@
 ## ADR-108 落地尾巴（2026-12-25）
 
 - [x] **`@devbie/newbie` 发布 1.23.0** — done（2026-12-25，devbie `d7b94b95`）：clean build + 70 测试全绿 + `npm audit --omit=dev --workspaces` 0 漏洞；`npm publish --tag latest --access public` 成功，`latest` 约 +3 分钟指向 1.23.0、`.tgz` 约 +6 分钟 200 且 `dist/newbie-factory.js` 含 `NW_*` 双读；compatibility matrix 已更新，newbie-starter / nightwatch-backend 的 pin 与 lock 已升 `^1.23.0`。
-- [ ] **fewbie-starter 模板改动经 dev→main PR 合并**：`instrumentation.ts` 的 `NW_*` 双读 + 测试 + `.env.example` 已在 dev；合并后 nightwatch-frontend 等宿主跑 `fewbie template update` 承接。
+- [x] **fewbie-starter / newbie-starter 模板改动经 dev→main PR 合并** — done（2026-12-25）：fewbie-starter PR #82（`NW_HEARTBEAT_*` 双读 + 测试 + `.env.example` + `.fewbie/framework.json` 基线，合并 `edc127a9b6`）与 newbie-starter PR #112（`@devbie/newbie ^1.23.0` + `.env.example`，合并 `3d00168563`）已合并；nightwatch-frontend 与 nightwatch-backend 已跑 `template update` 承接，`check:template-deps -w @devbie/newbie-cli` 输出 `No drift`。
 - [ ] **ADR-108 D1 部署期拉取注入与 `newbie secrets export-env` 回退命令**：等被监控应用部署链（ADR-038 一键部署）启动时实现。
