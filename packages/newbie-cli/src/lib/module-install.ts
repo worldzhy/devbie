@@ -11,9 +11,8 @@ export function installedModuleDir(cwd: string, key: string): string {
 }
 
 /**
- * Read the manifest of a module already copied into the project.
- * Returns null when the module directory or manifest does not exist (e.g.
- * during a dry run where copies are only planned).
+ * Read the manifest of a module already copied into the project; null when the
+ * directory or manifest is absent (a dry run only plans the copies).
  */
 export async function readInstalledManifest(cwd: string, key: string): Promise<ModuleManifest | null> {
   const file = path.join(installedModuleDir(cwd, key), MODULE_MANIFEST_FILE);
@@ -33,13 +32,11 @@ export async function readInstalledManifest(cwd: string, key: string): Promise<M
   }
 }
 
-/** Absolute path of a module's Prisma fragment, or null when it has none. */
 export function installedSchemaPath(cwd: string, key: string, manifest: ModuleManifest): string | null {
   if (!manifest.wiring?.prismaSchema) return null;
   return path.join(installedModuleDir(cwd, key), manifest.wiring.prismaSchema);
 }
 
-/** Read the Prisma fragment; null means absent (missing file or no schema). */
 export async function readInstalledSchema(cwd: string, key: string, manifest: ModuleManifest): Promise<string | null> {
   const file = installedSchemaPath(cwd, key, manifest);
   if (!file) return null;

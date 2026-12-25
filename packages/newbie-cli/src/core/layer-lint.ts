@@ -7,9 +7,9 @@
  * layer, may depend on any module, and must not be depended upon by layered
  * modules.
  *
- * Since ADR-093 a datastore is a host resource, not a registry module, so the
- * `datastore` layer has no instances left. The rank stays in place: it keeps
- * describing where an engine would sit if one ever came back.
+ * ADR-093 made a datastore a host resource, so no module carries the
+ * `datastore` layer today; the rank stays so the hierarchy remains ordered
+ * should an engine ever sit there again.
  */
 
 export type ModuleLayer = "datastore" | "infrastructure" | "capability" | "feature";
@@ -35,9 +35,9 @@ export interface LayeredModule {
   /** Keys of other registry modules this module physically imports (self excluded). */
   dependencies: string[];
   /**
-   * Keys declared via the manifest `moduleDependencies` field. When omitted,
-   * callers are treated as legacy inputs and declaration reconciliation is
-   * skipped; the dev-lint command always supplies it explicitly.
+   * Keys declared via the manifest `moduleDependencies` field. Omitted means
+   * declaration reconciliation is skipped; the dev-lint command always supplies
+   * it explicitly.
    */
   declaredDependencies?: string[];
 }

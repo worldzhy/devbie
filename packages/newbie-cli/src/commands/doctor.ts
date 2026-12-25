@@ -99,9 +99,8 @@ export async function runDoctor(options: DoctorOptions): Promise<void> {
   const stackValidation =
     stackText === null || stackSchema === null ? null : validateDeclaration(stackText, stackSchema);
 
-  // [check 2b] datastore resources (ADR-093): declared here, wired by the CLI,
-  // and given a row in the declaration — the compose layer that used to carry
-  // them retired with ADR-096 D1.
+  // [check 2b] datastore resources (ADR-093): declared here, wired by the CLI, and carried as a row in
+  // the stack declaration (ADR-096 D1).
   for (const key of unknownResources(state.resources)) {
     error(
       `${MODULES_JSON} declares unknown datastore resource '${key}'; known resources: ${Object.keys(

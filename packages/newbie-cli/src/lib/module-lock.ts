@@ -27,7 +27,6 @@ export async function readModuleLock(cwd: string): Promise<ModuleLock | null> {
   }
 }
 
-/** Same as `readModuleLock`, but an absent file reads as an empty lock. */
 export async function readModuleLockOrDefault(cwd: string): Promise<ModuleLock> {
   return (await readModuleLock(cwd)) ?? emptyModuleLock();
 }

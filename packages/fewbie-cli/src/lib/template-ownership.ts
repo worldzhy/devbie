@@ -1,52 +1,20 @@
 /**
  * Template ownership registry (ADR-025).
  *
- * Every file the starter template ships is classified explicitly:
+ * - framework: the template owns the whole file; update overwrites the host copy.
+ * - mixed: only the marked block is framework-owned; a missing marker pair is a
+ *   host-copy defect, not something to guess around.
+ * - host: shipped once by `fewbie create`, then owned by the host.
+ * - scaffold: created when missing, then host-owned; update only reports a copy
+ *   that lost the required snippet (adoption is by hand, ADR-035).
  *
- * - framework: the template owns the whole file; template update overwrites the
- *   host copy.
- * - mixed: the framework owns the marked block only; everything outside the
- *   markers belongs to the host and is never rewritten. A missing marker pair
- *   is a defect in the host copy, not something to guess around.
- * - host: shipped once by `fewbie create`, then owned by the host; template
- *   update never touches it.
- * - scaffold: created when missing, then owned by the host; template update
- *   never rewrites its content and only reports a copy that lost the required
- *   snippet (the framework entry point). Adoption is by hand, like Rails'
- *   `app:update` writing `.new` files (ADR-035).
+ * Overlapping entries are allowed and the longest path wins; a collision after
+ * normalization is a template defect rejected at startup (ADR-056 D2). Registry
+ * modules are host-owned, so update never rewrites them (ADR-057).
  *
- * Registry modules are listed as host-owned: `modules add` / `modules update`
- * write those paths, and template update must never rewrite them (ADR-057).
- *
- * Symlinks are never template assets: a symlink in the template tree is a
- * workspace mount (e.g. `.trae/skills` pointing at a sibling knowledge repo),
- * so `fewbie create` does not copy it and the completeness scan skips it
- * instead of shipping a dangling link (R34-08).
- *
- * Framework runtime dependencies are declared in the same file so the file
- * classification, `template update` and `doctor` read one source instead of
- * each keeping its own copy.
- *
- * Overlapping entries are allowed: a parent subtree (e.g. `src/fewbie/modules/**`,
- * host) and a nested framework subtree (e.g. `src/fewbie/ui/**`) both match
- * the same file, and the longest path wins (ADR-056 D2). Two entries that
- * normalize to the same root are ambiguous, which is a template defect and is
- * rejected at startup rather than resolved silently.
- *
- * Framework files are protected against silent host edits by a baseline
- * manifest shipped with the template (`.fewbie/framework.json`, ADR-056 D3):
- * path -> sha256 of the framework copy the host last received. `template update`
- * updates a framework file silently only when the host copy still matches the
- * baseline; any other divergence is reported as a `modified-framework` conflict
- * that can only be resolved by porting the host change into the template or
- * restoring the framework copy. There is deliberately no `--force`.
- *
- * The manifest also carries a digest over its own `files` map (ADR-002 in
- * fewbie-starter). The digest is an unkeyed sha256, so it catches accidental
- * hand edits, not a deliberate rewrite: anyone who recomputes it produces a
- * manifest that verifies. The real tamper gate is the host's CI (R83-07).
- * Manifests written before the digest existed stay readable and gain one on
- * next update.
+ * Framework files are guarded by a baseline manifest (`.fewbie/framework.json`,
+ * ADR-056 D3): path -> sha256 of the copy the host last received. A file updates
+ * silently only while the host copy still matches; else `modified-framework`, no `--force`.
  */
 import { createHash } from "node:crypto";
 
@@ -87,16 +55,14 @@ export interface TemplateAsset {
   binary?: boolean;
 }
 
-/** Marker pair of an asset: the explicit override or the default CSS markers. */
 export function assetMarkers(asset: TemplateAsset): TemplateMarkers {
   return asset.markers ?? DEFAULT_MARKERS;
 }
 
 export const TEMPLATE_ASSETS: readonly TemplateAsset[] = [
-  // Scaffold: created once, then owned by the host. Its content is never
-  // rewritten; template update only reports a copy that lost the framework
-  // entry point, so the framework's defaults and invariants can keep reaching
-  // existing hosts through next.config.framework.ts (ADR-035).
+  // Created once, then owned by the host: update only reports a copy that lost
+  // the framework entry point, so defaults and invariants keep reaching existing
+  // hosts through next.config.framework.ts (ADR-035).
   {
     path: "next.config.ts",
     ownership: "scaffold",
@@ -104,19 +70,16 @@ export const TEMPLATE_ASSETS: readonly TemplateAsset[] = [
     note: "host config calls withFewbie(); defaults and invariants live in next.config.framework.ts",
   },
   {
-    // The framework-owned layout imports this extension point (ADR-056 D5), so
-    // an existing host without it would fail to build after update. Created
-    // when missing, then owned by the host; an adopted copy is never rewritten.
+    // The framework-owned layout imports this extension point (ADR-056 D5), so a
+    // host without it would fail to build after update.
     path: "src/app/host-providers.tsx",
     ownership: "scaffold",
     requiredSnippet: "HostProviders",
     note: "providers the framework layout wraps the tree in; created when missing, never rewritten once adopted",
   },
   {
-    // ADR-081: the whole ecosystem runs one test runner. The template ships a
-    // working config so a new host can run the framework tests it receives, and
-    // an existing host keeps its own copy (nightwatch already had one), which
-    // `template update` never rewrites.
+    // ADR-081: the template ships a working test-runner config so a new host can
+    // run the framework tests it receives; an adopted copy is never rewritten.
     path: "vitest.config.mts",
     ownership: "scaffold",
     requiredSnippet: "defineConfig",
@@ -157,10 +120,8 @@ export const TEMPLATE_ASSETS: readonly TemplateAsset[] = [
     markers: { start: "# fewbie:framework:start", end: "# fewbie:framework:end" },
   },
 
-  // Framework-owned UI and layout assets (ADR-056 D1). The CLI-owned surface
-  // lives under `src/fewbie/` (ADR-070 D3); the host keeps its business
-  // components and host copy under `src/components/**`, so these nested entries
-  // rely on longest-prefix resolution (D2).
+  // Framework-owned UI and layout assets (ADR-056 D1); the CLI-owned surface
+  // lives under `src/fewbie/` (ADR-070 D3), host components under `src/components/**`.
   { path: "src/fewbie/ui/**", ownership: "framework" },
   { path: "src/fewbie/framework/**", ownership: "framework" },
   { path: "src/lib/api-client/**", ownership: "framework" },
@@ -196,9 +157,7 @@ export const TEMPLATE_ASSETS: readonly TemplateAsset[] = [
   { path: FRAMEWORK_MANIFEST_PATH, ownership: "framework" },
 
   // Host-owned: distributed once by create, then never touched by template update.
-  // Workspace metadata rather than framework content: the agent-session ledger
-  // is copied once, and `.trae/skills` is a symlink the scan and create both
-  // skip (see the file header).
+  // `.trae/skills` is a symlink the scan and create both skip.
   { path: ".trae/**", ownership: "host", note: "workspace ledger and skill mount; symlinks are never copied" },
   { path: "src/app/page.tsx", ownership: "host" },
   { path: "src/app/favicon.ico", ownership: "host" },
@@ -209,8 +168,7 @@ export const TEMPLATE_ASSETS: readonly TemplateAsset[] = [
   },
   { path: "src/components/**", ownership: "host" },
   // Registry modules and generated adapters: `modules add/update/adapters` own
-  // these paths, so template update must never overwrite host-customized copies
-  // (ADR-057 D4/D7). Module payload is module-first (ADR-070 D1).
+  // these paths, so update must never overwrite host-customized copies (ADR-057 D4/D7).
   {
     path: "src/fewbie/modules/**",
     ownership: "host",
@@ -230,10 +188,8 @@ export const TEMPLATE_ASSETS: readonly TemplateAsset[] = [
   { path: ".gitignore", ownership: "host" },
   { path: ".githooks/**", ownership: "host" },
   { path: ".github/**", ownership: "host" },
-  // Build contract for the production image. Shipped once: hosts layer in
-  // their own image recipes (dev images, extra stages), so template update
-  // must not overwrite them. The framework's standalone requirement lives in
-  // the framework-owned next.config.ts instead.
+  // Build contract for the production image, shipped once: hosts layer in their
+  // own recipes, so update must not overwrite them.
   { path: "Dockerfile", ownership: "host" },
   { path: ".dockerignore", ownership: "host" },
 ];
@@ -256,9 +212,8 @@ export interface FrameworkDependency {
 /**
  * Non-baseline npm packages imported by framework-owned runtime/build files
  * (ADR-025). package.json stays host-owned, so `template update` / `doctor`
- * can only detect these through this list. `next` / `react` are the baseline
- * of any Next.js project and deliberately excluded. Packages are declared
- * without versions: the template's package.json owns those.
+ * detect them through this list; `next` / `react` are the baseline of any
+ * Next.js project and deliberately excluded.
  */
 export const FRAMEWORK_DEPENDENCIES: readonly FrameworkDependency[] = [
   { name: "next-intl", importedBy: "next.config.ts, src/fewbie/i18n/config.ts, src/app/layout.tsx" },
@@ -281,9 +236,8 @@ export const FRAMEWORK_DEPENDENCIES: readonly FrameworkDependency[] = [
     name: "react-day-picker",
     importedBy: "src/fewbie/ui/calendar.tsx, src/fewbie/framework/forms/date-picker.tsx",
   },
-  // Test stack of the framework files that ship with the template (ADR-081).
-  // The template's `npm test` runs `vitest`, so a host missing these cannot run
-  // the tests it receives; devDependencies count as declared.
+  // Test stack of the framework files that ship with the template (ADR-081);
+  // devDependencies count as declared.
   { name: "vitest", importedBy: "vitest.config.mts, every src/fewbie/**/*.test.ts(x)" },
   { name: "jsdom", importedBy: "vitest.config.mts (environment: jsdom)" },
   { name: "vite-tsconfig-paths", importedBy: "vitest.config.mts" },
@@ -337,9 +291,8 @@ export interface AmbiguousOwnership {
 
 /**
  * Registry entries whose normalized roots collide (e.g. `a` twice, or `a` and
- * `a/**`). Longest-prefix resolution cannot decide between them, so the
- * registry is a template defect (ADR-056 D2 / acceptance 3) and update refuses
- * to run instead of picking one silently.
+ * `a/**`): longest-prefix resolution cannot decide, so update refuses to run
+ * instead of picking one silently (ADR-056 D2 / acceptance 3).
  */
 export function findAmbiguousTemplatePaths(assets: readonly TemplateAsset[] = TEMPLATE_ASSETS): AmbiguousOwnership[] {
   const byRoot = new Map<string, TemplateAsset[]>();
@@ -367,9 +320,8 @@ export interface FrameworkManifest {
   version: number;
   algorithm: "sha256";
   /**
-   * sha256 over the canonical `files` map (ADR-002). Absent in manifests written
-   * before the field existed; those are accepted and gain a digest when the CLI
-   * next writes one. Unkeyed, so it detects accidental edits only (R83-07).
+   * sha256 over the canonical `files` map (ADR-002). Optional, so an older
+   * manifest stays readable. Unkeyed, so it detects accidental edits only (R83-07).
    */
   digest?: string;
   /** Asset path -> sha256 of the framework copy the host last received. */
@@ -442,9 +394,8 @@ export function parseFrameworkManifest(raw: string): FrameworkManifest | null {
 /**
  * Directories and file names excluded from the ownership-completeness guard:
  * runtime outputs, VCS metadata and the per-project lockfile. Ignore entries
- * are matched against the basename, so a real template file must be classified
- * rather than ignored here (`.trae/documents/backlog.md` is covered by the
- * `.trae/**` host-owned entry).
+ * match the basename, so a real template file must be classified rather than
+ * ignored here.
  */
 const SCAN_IGNORED_DIRECTORIES: ReadonlySet<string> = new Set([
   ".git",
@@ -586,11 +537,10 @@ function frameworkComparable(asset: TemplateAsset, content: string | Buffer): st
  * (ADR-061); every other asset holds text.
  *
  * `baseline` is the framework baseline manifest (`path -> sha256`) the project
- * last received. It is optional so the older call shape keeps working, but
- * omitting it disables conflict detection: a project without a manifest is
- * treated as pre-manifest and upgraded like before. When it is provided, a
- * framework file whose host copy no longer matches its baseline becomes a
- * `modified-framework` conflict instead of an update (ADR-056 D3).
+ * last received. Omitting it disables conflict detection: a project without a
+ * manifest is treated as pre-manifest and upgraded without questions. When it is
+ * provided, a framework file whose host copy no longer matches its baseline
+ * becomes a `modified-framework` conflict instead of an update (ADR-056 D3).
  *
  * Throws when the template itself is malformed (a mixed file lacks markers):
  * that is a template defect, not a project state.
@@ -605,7 +555,6 @@ export function planTemplateUpdate(
 
   for (const asset of assets) {
     const templateContent = templateFiles.get(asset.path);
-    // The template dropped this file; nothing to update.
     if (templateContent == null) continue;
 
     const projectContent = projectFiles.get(asset.path);
@@ -670,10 +619,10 @@ export function planTemplateUpdate(
     if (contentEquals(projectContent, templateContent)) continue;
 
     // ADR-056 D3: a framework file is upgraded silently only while the host
-    // copy still matches the baseline it received. A project with no manifest
-    // at all is pre-manifest (legacy host) and keeps the old update behavior;
-    // once a manifest exists, any other divergence is a conflict. The manifest
-    // itself is metadata about other files, never compared against itself.
+    // copy still matches the baseline it received. With no manifest there is
+    // nothing to compare, so the file upgrades; once a manifest exists, any
+    // other divergence is a conflict. The manifest is metadata about other
+    // files and is never compared against itself.
     if (baseline !== undefined && asset.path !== FRAMEWORK_MANIFEST_PATH) {
       const projectHash = hashContent(projectContent);
       const recorded = baseline[asset.path];

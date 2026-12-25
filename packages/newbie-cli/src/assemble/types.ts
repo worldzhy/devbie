@@ -5,7 +5,6 @@ import { IssueBag } from "../lib/issues";
 import { RegistryLocation } from "../lib/registry";
 import { Sink } from "../lib/sink";
 
-/** Everything the assemble steps need; commands build it once. */
 export interface PipelineContext {
   cwd: string;
   sink: Sink;

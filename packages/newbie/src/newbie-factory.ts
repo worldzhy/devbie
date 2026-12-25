@@ -210,8 +210,9 @@ export class NewbieFactory {
       // Backend monitor probe: starts when BACKEND_MONITOR_ENDPOINT and
       // BACKEND_MONITOR_TOKEN are present. Wired here rather than in
       // step 4 because global interceptors must be registered before listen.
-      const backendMonitorEndpoint = process.env.BACKEND_MONITOR_ENDPOINT;
-      const backendMonitorToken = process.env.BACKEND_MONITOR_TOKEN;
+      // ADR-108: the env-group namespaced NW_ keys win over the legacy bare names.
+      const backendMonitorEndpoint = process.env.NW_BACKEND_MONITOR_ENDPOINT ?? process.env.BACKEND_MONITOR_ENDPOINT;
+      const backendMonitorToken = process.env.NW_BACKEND_MONITOR_TOKEN ?? process.env.BACKEND_MONITOR_TOKEN;
       if (backendMonitorEndpoint && backendMonitorToken) {
         startBackendMonitoring(app, {
           endpoint: backendMonitorEndpoint,
@@ -265,8 +266,9 @@ export class NewbieFactory {
 
       // Heartbeat liveness: starts when HEARTBEAT_ENDPOINT and HEARTBEAT_TOKEN
       // are present. Sends an immediate beat and repeats every 30s.
-      const heartbeatEndpoint = process.env.HEARTBEAT_ENDPOINT;
-      const heartbeatToken = process.env.HEARTBEAT_TOKEN;
+      // ADR-108: the env-group namespaced NW_ keys win over the legacy bare names.
+      const heartbeatEndpoint = process.env.NW_HEARTBEAT_ENDPOINT ?? process.env.HEARTBEAT_ENDPOINT;
+      const heartbeatToken = process.env.NW_HEARTBEAT_TOKEN ?? process.env.HEARTBEAT_TOKEN;
       if (heartbeatEndpoint && heartbeatToken) {
         startHeartbeat({
           endpoint: heartbeatEndpoint,
@@ -280,8 +282,9 @@ export class NewbieFactory {
       // Module-hub self-registration: starts when MODULE_HUB_ENDPOINT and
       // MODULE_HUB_TOKEN are present. MODULE_HUB_ENDPOINT is the complete
       // report URL and is posted verbatim (ADR-076).
-      const moduleHubEndpoint = process.env.MODULE_HUB_ENDPOINT;
-      const moduleHubToken = process.env.MODULE_HUB_TOKEN;
+      // ADR-108: the env-group namespaced NW_ keys win over the legacy bare names.
+      const moduleHubEndpoint = process.env.NW_MODULE_HUB_ENDPOINT ?? process.env.MODULE_HUB_ENDPOINT;
+      const moduleHubToken = process.env.NW_MODULE_HUB_TOKEN ?? process.env.MODULE_HUB_TOKEN;
       if (moduleHubEndpoint && moduleHubToken) {
         startModuleHubReporting({ endpoint: moduleHubEndpoint, token: moduleHubToken });
       }
@@ -291,8 +294,9 @@ export class NewbieFactory {
       // container for assembled foundation services every 30s; needs the
       // NestJS app instance, so it lives here rather than in project main.ts.
       startHealthReporting(app, {
-        endpoint: process.env.HEALTH_ENDPOINT,
-        token: process.env.HEALTH_TOKEN,
+        // ADR-108: the env-group namespaced NW_ keys win over the legacy bare names.
+        endpoint: process.env.NW_HEALTH_ENDPOINT ?? process.env.HEALTH_ENDPOINT,
+        token: process.env.NW_HEALTH_TOKEN ?? process.env.HEALTH_TOKEN,
         appVersion: process.env.APP_VERSION,
         env: process.env.ENVIRONMENT,
       });

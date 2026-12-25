@@ -237,8 +237,8 @@ export async function applyModuleSelection(options: ApplySelectionOptions): Prom
       const current = await readTextIfExists(target);
       if (current === null) continue;
       // Never destroy host customization silently; report it instead. With a
-      // lockfile the baseline is the installed bytes, without one fall back to
-      // comparing against the registry copy (1.8 behavior).
+      // lockfile the baseline is the installed bytes, without one the registry
+      // copy is the reference.
       const lockedHash = lockfile?.modules[module.manifest.name]?.files[file.target];
       const pristine =
         lockedHash === undefined

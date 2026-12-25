@@ -1,26 +1,6 @@
 /**
- * Template file ownership registry (ADR-009 D4).
- *
- * Every file shipped by the starter template is classified explicitly:
- *
- * - framework-whole-file: the template owns the whole file and consuming
- *   projects receive it byte-identical (deploy stack, tsconfigs, main.ts...).
- * - framework-marker-block: only the @@newbie-framework block is updated; the
- *   host owns everything outside the markers (.env.example, .gitignore,
- *   prisma/schema.prisma).
- * - generated: rendered by `newbie modules apply` from the installed module set;
- *   template update must not compare or overwrite it.
- * - template-shipped-host-owned: distributed once by `newbie create`, then
- *   owned by the host; never overwritten by template update.
- *
- * A template file missing from this registry is a template defect and is
- * reported by the guard (ADR-009 D4: unlisted = error), mirroring the
- * check-template-deps convention.
- *
- * One file carries a fragment rendered by `newbie modules apply` inside
- * otherwise framework-owned content: the `schemas = [...]` line of
- * prisma/schema.prisma. That fragment is ignored when comparing and preserved
- * when applying the template version.
+ * Template file ownership (ADR-009 D4). Every file the starter ships is
+ * classified here; an unlisted template file is a template defect.
  */
 
 import { compareStrings } from "./env-file";
@@ -33,7 +13,6 @@ export interface FrameworkMarkers {
   end: string;
 }
 
-/** Marker lines of a file that carries a @@newbie-framework block. */
 export function frameworkMarkers(syntax: MarkerSyntax = "//"): FrameworkMarkers {
   if (syntax === "<!--") {
     return { start: "<!-- @@newbie-framework-start -->", end: "<!-- @@newbie-framework-end -->" };
@@ -64,7 +43,7 @@ export interface TemplateFile {
 }
 
 /**
- * Full ownership registry of the 37 tracked starter-template files
+ * Full ownership registry of the tracked starter-template files
  * (package-lock.json is per-project by nature and excluded, see
  * TEMPLATE_SCAN_IGNORED_FILES).
  */
@@ -76,11 +55,9 @@ export const TEMPLATE_FILES: readonly TemplateFile[] = [
   { path: "nest-cli.json", ownership: "framework-whole-file" },
   { path: "prisma.config.ts", ownership: "framework-whole-file" },
 
-  // Framework deploy stack (ADR-006 / ADR-008 D1): static files stay
-  // byte-identical. The compose model, the Caddyfile and the per-service env
-  // key lists are rendered in CI from `deploy/stack.yml` (ADR-096 D5), so the
-  // template ships no compose layer and no Caddyfile template any more; the
-  // instance-side scripts only observe, execute and record.
+  // Deploy stack (ADR-006 / ADR-008 D1): static files stay byte-identical. The
+  // compose model, Caddyfile and per-service env key lists are rendered in CI
+  // from `deploy/stack.yml` (ADR-096 D5), so the template ships neither.
   { path: "deploy/scripts/lib.sh", ownership: "framework-whole-file" },
   { path: "deploy/scripts/deploy.sh", ownership: "framework-whole-file" },
   { path: "deploy/scripts/backup.sh", ownership: "framework-whole-file" },
@@ -107,10 +84,8 @@ export const TEMPLATE_FILES: readonly TemplateFile[] = [
   { path: "src/modules/modules.config.ts", ownership: "generated" },
   { path: "src/modules/modules.module.ts", ownership: "generated" },
 
-  // Deployment declaration (ADR-096): the one hand-written description of what
-  // runs. `newbie create` ships a complete, deployable stack and the host owns
-  // it after the first install; framework changes to it arrive as PR patches
-  // (D2). It replaces the host-owned compose layers, so none of them ships.
+  // The deployment declaration (ADR-096): the one hand-written description of
+  // what runs, shipped complete by `newbie create`, host-owned after that.
   { path: "deploy/stack.yml", ownership: "template-shipped-host-owned" },
 
   // Shipped once by `newbie create`; the host owns them afterwards.
@@ -124,9 +99,8 @@ export const TEMPLATE_FILES: readonly TemplateFile[] = [
   { path: "prisma/seed.ts", ownership: "template-shipped-host-owned" },
   { path: "src/application/application.controller.ts", ownership: "template-shipped-host-owned" },
   { path: "src/application/application.module.ts", ownership: "template-shipped-host-owned" },
-  // Build contract for the deploy stack. Shipped once: hosts layer in their
-  // own secrets handling, health checks and migrations (see the Dockerfile
-  // header), and existing hosts already carry their own image recipes.
+  // Build contract for the deploy stack. Shipped once: hosts layer in their own
+  // secrets handling, health checks and migrations (see the Dockerfile header).
   { path: "Dockerfile", ownership: "template-shipped-host-owned" },
   { path: ".dockerignore", ownership: "template-shipped-host-owned" },
   // Baseline smoke test; hosts expand it with their own suites.
@@ -135,16 +109,16 @@ export const TEMPLATE_FILES: readonly TemplateFile[] = [
   { path: ".github/dependabot.yml", ownership: "template-shipped-host-owned" },
   { path: ".github/workflows/ci.yml", ownership: "template-shipped-host-owned" },
   { path: ".github/workflows/dependabot-triage.yml", ownership: "template-shipped-host-owned" },
-  // The release driver (ADR-105): one implementation (`release.yml`, called by
-  // the entry) plus one entry (`deploy.yml`). Shipped once, host-owned after
-  // that, so a host changes its own notification wording and its own registry
-  // without a cross-repo release (D1/D5).
+  // Release driver (ADR-105): one implementation (`release.yml`) called by one
+  // entry (`deploy.yml`), both host-owned once shipped.
   { path: ".github/workflows/release.yml", ownership: "template-shipped-host-owned" },
   { path: ".github/workflows/deploy.yml", ownership: "template-shipped-host-owned" },
+  // Host entry point (ADR-106): reads the identity from the instance tags and
+  // creates no infrastructure, so a host with its own bootstrap does not adopt it.
+  { path: "deploy/host/install-host.sh", ownership: "template-shipped-host-owned" },
   { path: ".github/pull_request_template.md", ownership: "template-shipped-host-owned" },
 ];
 
-/** Files that never participate in template update (owned by no one file class). */
 export function isUpdatableTemplateFile(file: TemplateFile): boolean {
   return file.ownership === "framework-whole-file" || file.ownership === "framework-marker-block";
 }
@@ -153,10 +127,9 @@ const UPDATABLE_FILES: readonly TemplateFile[] = TEMPLATE_FILES.filter(isUpdatab
 
 /**
  * Directories and file names excluded from the unclassified-file guard:
- * runtime outputs, VCS metadata, the per-project lockfile and the
- * agent-session backlog (`.trae/documents/backlog.md`, a workspace process
- * ledger that exists in the template repo but is not a shipped template
- * asset — create.ts COPY_IGNORE keeps it out of new projects).
+ * runtime outputs, VCS metadata, the per-project lockfile and the agent-session
+ * backlog (`.trae/documents/backlog.md`, kept out of new projects by
+ * create.ts COPY_IGNORE).
  */
 export const TEMPLATE_SCAN_IGNORED_DIRECTORIES: ReadonlySet<string> = new Set([
   ".git",
@@ -183,7 +156,6 @@ export const TEMPLATE_SCAN_IGNORED_SUFFIXES: readonly string[] = [".tsbuildinfo"
  */
 export const TEMPLATE_SCAN_IGNORED_PREFIXES: readonly string[] = ["deploy/test/"];
 
-/** True for runtime outputs and per-project files excluded from the guard. */
 export function isTemplateScanIgnored(relPath: string): boolean {
   if (TEMPLATE_SCAN_IGNORED_PREFIXES.some((prefix) => relPath.startsWith(prefix))) return true;
   const segments = relPath.split("/");
@@ -222,12 +194,10 @@ export function replaceMarkerBlock(content: string, block: string, syntax: Marke
   return content.replace(current, block);
 }
 
-/** Extract the assembly-rendered fragment; null when absent. */
 function extractRendered(content: string, fragment: RenderedFragment): string | null {
   return content.match(fragment.pattern)?.[0] ?? null;
 }
 
-/** Replace the assembly-rendered fragment; null when absent. */
 function replaceRendered(content: string, fragment: RenderedFragment, replacement: string): string | null {
   if (content.match(fragment.pattern) === null) return null;
   return content.replace(fragment.pattern, () => replacement);
@@ -308,7 +278,6 @@ export function planTemplateUpdate(
 
   for (const file of files) {
     const templateContent = templateFiles.get(file.path);
-    // The template dropped this file; nothing to update.
     if (templateContent == null) continue;
     const projectContent = projectFiles.get(file.path);
 

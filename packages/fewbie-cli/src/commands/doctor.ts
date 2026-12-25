@@ -23,7 +23,6 @@ export interface DoctorOptions {
   json?: boolean;
 }
 
-/** Severity of a single doctor finding. */
 type Severity = "error" | "warn" | "info";
 
 interface Finding {
@@ -80,7 +79,7 @@ async function readFrameworkFile(root: string, filePath: string, binary: boolean
   }
 }
 
-/** Read a JSON file, returning null when it does not exist. */
+/** Read a JSON file; null when it is missing or unparseable. */
 async function readJsonSafe<T>(filePath: string): Promise<T | null> {
   try {
     const raw = await fs.readFile(filePath, "utf8");
@@ -99,7 +98,7 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorResult> {
   const projectRoot = path.resolve(options.cwd ?? process.cwd());
   const findings: Finding[] = [];
 
-  // --- 1. Project structure ---
+  // 1. Project structure
   const hasPackageJson = await fs
     .access(path.join(projectRoot, "package.json"))
     .then(() => true)
@@ -132,7 +131,7 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorResult> {
     .then(() => true)
     .catch(() => false);
 
-  // --- 2. Declared registry modules ---
+  // 2. Declared registry modules
   // The declaration is the only criterion (ADR-024 F10): files that merely
   // exist (the template ships some registry files) do not imply installation.
   const registryRoot = await resolveRegistryRoot(projectRoot);
@@ -182,7 +181,7 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorResult> {
     }
   }
 
-  // --- 3. Dependency completeness for declared modules ---
+  // 3. Dependency completeness for declared modules
   const pkg = (await readJsonSafe<{
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
@@ -200,7 +199,7 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorResult> {
     }
   }
 
-  // --- 3b. Framework dependencies (ADR-025) ---
+  // 3b. Framework dependencies (ADR-025)
   // Framework-owned files (next.config.ts, src/instrumentation.ts, ...) cannot
   // compile without these, so a missing package is an error, not a warning.
   const missingFrameworkDependencies = FRAMEWORK_DEPENDENCIES.filter(
@@ -224,7 +223,7 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorResult> {
     });
   }
 
-  // --- 3c. Scaffold assets (ADR-035) ---
+  // 3c. Scaffold assets (ADR-035)
   // A scaffold file is created once and then owned by the host, so doctor only
   // verifies that it exists and still references the framework entry point.
   for (const asset of TEMPLATE_ASSETS.filter((candidate) => candidate.ownership === "scaffold")) {
@@ -248,7 +247,7 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorResult> {
     }
   }
 
-  // --- 3d. Framework baseline (ADR-056 D3) ---
+  // 3d. Framework baseline (ADR-056 D3)
   // Framework files are upgraded silently only while they still match the
   // baseline the project received, so a mismatch here is the early warning that
   // `template update` will refuse those files.
@@ -308,7 +307,7 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorResult> {
     }
   }
 
-  // --- 3e. Framework/host message overlap (ADR-074 D1) ---
+  // 3e. Framework/host message overlap (ADR-074 D1)
   // Common words belong to the framework namespace. A host that keeps its own
   // copy under `common` shadows the framework key forever and never reports a
   // drift, so an overlap is an error rather than a warning.
@@ -337,7 +336,7 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorResult> {
     }
   }
 
-  // --- 4. CSS variables ---
+  // 4. CSS variables
   if (hasGlobalsCss) {
     const css = await fs.readFile(globalsCssPath, "utf8");
     const missingVars = REQUIRED_CSS_VARS.filter((v) => !css.includes(v));
@@ -362,7 +361,7 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorResult> {
     });
   }
 
-  // --- 5. AI readability ---
+  // 5. AI readability
   // Registry modules are copied into the project as source (shadcn philosophy),
   // so AI tools can read them without an npm package boundary.
   if (declaredModules.length > 0) {

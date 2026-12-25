@@ -104,8 +104,6 @@ async function writeEnvAtomic(target: string, content: string): Promise<void> {
   }
 }
 
-/* ------------------------------------------------------------------ pull -- */
-
 interface ParsedSecret {
   envVars: Record<string, string>;
   keysOnlyVars: Record<string, string>;
@@ -257,8 +255,6 @@ export async function runSecretsPull(options: SecretsCommandOptions): Promise<vo
   issues.assertEmpty();
   console.info(bold(green("🍺 Done!\n")));
 }
-
-/* ------------------------------------------------------------------ push -- */
 
 async function secretExists(client: SecretsManagerClient, name: string): Promise<boolean> {
   try {

@@ -13,7 +13,6 @@ export interface ModulesAddOptions extends GlobalOptions {
   keys: string[];
 }
 
-/** `modules add <keys...>`: declare the keys (npm-style add) and land them. */
 export async function runAdd(options: ModulesAddOptions): Promise<void> {
   const keys = options.keys;
   if (keys.length === 0) {

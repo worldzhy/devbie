@@ -57,7 +57,6 @@ function ensureTsxRegistered(): void {
   tsxRegistered = true;
 }
 
-/** Load the module CLI entry (a TypeScript file) via the registered hooks. */
 function loadEntryModule(entryPath: string): Record<string, unknown> {
   ensureTsxRegistered();
   // eslint-disable-next-line @typescript-eslint/no-require-imports

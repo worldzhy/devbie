@@ -103,9 +103,7 @@ export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
     return { applied: result.executed.map((migration) => migration.version) };
   }
 
-  // ---------------------------------------------------------------------------
-  // Schema-driven helpers
-  // ---------------------------------------------------------------------------
+  // Schema-driven helpers.
 
   // Create database if not exists.
   async createDatabase(dbName: string): Promise<void> {

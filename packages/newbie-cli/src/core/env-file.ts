@@ -1,9 +1,7 @@
 /**
- * Structural .env parser/serializer.
- *
- * Unlike the legacy CLI, which parsed `.env` into a flat object and rewrote the
- * whole file (destroying comments, blank lines and grouping), every assemble
- * step edits a list of typed lines so user-authored content is preserved.
+ * Structural .env parser/serializer: assemble steps edit a list of typed lines
+ * instead of rewriting the file, so comments, blank lines and grouping authored
+ * by the user survive.
  */
 
 export type EnvLine =
@@ -13,7 +11,7 @@ const SINGLE_ENTRY_RE = /^\s*(?:export\s+)?([\w.-]+)\s*=\s*([\s\S]*?)\s*$/;
 const SECTION_TITLE_RE = /^# ! (.+) variables\s*$/;
 const DECORATION_RE = /^#\s*-{5,}\s*$/;
 
-/** Deterministic code-unit order, matching the sort() precedent in module-closure. */
+/** Code-unit order, so output never depends on the runtime locale. */
 export function compareStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
@@ -91,7 +89,6 @@ function formatValue(value: string): string {
   return value;
 }
 
-/** Extract a flat key/value map from parsed lines. */
 export function envValues(lines: EnvLine[]): Record<string, string> {
   const result: Record<string, string> = {};
   for (const line of lines) {

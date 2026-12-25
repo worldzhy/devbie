@@ -26,11 +26,9 @@ export async function runApply(options: ModulesApplyOptions): Promise<void> {
 }
 
 /**
- * CI gate (ADR-024 F7): prove that module copies, newbie-modules.json and every
- * generated wiring file match what a plain `modules apply` would write, and
- * that every installed copy still matches the registry tree pinned in
- * newbie-modules.json (R5-06/N-2). Runs offline (no registry fetch) so CI stays
- * deterministic.
+ * CI gate (ADR-024 F7): prove that module copies, newbie-modules.json and every generated wiring file
+ * match what a plain `modules apply` would write, and that every installed copy still matches the
+ * registry tree pinned in newbie-modules.json (R5-06/N-2). Runs offline so CI stays deterministic.
  */
 async function runApplyCheck(options: ModulesApplyOptions): Promise<void> {
   const { ctx } = await createContext(options, { check: true, fetch: false });
@@ -113,7 +111,6 @@ function isCountedFinding(finding: SinkFinding): boolean {
   return true;
 }
 
-/** No selector: reconcile the project with the declared newbie-modules.json set. */
 async function runApplyReconcile(options: ModulesApplyOptions): Promise<void> {
   const { ctx } = await createContext(options, { fetch: true });
 

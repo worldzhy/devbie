@@ -17,7 +17,6 @@ export interface ModulesWatchOptions {
   keys?: string[];
 }
 
-/** Module keys currently copied into the project (have a manifest). */
 async function installedModuleKeys(projectRoot: string): Promise<string[]> {
   const dir = path.join(projectRoot, MODULES_DIR);
   try {
@@ -38,11 +37,9 @@ async function installedModuleKeys(projectRoot: string): Promise<string[]> {
 }
 
 /**
- * Copy one module's registry source tree into the project. Mirrors the
- * install pipeline's addModules behaviour but runs outside the full
- * assemble context (env/prisma wiring is left to `newbie modules apply`).
- *
- * Goes through the sink so the swap is atomic: a failed copy keeps the
+ * Copy one module's registry source tree into the project, mirroring the install pipeline's
+ * addModules behaviour outside the full assemble context (env/prisma wiring is left to
+ * `newbie modules apply`). Goes through the sink so the swap is atomic: a failed copy keeps the
  * previously installed module instead of leaving it deleted or half-written.
  */
 async function syncModule(sink: Sink, registry: RegistryLocation, key: string): Promise<void> {
@@ -58,7 +55,6 @@ async function syncModule(sink: Sink, registry: RegistryLocation, key: string): 
   await sink.copy(source, path.join(MODULES_DIR, key));
 }
 
-/** Debounce a callback so rapid successive events trigger only one sync. */
 function debounce<T extends (...args: never[]) => void>(fn: T, delay: number): (...args: Parameters<T>) => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   return (...args: Parameters<T>) => {
@@ -233,7 +229,6 @@ export async function runWatch(options: ModulesWatchOptions): Promise<void> {
     watchers.push(watcher);
   }
 
-  // Keep the process alive until interrupted.
   process.on("SIGINT", () => {
     for (const w of watchers) w.close();
     console.info("\nStopped watch.");

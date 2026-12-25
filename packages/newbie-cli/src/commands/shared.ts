@@ -47,10 +47,6 @@ export interface ContextOptions {
   check?: boolean;
 }
 
-/**
- * Build the shared pipeline context: sink (dry-run boundary), issue bag,
- * project newbie-modules.json state and the resolved newbie-modules registry.
- */
 export async function createContext(
   options: GlobalOptions,
   opts: ContextOptions = {},

@@ -258,7 +258,6 @@ export async function runUpdate(options: ModulesUpdateOptions): Promise<void> {
   console.info(bold(green("\nC O M P L E T E\n")));
 }
 
-/** Copy the installed module directories into `.newbie/backups` before a forced overwrite. */
 export async function backupInstalledModules(cwd: string, keys: string[]): Promise<string[]> {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const saved: string[] = [];
@@ -277,10 +276,9 @@ export async function backupInstalledModules(cwd: string, keys: string[]): Promi
 }
 
 /**
- * CI gate (ADR-024 F7): every installed module copy must stay byte-identical to
- * its provenance lock (ADR-019/ADR-021/ADR-041). Runs offline: the lock
- * manifest answers without a registry fetch on the happy path. A copy without
- * a lock entry is reported instead of skipped (R5-06/N-2).
+ * CI gate (ADR-024 F7): every installed module copy must stay byte-identical to its provenance lock
+ * (ADR-019/ADR-021/ADR-041). Runs offline: the lock manifest answers without a registry fetch. A copy
+ * without a lock entry is reported instead of skipped (R5-06/N-2).
  */
 async function runUpdateCheck(options: ModulesUpdateOptions): Promise<void> {
   const { ctx } = await createContext(options, { fetch: false });

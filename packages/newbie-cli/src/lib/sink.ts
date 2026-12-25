@@ -31,7 +31,6 @@ export interface Sink {
   run(command: string, args: string[], label?: string): Promise<void>;
 }
 
-/** Read a project-relative file; null when absent or unreadable. */
 async function readOrNull(absolutePath: string): Promise<string | null> {
   try {
     return await fs.readFile(absolutePath, "utf8");

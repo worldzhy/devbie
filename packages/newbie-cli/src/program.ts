@@ -70,8 +70,8 @@ export function buildProgram(): Command {
     };
   }
 
-  // Current project lifecycle verbs: the project is the CLI's implicit
-  // default resource, so they sit at the program root (ADR-024 clause 5).
+  // Project lifecycle verbs: the project is the CLI's implicit default
+  // resource, so they sit at the program root (ADR-024 clause 5).
   program
     .command("create <project-name>")
     .description("Scaffold a new project from the basic template")
@@ -109,12 +109,8 @@ export function buildProgram(): Command {
       return run(() => runStatus({ ...collectOptions(this), drift: Boolean(flags.drift) }));
     });
 
-  // Deployment (ADR-098 D1/D2, ADR-097 D4): one noun for the package, the file
-  // and the command group, three verbs — render says which files a release
-  // carries, release assembles them into a bundle and identifies it, and
-  // image-reference converts a registry index into the reference a release
-  // records (ADR-100 D2). Apply stays on the instance, so it is not a command
-  // here.
+  // Deployment (ADR-097 D4, ADR-098 D1/D2, ADR-100 D2): render names the files a release carries,
+  // release assembles the identified bundle, image-reference converts a registry index. Apply stays on the instance.
   const deployStack = program
     .command("deploy-stack")
     .description("Render a release's artifacts from deploy/stack.yml and assemble the release bundle");

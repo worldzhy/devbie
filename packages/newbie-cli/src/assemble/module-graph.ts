@@ -62,7 +62,6 @@ export async function expandRegistryClosure(
   };
 }
 
-/** Human-readable lines explaining why a closure cannot be satisfied. */
 export function describeMissingDependencies(closure: RegistryClosure): string[] {
   const lines = closure.missingEdges.map(
     ({ module, dependency }) => `module '${module}' depends on missing registry module '${dependency}'`,

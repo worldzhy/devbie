@@ -2,9 +2,8 @@
  * Registry manifest types.
  *
  * The authored form (registry/<name>/fewbie.module.json) keeps files as
- * repo-relative path strings so the source tree stays the single source of
- * truth. The build step emits the shadcn-compatible form, where each file
- * carries its inlined content for `npx shadcn add <url>` consumption.
+ * repo-relative path strings. The build step emits the shadcn-compatible form,
+ * where each file carries its inlined content for `npx shadcn add <url>`.
  */
 
 /** Manifest filename inside a module directory, authored and generated alike. */
@@ -58,10 +57,9 @@ export interface ModuleLayerContract {
 }
 
 /**
- * Executable module contract (ADR-057, ADR-069). The `types.ts` interface of an
+ * Executable module contract (ADR-057, ADR-069). The `types.ts` interface of a
  * module is the type truth; this object restates the parts the CLI can verify
- * without a TypeScript build: version, framework range, entry point, and the
- * label, port, ui and state surfaces the module exposes.
+ * without a TypeScript build.
  */
 export interface ModuleContract {
   /** Module version, semver. Contracts with `layers` are v2 or later. */

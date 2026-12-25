@@ -18,7 +18,6 @@ async function readModuleFile(root: string, name: string): Promise<RegistryManif
   return JSON.parse(raw) as RegistryManifest | BuiltRegistryModule;
 }
 
-/** Warn once per module that predates the executable contract (ADR-057). */
 function warnMissingContract(name: string): void {
   console.warn(yellow(`Registry module '${name}' has no contract; pinning is unavailable until the module ships one.`));
 }
@@ -57,7 +56,6 @@ export async function listRegistryModuleNames(root: string): Promise<string[]> {
   return names.sort();
 }
 
-/** Content one loaded module file should be copied from. */
 export async function readModuleFileContent(file: LoadedModule["files"][number]): Promise<string> {
   return file.content ?? (await fs.readFile(file.source as string, "utf8"));
 }
@@ -69,10 +67,9 @@ function isBuilt(module: RegistryManifest | BuiltRegistryModule): module is Buil
 const MODULE_TYPES: ReadonlySet<string> = new Set(["registry:lib", "registry:component", "registry:block"]);
 
 /**
- * Layers each type may install into (ADR-069), and the module-first target shape
- * (ADR-070): `src/fewbie/modules/<module>/<layer>/…`. A block is one distribution unit that
- * may carry several layers at once; the layer of each file, not the module type,
- * drives the host's layer lint. The registry gate applies the same table.
+ * Layers each type may install into, and the module-first target shape (ADR-070):
+ * `src/fewbie/modules/<module>/<layer>/…`. The layer of each file, not the module
+ * type, drives the host's layer lint (ADR-069); the registry gate applies the same table.
  */
 const TYPE_LAYERS: Record<string, readonly string[]> = {
   "registry:block": ["features", "widgets", "components", "lib"],

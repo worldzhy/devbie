@@ -5,7 +5,7 @@ import path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { runAdapters } from "../src/commands/modules/adapters";
-import { adapterSource } from "../src/lib/i18n-contract";
+import { adapterSource, labelResolverSource } from "../src/lib/i18n-contract";
 import { REGISTRY_MANIFEST_FILE } from "../src/registry/types";
 
 interface Fixture {
@@ -160,6 +160,10 @@ after(() => {
 
 async function readAdapter(project: string): Promise<string> {
   return fs.readFile(path.join(project, "src/fewbie/adapters/fixture.tsx"), "utf8");
+}
+
+async function readLabelResolver(project: string): Promise<string> {
+  return fs.readFile(path.join(project, "src/fewbie/adapters/label-resolver.ts"), "utf8");
 }
 
 describe("adapterSource", () => {
@@ -373,13 +377,59 @@ export function useFixtureLabels(): FixtureLabels {
     await runAdapters({ cwd: fixture.project });
 
     const adapter = await readAdapter(fixture.project);
-    assert.match(adapter, /import \{ createTranslator, useLocale, useTranslations \} from "next-intl";/);
+    assert.match(adapter, /import \{ useLocale, useTranslations \} from "next-intl";/);
+    assert.match(adapter, /import \{ createLabelResolver \} from "\.\/label-resolver";/);
     assert.match(adapter, /const DEFAULTS: Record<string, Record<string, string \| undefined> \| undefined> = \{/);
     assert.match(adapter, /"en": \{\n    description: "Default description",\n  \},/);
+    assert.match(adapter, /const label = createLabelResolver\(t, defaults, locale, "fixture"\);/);
     assert.match(adapter, /description: label\("description"\)/);
     assert.match(adapter, /title: label\("title"\)/);
 
+    const resolver = await readLabelResolver(fixture.project);
+    assert.match(resolver, /import \{ createTranslator \} from "next-intl";/);
+    assert.match(resolver, /createTranslator\(\{ locale, messages: defaults \}\)/);
+    assert.match(resolver, /if \(translate\.has\(key\)\) return translate\(key, values\);/);
+    assert.match(resolver, /is missing copy for/);
+
     await runAdapters({ cwd: fixture.project, check: true });
+  });
+
+  it("generates the shared label resolver once and flags its drift or absence", async () => {
+    const fixture = await setup({
+      defaults: { en: { description: "D" }, zh: { description: "D" } },
+    });
+    after(() => fixture.dispose());
+    await fixture.writeMessages(
+      { modules: { fixture: { title: TITLE } } },
+      { modules: { fixture: { title: "标题" } } },
+    );
+
+    await runAdapters({ cwd: fixture.project });
+    assert.equal(await readLabelResolver(fixture.project), labelResolverSource());
+
+    await fs.rm(path.join(fixture.project, "src/fewbie/adapters/label-resolver.ts"));
+    await assert.rejects(runAdapters({ cwd: fixture.project, check: true }), /label-resolver\.ts: adapter missing/);
+
+    await runAdapters({ cwd: fixture.project });
+    await fs.appendFile(path.join(fixture.project, "src/fewbie/adapters/label-resolver.ts"), "\n// local edit\n");
+    await assert.rejects(runAdapters({ cwd: fixture.project, check: true }), /label-resolver\.ts: adapter differs/);
+  });
+
+  it("removes the generated label resolver when no declared module has a contract", async () => {
+    const fixture = await setup();
+    after(() => fixture.dispose());
+
+    await runAdapters({ cwd: fixture.project });
+    await fs.access(path.join(fixture.project, "src/fewbie/adapters/label-resolver.ts"));
+
+    await fs.writeFile(
+      path.join(fixture.project, "fewbie.json"),
+      `${JSON.stringify({ modules: [], i18n: { library: "next-intl", messages: ["src/i18n/messages/en.json", "src/i18n/messages/zh.json"] } }, null, 2)}\n`,
+    );
+    await runAdapters({ cwd: fixture.project });
+
+    await assert.rejects(fs.access(path.join(fixture.project, "src/fewbie/adapters/fixture.tsx")));
+    await assert.rejects(fs.access(path.join(fixture.project, "src/fewbie/adapters/label-resolver.ts")));
   });
 
   it("formats function-label defaults as ICU messages with their parameter values", async () => {
@@ -409,14 +459,16 @@ export function useFixtureLabels(): FixtureLabels {
     await runAdapters({ cwd: fixture.project });
 
     const adapter = await readAdapter(fixture.project);
-    assert.match(adapter, /import \{ createTranslator, useLocale, useTranslations \} from "next-intl";/);
+    assert.match(adapter, /import \{ useLocale, useTranslations \} from "next-intl";/);
     assert.match(adapter, /description: "About \{name\}"/);
     assert.match(adapter, /recordCount: "\{total, plural, one \{# record\} other \{# records\}\}"/);
     assert.match(adapter, /description: \(name\) => label\("description", \{ name \}\)/);
     assert.match(adapter, /recordCount: \(total\) => label\("recordCount", \{ total \}\)/);
-    assert.match(adapter, /createTranslator\(\{ locale, messages: defaults \}\)/);
-    assert.match(adapter, /if \(has\(key\)\) return translate\(key, values\);/);
-    assert.match(adapter, /return formatDefault\(key, values\);/);
+
+    const resolver = await readLabelResolver(fixture.project);
+    assert.match(resolver, /createTranslator\(\{ locale, messages: defaults \}\)/);
+    assert.match(resolver, /if \(translate\.has\(key\)\) return translate\(key, values\);/);
+    assert.match(resolver, /return formatDefault\(key, values\);/);
   });
 
   it("still rejects a missing label that has no default for its locale (ADR-074)", async () => {
@@ -454,6 +506,8 @@ export function useFixtureLabels(): FixtureLabels {
 
     assert.match(source, /const locale = useLocale\(\);/);
     assert.match(source, /has no default copy for locale/);
-    assert.match(source, /is missing copy for/);
+    assert.match(source, /const label = createLabelResolver\(t, defaults, locale, "fixture"\);/);
+    assert.doesNotMatch(source, /as unknown as/);
+    assert.match(labelResolverSource(), /is missing copy for/);
   });
 });

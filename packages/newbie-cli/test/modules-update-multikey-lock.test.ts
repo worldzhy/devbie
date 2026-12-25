@@ -41,12 +41,8 @@ function sha256(content: string): string {
 }
 
 /**
- * Regression guard: updating several modules in a single `modules update`
- * invocation must refresh the provenance lock for every selected module and
- * the top-level registry sourceCommit, not only the first key. This invariant
- * was verified end-to-end against a real consumer after a drift incident
- * (files byte-identical to the registry but the lock pin left stale); the test
- * pins the correct behaviour so a future refactor cannot silently regress it.
+ * Regression guard: one `modules update` with several keys must advance the provenance
+ * lock of every selected module and the registry sourceCommit, not only the first key.
  */
 describe("multi-key modules update refreshes every selected lock entry", () => {
   it("advances sourceCommit for all selected modules after a registry advance", async () => {
@@ -72,13 +68,13 @@ describe("multi-key modules update refreshes every selected lock entry", () => {
       }
     };
 
-    // --- Registry: two modules, committed at C1 ---
+    // Registry: two modules, committed at C1
     const registry = await makeTemp("newbie-mk-registry-");
     await writeTree(path.join(registry, "packages/modules/alpha"), alphaFiles);
     await writeTree(path.join(registry, "packages/modules/beta"), betaFiles);
     const c1 = commitAll(registry);
 
-    // --- Project: both modules installed + lock pinned at C1 ---
+    // Project: both modules installed, lock pinned at C1
     const project = await makeTemp("newbie-mk-project-");
     await writeTree(path.join(project, "src/modules/alpha"), alphaFiles);
     await writeTree(path.join(project, "src/modules/beta"), betaFiles);
@@ -114,7 +110,7 @@ describe("multi-key modules update refreshes every selected lock entry", () => {
       "utf8",
     );
 
-    // --- Advance registry to C2 (change a file in each module) ---
+    // Advance the registry to C2: one file changes in each module
     await fs.writeFile(
       path.join(registry, "packages/modules/alpha/src/alpha.service.ts"),
       "export class AlphaService { v2 = true; }\n",
@@ -126,11 +122,11 @@ describe("multi-key modules update refreshes every selected lock entry", () => {
     const c2 = commitAll(registry);
     assert.notEqual(c1, c2, "registry must have advanced");
 
-    // --- Run a SINGLE multi-key update ---
+    // One update invocation selects both keys
     process.env[REGISTRY_PATH_ENV] = registry;
     await runUpdate({ cwd: project, keys: ["alpha", "beta"], force: true, yes: true, skipPrismaGenerate: true });
 
-    // --- Assert every selected lock entry advanced to C2 ---
+    // Every selected lock entry and the registry pin advanced to C2
     const lock = JSON.parse(await fs.readFile(path.join(project, "newbie-modules.lock.json"), "utf8"));
     const alpha = lock.modules.find((m: { key: string }) => m.key === "alpha");
     const beta = lock.modules.find((m: { key: string }) => m.key === "beta");

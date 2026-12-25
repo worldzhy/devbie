@@ -63,7 +63,9 @@
 
 ## 其他
 
-- [ ] `[2026-12-09]` **精简代码注释**：代码注释容易过时而误导 Agent；清理冗余或失效注释，仅保留解释非显然约束、设计原因与意图的注释。
+- [x] `[2026-12-09]` **精简代码注释**：代码注释容易过时而误导 Agent；清理冗余或失效注释，仅保留解释非显然约束、设计原因与意图的注释。2026-12-24 全仓收口：devbie `6eb02333` + `a2741631`、newbie-starter `ceb3756`、fewbie-starter `bf38706` + `d7741e9`（含 `.fewbie/framework.json` 基线重生成）、nightwatch-backend `37e52b41`、nightwatch-frontend `71a7a708` + `bc47e45e`，registry 侧 newbie-modules `15229bf2`（中文注释英文化 + 装饰横幅收敛）与 fewbie-modules `ea2c2e2`，两侧重装后 `modules apply --check` / `modules update --check` 均绿。尾巴已于 2026-12-24 收口：newbie-modules 两处中文断言文案英文化（`492deb12`），nightwatch-backend 经本地 registry（`NEWBIE_MODULES_PATH`）`modules update` 提升 pin 并重装配（`ff893b7b`，`apply --check` 绿、build 绿）；nightwatch-frontend 的 `next-env.d.ts` 取消跟踪（`b5d6f4f2`），与 `.gitignore` 既有忽略一致，`next dev` / `next build` 的路径切换不再产生脏改动。
+
+- [x] `[2026-12-24 注释清理收尾]` **两处需 main 提升后才生效的尾巴** — done：fewbie-starter PR #80（`58c19eb`）与 fewbie-modules PR #35（`21556cc`）已合并，nightwatch-frontend 跑 `fewbie template update` 落地（`63ebacdb`，`check:template` 绿），devbie 快照重生成到 `21556cc`（`check:registry-snapshot` 绿）。
 
 - （已完成）外部 registry 验证：`@devbie/fewbie-cli` 1.12.0 已发布，nwf 升级后 `modules apply/update/adapters --check` 全绿并挂进 CI（`1d5978c` + `8584cbc`）。crewbie 不在工作区，其 pin 升级仍由下文条目跟踪。
 
@@ -299,6 +301,12 @@
 ## ADR-105 全链路自证（2026-12-24，临时资源已清理）
 
 - [x] **nightwatch 侧同步收紧 SSM target** — **done（2026-12-24，nightwatch-backend `7da331d3`）**：`deploy/aws/environment.yml` 给实例补 `App=<AppName>`（两栈 `UPDATE_COMPLETE`，实例原地更新、id 未变）、`shared.yml` 两个 deployer 角色的 `ssm:SendCommand` 条件补 `ssm:ResourceTag/App`、`release.yml` / `deploy-apply.yml` 三处 target 改双谓词。**过程中发现并修正一处真缺陷**：重复 `--targets` 不是 AND——CLI 把两次出现合并成一个 target（后者 key 覆盖前者），只剩最后一个谓词；正确写法是同一个 `--targets` 带两个 `Key=…,Values=…`（或 JSON 数组）。ADR-105 补记与证据已同步更正，模板 `deploy.yml` 同款修正（newbie-starter `88ea33e`），三仓 `format:check` 绿、run 块 `bash -n` 绿、两环境双谓词探测各命中 1 台。
-- [ ] **模板缺 host 引导入口**：`deploy/aws/*`（或等价 UserData）不随模板发行，virgin host 上的 `/opt/<app>/scripts/deploy.sh` 与 `env.config.json` 只能由项目自己落地（nightwatch 有 `bootstrap.sh`，模板没有参考实现）。决定是否补一份最小 CFN/UserData 参考，让 ADR-101 的"空白主机到可服务"在模板侧也闭环。
-- [ ] **私有仓库的 registry 凭证路径**：模板默认 GHCR，而 `lib.sh` 的 `ecr_login` 只对 `.dkr.ecr.` 引用登录。公开仓库靠包继承 public 可见性可以匿名拉取；私有仓库目前无解，需要在 D4 的宿主替换项里写清做法（或在 `lib.sh` 加 GHCR 登录）。
+- [ ] **模板缺 host 引导入口 → ADR-106（已落地，待自证）**：virgin host 上没有 `/opt/<app>/scripts/deploy.sh` 与 `env.config.json`，模板不发行任何等价入口。**已落地（2026-12-24）**：`newbie-starter` 新增 `deploy/host/install-host.sh`（零参数，身份只取实例 `App` / `Environment` tag → 读 `host-scripts` 参数 → 校验 sha256 → 落脚本与身份文件 → `exec deploy.sh --apply`，不建基础设施），`deploy.yml` 的 `no scripts/deploy.sh` 守卫换成"checkout + 投递引导脚本"，README/注释/`ci.yml` 语法门同步；`@devbie/newbie-cli` 1.37.0 登记该文件（受管文件 37 → 38），模板锁 `^1.37.0` 且 `check:template` 绿。**剩余**：D5 五条自证（virgin 实例上走一次真实批准后的 apply、预写文件不被覆盖、tag 与文件冲突时拒绝），取证后写进 ADR。
+- [ ] **私有仓库的 registry 凭证路径 → ADR-107（已落地，待自证）**：`lib.sh` 的 `ecr_login` 只认 `.dkr.ecr.`，私有 GHCR 没有任何凭证入口。**已落地（2026-12-24）**：`ecr_login` → `registry_login`（ECR / `DOCKER_AUTH_CONFIG` / 静态键对 / 匿名 / 半个键 fail-closed 五条分派），`deploy.sh` 调用点与拉取失败提示同步，`install-host.sh` 增加"只给一个键即拒绝"的自检，新增 `deploy/test/registry-login.test.sh`（19 条断言）并接进 `test:deploy`，README 补「Private images」段。**剩余**：D5 四条自证（私有仓库临时环境跑一次 `--apply`，含 `docker pull` 成功与缺键报错原文），与 ADR-106 的自证合并执行。
 - [ ] **GHCR 一次性产物**：`ghcr.io/worldzhy/newbie-starter/backend`（tag `0ba8acb3…`）需在有 `delete:packages` scope 的凭据下删除；现有两条 PAT 都只有 `repo`/`workflow`/`read:user`。
+
+## ADR-108 落地尾巴（2026-12-25）
+
+- [x] **`@devbie/newbie` 发布 1.23.0** — done（2026-12-25，devbie `d7b94b95`）：clean build + 70 测试全绿 + `npm audit --omit=dev --workspaces` 0 漏洞；`npm publish --tag latest --access public` 成功，`latest` 约 +3 分钟指向 1.23.0、`.tgz` 约 +6 分钟 200 且 `dist/newbie-factory.js` 含 `NW_*` 双读；compatibility matrix 已更新，newbie-starter / nightwatch-backend 的 pin 与 lock 已升 `^1.23.0`。
+- [x] **fewbie-starter / newbie-starter 模板改动经 dev→main PR 合并** — done（2026-12-25）：fewbie-starter PR #82（`NW_HEARTBEAT_*` 双读 + 测试 + `.env.example` + `.fewbie/framework.json` 基线，合并 `edc127a9b6`）与 newbie-starter PR #112（`@devbie/newbie ^1.23.0` + `.env.example`，合并 `3d00168563`）已合并；nightwatch-frontend 与 nightwatch-backend 已跑 `template update` 承接，`check:template-deps -w @devbie/newbie-cli` 输出 `No drift`。
+- [ ] **ADR-108 D1 部署期拉取注入与 `newbie secrets export-env` 回退命令**：等被监控应用部署链（ADR-038 一键部署）启动时实现。

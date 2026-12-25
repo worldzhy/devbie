@@ -72,8 +72,7 @@ const RUNTIME_EXPRESSION_INTENT = /^(?:process\.|bool\(|int\()/;
 /**
  * Manifest config values are emitted by string substitution, so a value such
  * as "process.env.X || 'fallback'" (quotes inside the string) is not unwrapped.
- * Reject it loudly: silently embedding it as a string literal was how a
- * fallback-shaped expression once became an always-true config value.
+ * Reject it loudly instead of embedding it as an always-true string literal.
  *
  * Only a bare reference is accepted: helper calls such as int(process.env.X)
  * cannot be emitted with a valid arity (both helpers take a mandatory default),
@@ -132,8 +131,7 @@ export default registerAs('modules', () => (${body}));
 
 /**
  * Format a generated file with the project's prettier configuration. Formatting
- * happens in memory so `--check` compares the same bytes a write would produce;
- * running prettier as a separate command made check mode always report drift.
+ * happens in memory so `--check` compares the same bytes a write would produce.
  */
 async function formatGeneratedFile(cwd: string, file: string, content: string): Promise<string> {
   const filepath = path.resolve(cwd, file);
