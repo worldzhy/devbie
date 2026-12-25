@@ -125,3 +125,7 @@
 5. cf：`doctor`、`check:template`、`format:check`、`lint`、`build` 全绿；`adapters --check` 不适用（无 i18n 声明）。
 6. nwf 与 cf 的 `common` 子树与 `framework.common` 无交集；`grep` 抽样不再出现已迁移的通用词键。
 7. devbie registry 快照重生成后 `check:registry-snapshot` / `check:registry-dist` 通过。
+
+## 更新记录
+
+- 2026-12-25：D3 的 defaults 解析从每个生成的 adapter 收敛到同目录共享生成物 `src/fewbie/adapters/label-resolver.ts`（`createLabelResolver`），语义不变（宿主字典优先、模块 defaults 兜底、缺键抛错）；`fewbie modules adapters` 在有带契约的已声明模块时一并生成与校验该文件。@devbie/fewbie-cli 1.23.0。

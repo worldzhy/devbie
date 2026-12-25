@@ -7,7 +7,9 @@ import { loadModule, resolveInstallSet } from "../../registry/store";
 import { resolveRegistryRoot } from "../../registry/source";
 import {
   AdapterPlan,
+  LABEL_RESOLVER_TARGET,
   adapterMatches,
+  labelResolverSource,
   messageKeyProblems,
   moduleSpecifier,
   planAdapter,
@@ -73,6 +75,13 @@ export async function runAdapters(options: ModulesAdaptersOptions): Promise<void
     const plan = await planAdapter(module, declaration.namespace);
     plans.push(plan);
     problems.push(...(await messageKeyProblems(projectRoot, declaration, name, module.manifest.contract)));
+  }
+  if (plans.length > 0) {
+    plans.unshift({
+      name: "label-resolver",
+      target: LABEL_RESOLVER_TARGET,
+      content: labelResolverSource(),
+    });
   }
 
   if (options.check) {
@@ -190,6 +199,11 @@ export async function findOrphanAdapters(projectRoot: string, declaredOverride?:
     if (content === null || !content.includes(GENERATED_ADAPTER_MARKER)) continue;
     const imported = content.match(/import type \{[^}]*\} from "([^"]+)"/)?.[1];
     if (imported !== undefined && !expected.has(imported)) orphans.push(target);
+  }
+
+  const resolver = await readTextIfExists(path.join(projectRoot, LABEL_RESOLVER_TARGET));
+  if (resolver !== null && resolver.includes(GENERATED_ADAPTER_MARKER) && expected.size === 0) {
+    orphans.push(LABEL_RESOLVER_TARGET);
   }
   return orphans.sort();
 }
