@@ -18,7 +18,12 @@ import http from "node:http";
  *     destroy ALL connections so server.close() unblocks.
  *  4. Exit 0. A second signal exits 1 without further waiting.
  */
-export function registerGracefulShutdown(app: INestApplication, server: http.Server, timeoutMs = 10_000): void {
+export function registerGracefulShutdown(
+  app: INestApplication,
+  server: http.Server,
+  timeoutMs = 10_000,
+  onBeforeExit?: () => Promise<void> | void,
+): void {
   let shuttingDown = false;
 
   const handleSignal = (): void => {
@@ -43,8 +48,15 @@ export function registerGracefulShutdown(app: INestApplication, server: http.Ser
     // app.close() runs module destroy hooks and then closes the HTTP server.
     app
       .close()
-      .then(() => {
+      .then(async () => {
         clearTimeout(forceTimer);
+        // Probe reporters wired outside the DI container flush their last batch
+        // here, before exit(0) bypasses the beforeExit drain.
+        try {
+          await onBeforeExit?.();
+        } catch (err) {
+          console.error("[shutdown] Error during shutdown hooks:", err);
+        }
         process.exit(0);
       })
       .catch((err) => {

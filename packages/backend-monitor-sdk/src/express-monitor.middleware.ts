@@ -1,7 +1,8 @@
 import type { NextFunction, Request, Response } from "express";
 import { randomUUID } from "node:crypto";
 import type { MonitorEventReporter } from "./backend-monitor.reporter";
-import { getMonitorMeta, isMonitoringTraffic, routeTemplate, safePathname, setMonitorMeta } from "./request-meta.util";
+import { runWithMonitorContext, type MonitorRequestContext } from "./request-context";
+import { isMonitoringTraffic, routeTemplate, safePathname, setMonitorMeta } from "./request-meta.util";
 
 /** Signature of the created handler; directly compatible with app.use(). */
 export type ExpressMonitorMiddleware = (request: Request, response: Response, next: NextFunction) => void;
@@ -29,24 +30,40 @@ export function createExpressMonitorMiddleware(reporter: MonitorEventReporter): 
     }
 
     const startDate = new Date();
-    setMonitorMeta(request, { requestId: randomUUID(), startDate });
+    const path = safePathname(request);
+    const method = request.method.toUpperCase();
+    const context: MonitorRequestContext = {
+      requestId: randomUUID(),
+      route: "",
+      path,
+      method,
+      ip: request.ip,
+      userAgent: request.headers["user-agent"],
+    };
+    // Request-scoped metadata stays on the request object for the Nest
+    // error interceptor, which correlates exceptions thrown in handlers.
+    setMonitorMeta(request, { requestId: context.requestId, startDate });
 
     response.on("finish", () => {
-      const meta = getMonitorMeta(request);
-      if (!meta) return;
+      // The route template is only resolvable after routing, so backfill it
+      // into the shared async context before shipping the request row.
+      context.route = routeTemplate(request);
       reporter.enqueueRequest({
-        requestId: meta.requestId,
-        route: routeTemplate(request),
-        path: safePathname(request),
-        method: request.method.toUpperCase(),
+        requestId: context.requestId,
+        route: context.route,
+        path,
+        method,
         statusCode: response.statusCode,
-        requestAt: meta.startDate.toISOString(),
+        requestAt: startDate.toISOString(),
         responseAt: new Date().toISOString(),
-        ip: request.ip,
-        userAgent: request.headers["user-agent"],
+        ip: context.ip,
+        userAgent: context.userAgent,
       });
     });
 
-    next();
+    // Bind the context to the async chain so process-level errors originating
+    // from this request (fire-and-forget promises, detached timers) keep the
+    // correlation id when they are captured later.
+    runWithMonitorContext(context, () => next());
   };
 }

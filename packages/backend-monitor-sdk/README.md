@@ -14,6 +14,16 @@ host application.
   flush, automatic flush on batch size and on `beforeExit`.
 - **Loop-safe** — requests to the ingest endpoint itself are never monitored,
   so the reporter cannot amplify its own traffic.
+- **Process-level errors** — `uncaughtException` (including default-mode
+  unhandled rejections) is captured with an `AsyncLocalStorage` request
+  correlation; when the SDK is the only listener it reproduces Node's default
+  crash after a bounded best-effort flush.
+- **Graceful drain** — `stop()` is async and flushes the remaining queue within
+  a hard bound, so a graceful shutdown does not lose the last batch.
+- **Self-observability** — every batch carries the reporter's cumulative
+  `droppedEvents` / `failedBatches` counters (`runtime` labels the reporter family).
+- **Error causes** — `Error.cause` chains are serialized into the error event's
+  `cause` field (bounded depth and length).
 - **Framework adapters** — native Express middleware in the main entry; the
   NestJS module/interceptor lives at `@devbie/backend-monitor-sdk/nest`.
 

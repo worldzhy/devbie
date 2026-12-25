@@ -3,6 +3,7 @@ import type { Request } from "express";
 import { Observable } from "rxjs";
 import { tap } from "rxjs/operators";
 import { MonitorEventReporter } from "../backend-monitor.reporter";
+import { describeErrorCause } from "../error-cause.util";
 import { getMonitorMeta, routeTemplate, safePathname } from "../request-meta.util";
 
 /**
@@ -37,6 +38,7 @@ export class BackendMonitorInterceptor implements NestInterceptor {
       requestId: meta.requestId,
       type: (exception as { constructor?: { name?: string } })?.constructor?.name ?? "UnknownError",
       message: exception instanceof Error ? exception.message : String(exception),
+      cause: describeErrorCause(exception),
       stack: exception instanceof Error ? exception.stack : undefined,
       route: routeTemplate(request),
       path: safePathname(request),

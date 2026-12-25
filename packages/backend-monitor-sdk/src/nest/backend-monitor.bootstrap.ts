@@ -6,8 +6,11 @@ import { BackendMonitorInterceptor } from "./backend-monitor.interceptor";
 
 /** Handle returned by startBackendMonitoring for lifecycle control. */
 export interface BackendMonitoringHandle {
-  /** Stops the flush timer and releases the global singleton. */
-  stop(): void;
+  /**
+   * Releases the global singleton, detaches timers/process listeners and
+   * flushes the remaining queue best-effort within a hard bound.
+   */
+  stop(): Promise<void>;
 }
 
 const GLOBAL_KEY = Symbol.for("@devbie/backend-monitor-sdk:bootstrap");
@@ -58,8 +61,10 @@ export function startBackendMonitoring(
 
   const handle: BackendMonitoringHandle = {
     stop: () => {
-      reporter.stop();
+      // Release the singleton synchronously so a re-bootstrap can wire a new
+      // reporter while this one is still draining.
       delete (globalThis as Record<symbol, unknown>)[GLOBAL_KEY];
+      return reporter.stop();
     },
   };
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { MonitorEventReporter } from "../src/backend-monitor.reporter";
+import { runWithMonitorContext } from "../src/request-context";
 import type {
   IngestPayload,
   MonitoredErrorEvent,
@@ -16,6 +17,7 @@ function makeOptions(overrides: Partial<ResolvedBackendMonitorOptions> = {}): Re
     env: "test",
     appVersion: "1.0.0",
     instanceId: "test-instance",
+    runtime: "node",
     // Long interval: tests drive flush() explicitly unless stated otherwise.
     flushIntervalMs: 60_000,
     maxBatchSize: 2,
@@ -74,6 +76,7 @@ describe("MonitorEventReporter batching", () => {
     assert.equal(sent.length, 1);
     assert.equal(sent[0].env, "test");
     assert.equal(sent[0].instanceId, "test-instance");
+    assert.equal(sent[0].runtime, "node");
     assert.deepEqual(
       sent[0].requests.map((r) => r.requestId),
       ["r1"],
@@ -83,6 +86,21 @@ describe("MonitorEventReporter batching", () => {
       ["e1"],
     );
     assert.equal(reporter.pendingCount, 0);
+  });
+
+  it("ships cumulative collector self-observability counters in each batch", async () => {
+    const sent: IngestPayload[] = [];
+    const reporter = new MonitorEventReporter(
+      makeOptions({ maxQueueSize: 1, maxBatchSize: 10 }),
+      recordingTransport(sent),
+    );
+
+    reporter.enqueueRequest(makeRequestEvent("r1")); // fills the queue
+    reporter.enqueueRequest(makeRequestEvent("r2")); // dropped — queue full
+    await reporter.flush();
+
+    assert.equal(sent[0].droppedEvents, 1);
+    assert.equal(sent[0].failedBatches, 0);
   });
 
   it("clamps event fields to the ingest DTO limits before shipping", async () => {
@@ -96,6 +114,7 @@ describe("MonitorEventReporter batching", () => {
       ...makeErrorEvent("e1"),
       type: "T".repeat(300),
       message: "m".repeat(5000),
+      cause: "c".repeat(5000),
       stack: "s".repeat(20000),
       route: "/".repeat(600),
       path: "/".repeat(2100),
@@ -112,6 +131,7 @@ describe("MonitorEventReporter batching", () => {
     const error = sent[0].errors[0];
     assert.equal(error.type.length, 200);
     assert.equal(error.message.length, 4096);
+    assert.equal(error.cause?.length, 4096);
     assert.equal(error.stack?.length, 16000);
     assert.equal(error.route.length, 512);
     assert.equal(error.path.length, 2048);
@@ -272,5 +292,99 @@ describe("MonitorEventReporter lifecycle", () => {
 
     reporter.stop();
     assert.equal(process.listenerCount("beforeExit"), baseline);
+  });
+
+  it("flushes the pending queue on stop and detaches its process listener", async () => {
+    const sent: IngestPayload[] = [];
+    const reporter = new MonitorEventReporter(makeOptions({ maxBatchSize: 10 }), recordingTransport(sent));
+    const baseline = process.listenerCount("uncaughtException");
+
+    reporter.start();
+    assert.equal(process.listenerCount("uncaughtException"), baseline + 1);
+    reporter.enqueueRequest(makeRequestEvent("r1"));
+
+    await reporter.stop();
+
+    assert.equal(process.listenerCount("uncaughtException"), baseline);
+    assert.equal(sent.length, 1);
+    assert.equal(reporter.pendingCount, 0);
+  });
+});
+
+describe("MonitorEventReporter process-level errors", () => {
+  it("correlates a captured uncaught exception with the async request context and cause chain", async () => {
+    const sent: IngestPayload[] = [];
+    const reporter = new MonitorEventReporter(
+      makeOptions({ maxBatchSize: 10, maxQueueSize: 10 }),
+      recordingTransport(sent),
+    );
+    reporter.start();
+    // A host-owned listener keeps capture() on the observe-only path (no exit).
+    const hostListener = (): void => undefined;
+    process.on("uncaughtException", hostListener);
+    try {
+      const root = new Error("db write failed");
+      (root as Error & { cause?: unknown }).cause = new Error("connection refused");
+      await runWithMonitorContext(
+        {
+          requestId: "req-42",
+          route: "/users/:id",
+          path: "/users/1",
+          method: "POST",
+          ip: "10.0.0.1",
+          userAgent: "agent/1.0",
+        },
+        async () => {
+          await Promise.resolve();
+          reporter.captureUncaughtException(root, "uncaughtException");
+        },
+      );
+      await reporter.flush();
+    } finally {
+      process.removeListener("uncaughtException", hostListener);
+      await reporter.stop();
+    }
+
+    assert.equal(sent.length, 1);
+    const error = sent[0].errors[0];
+    assert.equal(error.requestId, "req-42");
+    assert.equal(error.route, "/users/:id");
+    assert.equal(error.path, "/users/1");
+    assert.equal(error.method, "POST");
+    assert.equal(error.statusCode, 0);
+    assert.equal(error.ip, "10.0.0.1");
+    assert.equal(error.userAgent, "agent/1.0");
+    assert.equal(error.type, "Error");
+    assert.equal(error.message, "db write failed");
+    assert.equal(error.cause, "Error: connection refused");
+  });
+
+  it("labels a non-Error rejection reason via the origin and omits the request id", async () => {
+    const sent: IngestPayload[] = [];
+    const reporter = new MonitorEventReporter(
+      makeOptions({ maxBatchSize: 10, maxQueueSize: 10 }),
+      recordingTransport(sent),
+    );
+    reporter.start();
+    const hostListener = (): void => undefined;
+    process.on("uncaughtException", hostListener);
+    try {
+      reporter.captureUncaughtException("boom", "unhandledRejection");
+      await reporter.flush();
+    } finally {
+      process.removeListener("uncaughtException", hostListener);
+      await reporter.stop();
+    }
+
+    assert.equal(sent.length, 1);
+    const error = sent[0].errors[0];
+    assert.equal(error.requestId, undefined);
+    assert.equal(error.type, "UnhandledRejection");
+    assert.equal(error.message, "boom");
+    assert.equal(error.statusCode, 0);
+    assert.equal(error.route, "");
+    assert.equal(error.path, "");
+    assert.equal(error.method, "");
+    assert.equal(error.cause, undefined);
   });
 });

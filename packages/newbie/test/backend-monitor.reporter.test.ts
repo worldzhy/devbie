@@ -10,6 +10,7 @@ const baseOptions: ResolvedBackendMonitorOptions = {
   env: "test",
   instanceId: "test-host",
   appVersion: "1.0.0",
+  runtime: "",
   flushIntervalMs: 5000,
   maxBatchSize: 500,
   maxQueueSize: 2000,

@@ -29,8 +29,8 @@ class MonitorReporterLifecycle implements OnModuleInit, OnModuleDestroy {
     this.reporter.start();
   }
 
-  onModuleDestroy(): void {
-    this.reporter.stop();
+  onModuleDestroy(): Promise<void> {
+    return this.reporter.stop();
   }
 }
 

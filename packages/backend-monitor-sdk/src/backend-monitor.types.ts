@@ -22,6 +22,8 @@ export interface BackendMonitorOptions {
   appVersion?: string;
   /** Reporting instance id. Defaults to os.hostname(). */
   instanceId?: string;
+  /** Reporter family label (e.g. "newbie"); omitted from the payload when empty. */
+  runtime?: string;
   /** Flush interval in milliseconds. Defaults to 5000. */
   flushIntervalMs?: number;
   /** Events of each kind sent in one ingest call. Defaults to 500. */
@@ -44,6 +46,7 @@ export const MONITOR_FIELD_LIMITS = {
   requestId: 128,
   type: 200,
   message: 4096,
+  cause: 4096,
   stack: 16000,
   route: 512,
   path: 2048,
@@ -70,6 +73,8 @@ export interface MonitoredErrorEvent {
   requestId?: string;
   type: string;
   message: string;
+  /** Serialized `Error.cause` chain (`Type: message <- ...`), when present. */
+  cause?: string;
   stack?: string;
   route: string;
   path: string;
@@ -85,6 +90,11 @@ export interface IngestPayload {
   env: string;
   instanceId: string;
   appVersion: string;
+  runtime: string;
+  /** Collector self-observability: events dropped by the bounded queue since start. */
+  droppedEvents: number;
+  /** Collector self-observability: batches abandoned after transport failures since start. */
+  failedBatches: number;
   requests: MonitoredRequestEvent[];
   errors: MonitoredErrorEvent[];
 }
@@ -96,6 +106,7 @@ export interface ResolvedBackendMonitorOptions {
   env: string;
   appVersion: string;
   instanceId: string;
+  runtime: string;
   flushIntervalMs: number;
   maxBatchSize: number;
   maxQueueSize: number;

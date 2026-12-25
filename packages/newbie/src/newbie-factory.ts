@@ -9,7 +9,7 @@ import cluster from "node:cluster";
 import os from "node:os";
 import { startHealthReporting } from "@devbie/health-sdk";
 import { startHeartbeat } from "@devbie/heartbeat-sdk";
-import { startBackendMonitoring } from "@devbie/backend-monitor-sdk/nest";
+import { startBackendMonitoring, type BackendMonitoringHandle } from "@devbie/backend-monitor-sdk/nest";
 import { listenWithPortRaceRecovery } from "./port-race";
 import { registerGracefulShutdown } from "./graceful-shutdown";
 import { startModuleHubReporting } from "./module-hub/reporter";
@@ -213,10 +213,12 @@ export class NewbieFactory {
       // ADR-108: the env-group namespaced NW_ keys win over the legacy bare names.
       const backendMonitorEndpoint = process.env.NW_BACKEND_MONITOR_ENDPOINT ?? process.env.BACKEND_MONITOR_ENDPOINT;
       const backendMonitorToken = process.env.NW_BACKEND_MONITOR_TOKEN ?? process.env.BACKEND_MONITOR_TOKEN;
+      let backendMonitorHandle: BackendMonitoringHandle | null = null;
       if (backendMonitorEndpoint && backendMonitorToken) {
-        startBackendMonitoring(app, {
+        backendMonitorHandle = startBackendMonitoring(app, {
           endpoint: backendMonitorEndpoint,
           token: backendMonitorToken,
+          runtime: "newbie",
         });
       }
 
@@ -256,7 +258,7 @@ export class NewbieFactory {
       if (!portRaceRecovery) {
         // Production-style shutdown: drain in-flight requests within a bounded
         // grace period and always terminate afterwards.
-        registerGracefulShutdown(app, server, options.shutdownTimeoutMs ?? 10_000);
+        registerGracefulShutdown(app, server, options.shutdownTimeoutMs ?? 10_000, () => backendMonitorHandle?.stop());
       }
 
       logger.log(`Application is running on: ${await app.getUrl()}`);
