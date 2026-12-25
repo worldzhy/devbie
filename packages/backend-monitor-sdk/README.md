@@ -24,6 +24,11 @@ host application.
   `droppedEvents` / `failedBatches` counters (`runtime` labels the reporter family).
 - **Error causes** — `Error.cause` chains are serialized into the error event's
   `cause` field (bounded depth and length).
+- **Unmatched routes** — 404s without a route template get numeric/UUID path
+  segments masked as `:id` in `route` (the raw `path` stays untouched).
+- **Filter-phase observer** — `observeBackendMonitorException(error, status)`
+  lets exception filters report failures the Nest interceptor never saw (e.g.
+  guard-phase 5xx), deduped against interceptor-captured exceptions.
 - **Framework adapters** — native Express middleware in the main entry; the
   NestJS module/interceptor lives at `@devbie/backend-monitor-sdk/nest`.
 

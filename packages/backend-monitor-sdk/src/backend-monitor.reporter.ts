@@ -63,6 +63,33 @@ function capErrorEvent(event: MonitoredErrorEvent): MonitoredErrorEvent {
  */
 export type MonitorTransport = (payload: IngestPayload) => Promise<void>;
 
+/** Reporter currently bound to the process (`start()` / `stop()` lifecycle). */
+let activeReporter: MonitorEventReporter | null = null;
+
+/** Binds the process-wide observer target (called from reporter start/stop). */
+function bindActiveReporter(reporter: MonitorEventReporter): void {
+  activeReporter = reporter;
+}
+
+/** Clears the observer target when the bound reporter stops. */
+function unbindActiveReporter(reporter: MonitorEventReporter): void {
+  if (activeReporter === reporter) activeReporter = null;
+}
+
+/** Objects (or functions) can be keys of the capture-dedupe WeakSet. */
+function isWeakKey(value: unknown): value is object {
+  return value !== null && (typeof value === "object" || typeof value === "function");
+}
+
+/**
+ * Observes an exception handled outside the Nest interceptor chain (e.g. a
+ * guard-phase failure surfaced by an application exception filter). No-op when
+ * no reporter is active; never throws, never changes the caller's response.
+ */
+export function observeBackendMonitorException(error: unknown, statusCode = 500): void {
+  activeReporter?.observeException(error, statusCode);
+}
+
 /**
  * In-memory batching buffer for monitor events.
  *
@@ -86,6 +113,8 @@ export class MonitorEventReporter {
   private uncaughtExceptionHandler: ((error: Error, origin: string) => void) | null = null;
   /** Promise of the flush currently draining the queue, if any. */
   private activeFlush: Promise<void> | null = null;
+  /** Exception objects already reported (interceptor vs observer dedupe). */
+  private readonly capturedExceptions = new WeakSet<object>();
 
   /** Total events discarded because the queue was full. */
   droppedCount = 0;
@@ -104,6 +133,7 @@ export class MonitorEventReporter {
   /** Starts the periodic flush timer and process-level error capture. */
   start(): void {
     if (this.timer) return;
+    bindActiveReporter(this);
     this.timer = setInterval(() => {
       void this.flush();
     }, this.options.flushIntervalMs);
@@ -134,6 +164,7 @@ export class MonitorEventReporter {
    * graceful shutdown.
    */
   async stop(): Promise<void> {
+    unbindActiveReporter(this);
     if (this.uncaughtExceptionHandler) {
       process.removeListener("uncaughtException", this.uncaughtExceptionHandler);
       this.uncaughtExceptionHandler = null;
@@ -157,6 +188,29 @@ export class MonitorEventReporter {
   /** Enqueues an error event; drops it when the queue is full. */
   enqueueError(event: MonitoredErrorEvent): void {
     this.enqueue({ kind: "error", payload: capErrorEvent(event) });
+  }
+
+  /** Marks an exception object as captured so observer hooks do not duplicate it. */
+  markExceptionCaptured(error: unknown): void {
+    if (isWeakKey(error)) this.capturedExceptions.add(error);
+  }
+
+  /**
+   * Captures an exception observed outside the interceptor chain (guard-phase
+   * failures surfaced by an exception filter). Exceptions the interceptor
+   * already reported are skipped; the event carries the filter's status code
+   * and the AsyncLocalStorage request context when one is bound.
+   */
+  observeException(error: unknown, statusCode = 500): void {
+    try {
+      if (isWeakKey(error)) {
+        if (this.capturedExceptions.has(error)) return;
+        this.capturedExceptions.add(error);
+      }
+      this.enqueueError(this.buildErrorEvent(error, "UnknownError", statusCode));
+    } catch {
+      // Monitoring must never interfere with the host's error path.
+    }
   }
 
   /**
@@ -216,27 +270,32 @@ export class MonitorEventReporter {
     }
   }
 
-  /** Builds the error event for a process-level failure, correlated via ALS when possible. */
-  private buildProcessErrorEvent(error: unknown, origin: string): MonitoredErrorEvent {
+  /** Builds an error event correlated via the ALS request context when possible. */
+  private buildErrorEvent(error: unknown, typeFallback: string, statusCode: number): MonitoredErrorEvent {
     const context = currentMonitorContext();
     const err = error instanceof Error ? error : undefined;
-    const name = err?.constructor?.name;
     return {
-      // A process-level error has no enclosing HTTP request unless an async
+      // Process-level errors have no enclosing HTTP request unless an async
       // continuation carried one; requestId stays absent otherwise.
       requestId: context?.requestId,
-      type: name ?? (origin === "unhandledRejection" ? "UnhandledRejection" : "UnknownError"),
+      type: err?.constructor?.name ?? typeFallback,
       message: err ? err.message : String(error),
       cause: describeErrorCause(error),
       stack: err?.stack,
       route: context?.route ?? "",
       path: context?.path ?? "",
       method: context?.method ?? "",
-      statusCode: 0,
+      statusCode,
       ip: context?.ip,
       userAgent: context?.userAgent,
       occurredAt: new Date().toISOString(),
     };
+  }
+
+  /** Builds the error event for a process-level failure (statusCode is always 0). */
+  private buildProcessErrorEvent(error: unknown, origin: string): MonitoredErrorEvent {
+    const typeFallback = origin === "unhandledRejection" ? "UnhandledRejection" : "UnknownError";
+    return this.buildErrorEvent(error, typeFallback, 0);
   }
 
   /**

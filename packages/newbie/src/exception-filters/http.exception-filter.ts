@@ -1,5 +1,6 @@
 import { Catch, Logger, ArgumentsHost, ExceptionFilter, HttpException } from "@nestjs/common";
 import { Request, Response } from "express";
+import { observeBackendMonitorException } from "@devbie/backend-monitor-sdk";
 
 @Catch(HttpException)
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -10,6 +11,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const response = host.switchToHttp().getResponse<Response>();
     const httpStatus = exception.getStatus(); // such as: 401
     const message = exception.message;
+
+    // 4xx stay request-row-only noise; 5xx HttpExceptions (e.g. thrown by a
+    // guard before interceptors run) join the monitor error stream.
+    if (httpStatus >= 500) observeBackendMonitorException(exception, httpStatus);
 
     // Log the request line and error message only. The request body is
     // deliberately excluded: failed login bodies carry passwords and other
