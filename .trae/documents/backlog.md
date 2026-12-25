@@ -307,6 +307,6 @@
 
 ## ADR-108 落地尾巴（2026-12-25）
 
-- [ ] **`@devbie/newbie` 发布 1.23.0**：`newbie-factory.ts` 的 `NW_*` 双读（ADR-108 D2）已提交，按 RELEASE_CHECKLIST 走 clean build / test / audit / `npm publish --tag latest --access public`，更新 compatibility matrix 与 newbie-starter 模板锁。
+- [x] **`@devbie/newbie` 发布 1.23.0** — done（2026-12-25，devbie `d7b94b95`）：clean build + 70 测试全绿 + `npm audit --omit=dev --workspaces` 0 漏洞；`npm publish --tag latest --access public` 成功，`latest` 约 +3 分钟指向 1.23.0、`.tgz` 约 +6 分钟 200 且 `dist/newbie-factory.js` 含 `NW_*` 双读；compatibility matrix 已更新，newbie-starter / nightwatch-backend 的 pin 与 lock 已升 `^1.23.0`。
 - [ ] **fewbie-starter 模板改动经 dev→main PR 合并**：`instrumentation.ts` 的 `NW_*` 双读 + 测试 + `.env.example` 已在 dev；合并后 nightwatch-frontend 等宿主跑 `fewbie template update` 承接。
 - [ ] **ADR-108 D1 部署期拉取注入与 `newbie secrets export-env` 回退命令**：等被监控应用部署链（ADR-038 一键部署）启动时实现。
