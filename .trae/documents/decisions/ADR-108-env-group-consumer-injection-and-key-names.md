@@ -1,9 +1,10 @@
 # ADR-108: env group 的消费端——部署期拉取注入与 NW_ 键名切换
 
-状态：提议中
+状态：已采纳
 日期：2026-12-25
 归属：devbie（SDK 读取与部署链契约）；starter 模板实施随 `template update` 承接
 Supersedes: 无（落地 registry `aws-secrets-manager` README 的部署契约段落；对应 2026-11-09 D1 拍板 A 的上线后里程碑）
+采纳记录（2026-12-25）：D2 已实施——`packages/newbie` 的 `newbie-factory.ts` 与 fewbie-starter 模板的 `instrumentation.ts` 改为 `NW_*` 优先、旧裸名回退（模板测试补 NW_ 优先用例；两个 starter 的 `.env.example` 注明）。D1 的部署期拉取注入暂缓：被监控应用的部署链（一键部署 ADR-038）仍搁置，没有可注入的消费端；落地时在部署脚本里按 `{ ...__platform, ...customEnv }` 扁平化注入（`__rotation` 永不注入）。B 方案的 `newbie secrets export-env` 回退命令未实现，随 D1 一起落地。
 
 ## 背景
 

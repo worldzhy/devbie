@@ -304,3 +304,9 @@
 - [ ] **模板缺 host 引导入口 → ADR-106（已落地，待自证）**：virgin host 上没有 `/opt/<app>/scripts/deploy.sh` 与 `env.config.json`，模板不发行任何等价入口。**已落地（2026-12-24）**：`newbie-starter` 新增 `deploy/host/install-host.sh`（零参数，身份只取实例 `App` / `Environment` tag → 读 `host-scripts` 参数 → 校验 sha256 → 落脚本与身份文件 → `exec deploy.sh --apply`，不建基础设施），`deploy.yml` 的 `no scripts/deploy.sh` 守卫换成"checkout + 投递引导脚本"，README/注释/`ci.yml` 语法门同步；`@devbie/newbie-cli` 1.37.0 登记该文件（受管文件 37 → 38），模板锁 `^1.37.0` 且 `check:template` 绿。**剩余**：D5 五条自证（virgin 实例上走一次真实批准后的 apply、预写文件不被覆盖、tag 与文件冲突时拒绝），取证后写进 ADR。
 - [ ] **私有仓库的 registry 凭证路径 → ADR-107（已落地，待自证）**：`lib.sh` 的 `ecr_login` 只认 `.dkr.ecr.`，私有 GHCR 没有任何凭证入口。**已落地（2026-12-24）**：`ecr_login` → `registry_login`（ECR / `DOCKER_AUTH_CONFIG` / 静态键对 / 匿名 / 半个键 fail-closed 五条分派），`deploy.sh` 调用点与拉取失败提示同步，`install-host.sh` 增加"只给一个键即拒绝"的自检，新增 `deploy/test/registry-login.test.sh`（19 条断言）并接进 `test:deploy`，README 补「Private images」段。**剩余**：D5 四条自证（私有仓库临时环境跑一次 `--apply`，含 `docker pull` 成功与缺键报错原文），与 ADR-106 的自证合并执行。
 - [ ] **GHCR 一次性产物**：`ghcr.io/worldzhy/newbie-starter/backend`（tag `0ba8acb3…`）需在有 `delete:packages` scope 的凭据下删除；现有两条 PAT 都只有 `repo`/`workflow`/`read:user`。
+
+## ADR-108 落地尾巴（2026-12-25）
+
+- [ ] **`@devbie/newbie` 发布 1.23.0**：`newbie-factory.ts` 的 `NW_*` 双读（ADR-108 D2）已提交，按 RELEASE_CHECKLIST 走 clean build / test / audit / `npm publish --tag latest --access public`，更新 compatibility matrix 与 newbie-starter 模板锁。
+- [ ] **fewbie-starter 模板改动经 dev→main PR 合并**：`instrumentation.ts` 的 `NW_*` 双读 + 测试 + `.env.example` 已在 dev；合并后 nightwatch-frontend 等宿主跑 `fewbie template update` 承接。
+- [ ] **ADR-108 D1 部署期拉取注入与 `newbie secrets export-env` 回退命令**：等被监控应用部署链（ADR-038 一键部署）启动时实现。
