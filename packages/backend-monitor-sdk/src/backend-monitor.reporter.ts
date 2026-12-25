@@ -5,11 +5,19 @@ import {
   type MonitoredRequestEvent,
   type ResolvedBackendMonitorOptions,
 } from "./backend-monitor.types";
+import { describeErrorCause } from "./error-cause.util";
+import { currentMonitorContext } from "./request-context";
 
 type QueueItem = { kind: "request"; payload: MonitoredRequestEvent } | { kind: "error"; payload: MonitoredErrorEvent };
 
 /** Timeout for one ingest HTTP call, so a hung platform cannot hold the flush lock. */
 const TRANSPORT_TIMEOUT_MS = 10_000;
+
+/** Hard cap for the last-ditch flush before a fatal uncaught exception exits. */
+const FATAL_FLUSH_TIMEOUT_MS = 1_000;
+
+/** Hard cap for draining the queue on stop() during a graceful shutdown. */
+const STOP_FLUSH_TIMEOUT_MS = 3_000;
 
 /** Clamp one string to the server-side DTO maximum. */
 function cap(value: string, limit: number): string {
@@ -39,6 +47,7 @@ function capErrorEvent(event: MonitoredErrorEvent): MonitoredErrorEvent {
     requestId: capOptional(event.requestId, MONITOR_FIELD_LIMITS.requestId),
     type: cap(event.type, MONITOR_FIELD_LIMITS.type),
     message: cap(event.message, MONITOR_FIELD_LIMITS.message),
+    cause: capOptional(event.cause, MONITOR_FIELD_LIMITS.cause),
     stack: capOptional(event.stack, MONITOR_FIELD_LIMITS.stack),
     route: cap(event.route, MONITOR_FIELD_LIMITS.route),
     path: cap(event.path, MONITOR_FIELD_LIMITS.path),
@@ -73,6 +82,10 @@ export class MonitorEventReporter {
   private flushing = false;
   /** Guards against duplicate beforeExit listeners across start/stop cycles. */
   private beforeExitHandler: (() => void) | null = null;
+  /** Guards against duplicate process-level error listeners across start/stop cycles. */
+  private uncaughtExceptionHandler: ((error: Error, origin: string) => void) | null = null;
+  /** Promise of the flush currently draining the queue, if any. */
+  private activeFlush: Promise<void> | null = null;
 
   /** Total events discarded because the queue was full. */
   droppedCount = 0;
@@ -88,7 +101,7 @@ export class MonitorEventReporter {
     private readonly transport?: MonitorTransport,
   ) {}
 
-  /** Starts the periodic flush timer. */
+  /** Starts the periodic flush timer and process-level error capture. */
   start(): void {
     if (this.timer) return;
     this.timer = setInterval(() => {
@@ -97,17 +110,34 @@ export class MonitorEventReporter {
     // Do not keep the process alive just for monitoring flushes.
     this.timer.unref?.();
     // Best-effort drain when the event loop empties. May not complete (e.g. on
-    // a hard kill); it must never throw and must never block exit.
+    // a hard kill); it must never throw and never block exit.
     if (!this.beforeExitHandler) {
       this.beforeExitHandler = () => {
         void this.flush();
       };
       process.once("beforeExit", this.beforeExitHandler);
     }
+    if (!this.uncaughtExceptionHandler) {
+      // uncaughtException (not uncaughtExceptionMonitor) because the default
+      // Node crash must be reproduced after the last-ditch flush; see
+      // captureUncaughtException for the host-listener guard.
+      this.uncaughtExceptionHandler = (error, origin) => {
+        this.captureUncaughtException(error, origin);
+      };
+      process.on("uncaughtException", this.uncaughtExceptionHandler);
+    }
   }
 
-  /** Stops the timer and detaches the beforeExit drain listener. */
-  stop(): void {
+  /**
+   * Stops timers and process listeners synchronously, then drains the queue
+   * best-effort within a hard bound. Never throws; safe to await during a
+   * graceful shutdown.
+   */
+  async stop(): Promise<void> {
+    if (this.uncaughtExceptionHandler) {
+      process.removeListener("uncaughtException", this.uncaughtExceptionHandler);
+      this.uncaughtExceptionHandler = null;
+    }
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
@@ -116,6 +146,7 @@ export class MonitorEventReporter {
       process.removeListener("beforeExit", this.beforeExitHandler);
       this.beforeExitHandler = null;
     }
+    await this.drainWithTimeout(STOP_FLUSH_TIMEOUT_MS);
   }
 
   /** Enqueues a request event; drops it when the queue is full. */
@@ -126,6 +157,41 @@ export class MonitorEventReporter {
   /** Enqueues an error event; drops it when the queue is full. */
   enqueueError(event: MonitoredErrorEvent): void {
     this.enqueue({ kind: "error", payload: capErrorEvent(event) });
+  }
+
+  /**
+   * Captures a process-level uncaught exception (or an unhandled rejection
+   * raised as one by Node's default `--unhandled-rejections=throw`).
+   *
+   * Behaviour-preserving contract: when the host has its own uncaughtException
+   * listener, only capture and let the host decide the process fate. When this
+   * SDK is the sole listener, reproduce Node's default crash — print the
+   * error, flush best-effort within a hard bound, then exit(1).
+   *
+   * @internal Exposed for tests and advanced embedding; not part of the app API.
+   */
+  captureUncaughtException(error: unknown, origin = "uncaughtException"): void {
+    try {
+      this.enqueueError(this.buildProcessErrorEvent(error, origin));
+    } catch {
+      // Monitoring must never interfere with the host's crash path.
+    }
+
+    // Another listener (installed by the host) owns the process fate.
+    if (process.listenerCount("uncaughtException") > 1) return;
+
+    try {
+      console.error(error);
+    } catch {
+      // Ignore exotic objects whose inspection throws.
+    }
+    const forceExit = setTimeout(() => process.exit(1), FATAL_FLUSH_TIMEOUT_MS);
+    void this.drainAll()
+      .catch(() => undefined)
+      .finally(() => {
+        clearTimeout(forceExit);
+        process.exit(1);
+      });
   }
 
   /** Current queue length (observability/test helper). */
@@ -148,6 +214,29 @@ export class MonitorEventReporter {
     if (this.requestCount >= this.options.maxBatchSize || this.errorCount >= this.options.maxBatchSize) {
       void this.flush();
     }
+  }
+
+  /** Builds the error event for a process-level failure, correlated via ALS when possible. */
+  private buildProcessErrorEvent(error: unknown, origin: string): MonitoredErrorEvent {
+    const context = currentMonitorContext();
+    const err = error instanceof Error ? error : undefined;
+    const name = err?.constructor?.name;
+    return {
+      // A process-level error has no enclosing HTTP request unless an async
+      // continuation carried one; requestId stays absent otherwise.
+      requestId: context?.requestId,
+      type: name ?? (origin === "unhandledRejection" ? "UnhandledRejection" : "UnknownError"),
+      message: err ? err.message : String(error),
+      cause: describeErrorCause(error),
+      stack: err?.stack,
+      route: context?.route ?? "",
+      path: context?.path ?? "",
+      method: context?.method ?? "",
+      statusCode: 0,
+      ip: context?.ip,
+      userAgent: context?.userAgent,
+      occurredAt: new Date().toISOString(),
+    };
   }
 
   /**
@@ -177,40 +266,80 @@ export class MonitorEventReporter {
       env: this.options.env,
       instanceId: this.options.instanceId,
       appVersion: this.options.appVersion,
+      runtime: this.options.runtime,
+      // Collector self-observability: cumulative counters of this reporter
+      // process, so the platform can tell when monitoring itself dropped data.
+      droppedEvents: this.droppedCount,
+      failedBatches: this.failedBatchCount,
       requests,
       errors,
     };
   }
 
   /**
-   * Ships one batch. Overlapping calls are skipped (the next interval picks up
-   * leftovers). A failed transport drops the batch silently after a warning;
-   * events must never be retried back into the queue (a hard-down platform
-   * would make it grow unbounded).
+   * Ships the queue. Overlapping calls are skipped (the running drain picks up
+   * newly enqueued events). A failed transport drops the batch silently after
+   * a warning; events must never be retried back into the queue (a hard-down
+   * platform would make it grow unbounded).
    */
   async flush(): Promise<void> {
     if (this.flushing) return;
-    const batch = this.takeBatch();
-    if (!batch) return;
+    await this.drainInternal();
+  }
 
+  private async drainInternal(): Promise<void> {
+    const run = this.runBatchLoop();
+    this.activeFlush = run;
+    try {
+      await run;
+    } finally {
+      if (this.activeFlush === run) this.activeFlush = null;
+    }
+  }
+
+  private async runBatchLoop(): Promise<void> {
     this.flushing = true;
     try {
-      const send = this.transport ?? this.defaultTransport;
-      await send(batch);
-    } catch (error) {
-      this.failedBatchCount += 1;
-      // Console (not a framework logger): the core reporter stays dependency-free.
-      console.warn(
-        `[BackendMonitor] Dropped backend monitor batch (requests=${batch.requests.length}, errors=${batch.errors.length}): ${
-          (error as Error)?.message ?? error
-        }`,
-      );
+      for (;;) {
+        const batch = this.takeBatch();
+        if (!batch) return;
+        try {
+          const send = this.transport ?? this.defaultTransport;
+          await send(batch);
+        } catch (error) {
+          this.failedBatchCount += 1;
+          // Console (not a framework logger): the core reporter stays dependency-free.
+          console.warn(
+            `[BackendMonitor] Dropped backend monitor batch (requests=${batch.requests.length}, errors=${batch.errors.length}): ${
+              (error as Error)?.message ?? error
+            }`,
+          );
+        }
+      }
     } finally {
       this.flushing = false;
     }
+  }
 
-    // More events remained because one kind exceeded the cap; flush again.
-    if (this.queue.length > 0) await this.flush();
+  /** Waits for an in-flight flush, then drains whatever is still queued. */
+  private async drainAll(): Promise<void> {
+    if (this.activeFlush) await this.activeFlush.catch(() => undefined);
+    await this.flush();
+    if (this.activeFlush) await this.activeFlush.catch(() => undefined);
+  }
+
+  /** Runs drainAll with a hard time bound; resolves either way, never rejects. */
+  private async drainWithTimeout(timeoutMs: number): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+      timer.unref?.();
+    });
+    try {
+      await Promise.race([this.drainAll().catch(() => undefined), timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   /** Real network transport used outside tests. */

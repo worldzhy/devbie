@@ -1,6 +1,6 @@
 {
   "name": "@devbie/newbie",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "description": "newbie backend framework runtime",
   "license": "MIT",
   "repository": {
@@ -38,7 +38,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@devbie/backend-monitor-sdk": "^1.2.0",
+    "@devbie/backend-monitor-sdk": "^1.4.0",
     "@devbie/health-sdk": "^1.1.0",
     "@devbie/heartbeat-sdk": "^1.2.0",
     "@devbie/modules-state": "^1.3.0",

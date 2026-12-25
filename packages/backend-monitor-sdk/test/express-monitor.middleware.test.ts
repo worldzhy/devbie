@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import type { MonitorEventReporter } from "../src/backend-monitor.reporter";
 import type { MonitoredRequestEvent } from "../src/backend-monitor.types";
 import { createExpressMonitorMiddleware } from "../src/express-monitor.middleware";
+import { currentMonitorContext, type MonitorRequestContext } from "../src/request-context";
 import { INGEST_PATH, LOOP_GUARD_HEADER } from "../src/request-meta.util";
 
 interface MockResponse extends Partial<Response> {
@@ -73,6 +74,37 @@ describe("createExpressMonitorMiddleware", () => {
     assert.equal(captured[0].ip, "127.0.0.1");
     assert.equal(captured[0].userAgent, "agent/1.0");
     assert.ok(captured[0].requestId.length > 0);
+  });
+
+  it("binds the request context to the async chain for process-level correlation", async () => {
+    const captured: MonitoredRequestEvent[] = [];
+    const reporter = {
+      enqueueRequest: (event: MonitoredRequestEvent) => captured.push(event),
+    } as unknown as MonitorEventReporter;
+    const middleware = createExpressMonitorMiddleware(reporter);
+    const request = mockRequest({ ip: "10.0.0.7", method: "post" });
+    const response = mockResponse();
+
+    const observed = await new Promise<MonitorRequestContext | undefined>((resolve) => {
+      middleware(
+        request,
+        response as Response,
+        (() => {
+          setImmediate(() => resolve(currentMonitorContext()));
+        }) as NextFunction,
+      );
+    });
+
+    assert.ok(observed);
+    assert.equal(observed?.path, "/users/1");
+    assert.equal(observed?.method, "POST");
+    assert.equal(observed?.ip, "10.0.0.7");
+
+    response.emitFinish();
+    assert.equal(captured.length, 1);
+    assert.equal(observed?.requestId, captured[0].requestId);
+    // The route template is backfilled once routing resolved.
+    assert.equal(observed?.route, "/users/:id");
   });
 
   it("skips ingest-path traffic entirely so the probe never records itself", () => {

@@ -29,9 +29,9 @@ function track(handle: BackendMonitoringHandle | null): BackendMonitoringHandle 
   return handle;
 }
 
-afterEach(() => {
+afterEach(async () => {
   while (handles.length > 0) {
-    handles.pop()!.stop();
+    await handles.pop()!.stop();
   }
 });
 
@@ -71,13 +71,13 @@ describe("startBackendMonitoring", () => {
     assert.equal(second.interceptors.length, 0);
   });
 
-  it("releases the singleton on stop so a later bootstrap starts fresh", () => {
+  it("releases the singleton on stop so a later bootstrap starts fresh", async () => {
     const first = createFakeApp();
     const second = createFakeApp();
 
     const handle1 = startBackendMonitoring(first.app, configuredOptions);
     assert.notEqual(handle1, null);
-    handle1!.stop();
+    await handle1!.stop();
 
     const handle2 = track(startBackendMonitoring(second.app, configuredOptions));
     assert.notEqual(handle2, null);

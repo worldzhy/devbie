@@ -13,6 +13,7 @@ export function resolveBackendMonitorOptions(options: BackendMonitorOptions): Re
     env: options.env ?? process.env.ENVIRONMENT ?? "",
     appVersion: options.appVersion ?? "",
     instanceId: options.instanceId ?? hostname(),
+    runtime: options.runtime ?? "",
     flushIntervalMs: options.flushIntervalMs ?? 5000,
     maxBatchSize: options.maxBatchSize ?? 500,
     maxQueueSize: options.maxQueueSize ?? 2000,

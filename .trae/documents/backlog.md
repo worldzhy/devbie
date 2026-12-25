@@ -69,7 +69,7 @@
 
 - （已完成）外部 registry 验证：`@devbie/fewbie-cli` 1.12.0 已发布，nwf 升级后 `modules apply/update/adapters --check` 全绿并挂进 CI（`1d5978c` + `8584cbc`）。crewbie 不在工作区，其 pin 升级仍由下文条目跟踪。
 
-- [ ] `[2026-11-12 ADR-044 遗留]` **frontend-monitor 手机号读路径清尾（P3）**：写入链路已删除，`phone` 列恒为空但读侧仍在——2026-12-22 复核：后端仍有 `custom/environment/error` DTO 的 `phone` 查询参数、`error.service.ts` 的 `ilike(phone, …)`、`analysis.service.ts:22` 的 `$match.phone`、`pvuvip.service.ts:179` 的 `$group.phone`；前端仍有 `frontend-monitor/user-traces/page.tsx` 的手机号搜索输入、`components/detail-shared.tsx:69` 的手机号展示。下一步：确认无人依赖后一次性移除，或改为展示层明确标注「已停止采集」。
+- [x] `[2026-11-12 ADR-044 遗留]` **frontend-monitor 手机号读路径清尾（P3）** — done（2026-12-25）：读侧一次清空，存储列按 ADR-044 保留。registry `abb04d14` 删除 `error.service.ts` 的 `ilike(phone, …)`、`analysis` 的 `$match.phone` 与控制器传参、`pvuvip` 的 `$group.phone` 及 `ajax/custom/environment/error` 响应 DTO 的 `phone` 字段；nightwatch-backend `28f3857a` 经本地 registry `modules update` 装配（`apply --check` 绿、1674 测试通过）；nightwatch-frontend `34dcee82` 移除 `user-traces`/`errors` 手机号搜索框与 `detail-shared` 的 `phone` 展示、删除 `searchByPhone` 词条，`apits` 重生成 `api.ts` 去掉 4 个响应 DTO 的 `phone`（377 测试通过）。
 
 - [ ] **严格 CSP（nonce 化）**（R23-01 后续，2026-11-08）：`deploy/Caddyfile.tmpl` 已落地基线安全头，但 `script-src/style-src` 仍为 `'unsafe-inline'`（Next.js bootstrap 与 theme 内联脚本所需）。后续方向：proxy.ts（Next 16 proxy 约定）生成 per-request nonce 注入 CSP 头与内联脚本，或 theme 脚本外部化 + Next nonce 支持就绪后收紧为 `script-src 'self' 'nonce-…'`。涉及 newbie-starter（Caddyfile）与 fewbie-starter（layout/proxy 模板）。
 
@@ -92,7 +92,7 @@
 ## ADR-046/ADR-056 实现收尾（2026-11-13）
 
 - [ ] **接入页浏览器端到端验证**：nightwatch-frontend 两段式接入页（接入账户 → 保存角色 → rotation ARN / 解绑）已完成 lint/build 与接口面核对（OpenAPI 已暴露 `/accounts`、`/consumers`，本地迁移后 1 binding / 1 usage 数据完好），但尚未做浏览器点击级验证。
-- [ ] **生产环境确认 AWS Accounts 权限组**：该组已从手工数据改为 seed 代码声明（nightwatch-backend `f339f54`：`routePath=/aws-accounts`、HEADER_NAVIGATION、navOrder=2 紧随 Projects、navIcon=Cloud，`module/aws-identity` 命名空间派生 AwsCrossAccountBinding / AwsCrossAccountBindingUsage × List/Get/Create/Update/Delete 共 10 条原子），生产下次部署执行 seed 即自动种入并按 seed 的 MEMBER 绑定规则生效，无需手工 SQL。**2026-12-22 降级**：`db-seed` 已是每次 apply 的固定行（stack.yml `activationGroup: seed`），2026-12-21 起生产多次发布均执行过 seed，判据大概率已满足——只需一次人工核对（生产库出现该组、`/aws-accounts` 顶部入口可见），核对后删除本条。
+- [x] **生产环境确认 AWS Accounts 权限组** — done（2026-12-26，生产只读核对）：生产库存在 `AWS Accounts` 组（`routePath=/aws-accounts`、`HEADER_NAVIGATION`、`navOrder=2`、`navLabel=AWS Accounts`、`navIcon=Cloud`），资源含 `AwsCrossAccountBinding` / `AwsCrossAccountBindingUsage` / `Ec2Instance` / `RdsInstance`（各 List/Get/Create/Update/Delete 五原子）；MEMBER 角色绑定 15 个 builtin 组（含 AWS Accounts，不含 All/IAM），ADMIN 绑定全部 17 个；`https://nw.inceptionpad.com/aws-accounts` 返回 200。
 ## ADR-062 通知投递规则（P2 已落地，2026-11-13）
 
 > 真源：newbie-modules `.trae/documents/decisions/ADR-062-notification-delivery-rules-decouple-severity-from-push.md`。已完成：P0 三张表 + alert 固化 verdict + 记录挂 alertId（registry `66177de` → backend `22c5086`，migration `20261113140042_notification_delivery_rules`）；P1 `NotifyResult` 增加 `decision` / `reason`、alert 存 `verdictReason`、每次投递写 `NotificationDeliveryAttempt`、宿主 push 腿改读 `decision`（registry `d34712b` → backend `14e6a4b`，migration `20261113142406_notification_alert_verdict_reason`）；P2 旧门禁退场 + 规则 CRUD/模拟器/投递原因（registry `e157c7b`→`8c6ad23` → backend `89278e9`/`91d6114` + frontend `c2ce1d5`，migration `20261113152000_drop_notification_minimum_severity`）。reason 取值收敛为 `rule` / `no-rule-matched`。P2 要点：删 `recoveryOf`/`minimumSeverity`/`pushSuppressed`；规则表首装 seed 两条默认规则（`high→deliver`、`recovered→deliver`，后者保证恢复推送不被静默）；settings 页新增规则表（拖拽排序、不露 priority、suppress 归「例外」）与模拟器；通知详情加投递原因折叠。以下为剩余阶段。
@@ -310,3 +310,8 @@
 - [x] **`@devbie/newbie` 发布 1.23.0** — done（2026-12-25，devbie `d7b94b95`）：clean build + 70 测试全绿 + `npm audit --omit=dev --workspaces` 0 漏洞；`npm publish --tag latest --access public` 成功，`latest` 约 +3 分钟指向 1.23.0、`.tgz` 约 +6 分钟 200 且 `dist/newbie-factory.js` 含 `NW_*` 双读；compatibility matrix 已更新，newbie-starter / nightwatch-backend 的 pin 与 lock 已升 `^1.23.0`。
 - [x] **fewbie-starter / newbie-starter 模板改动经 dev→main PR 合并** — done（2026-12-25）：fewbie-starter PR #82（`NW_HEARTBEAT_*` 双读 + 测试 + `.env.example` + `.fewbie/framework.json` 基线，合并 `edc127a9b6`）与 newbie-starter PR #112（`@devbie/newbie ^1.23.0` + `.env.example`，合并 `3d00168563`）已合并；nightwatch-frontend 与 nightwatch-backend 已跑 `template update` 承接，`check:template-deps -w @devbie/newbie-cli` 输出 `No drift`。
 - [ ] **ADR-108 D1 部署期拉取注入与 `newbie secrets export-env` 回退命令**：等被监控应用部署链（ADR-038 一键部署）启动时实现。
+
+## backend-monitor 采集补齐后续（2026-12-26，ADR-097 之外）
+
+- [ ] **SDK 异常覆盖补到守卫/中间件阶段**：Nest 拦截器只看到守卫之后的异常，401/403/429、body 解析失败、未匹配路由的 404 会绕过 `tap({ error })`（只有请求行、没有错误行）。可换全局异常过滤器并只上报非 4xx 异常，避免鉴权噪声刷屏。
+- [ ] **未匹配路由的 `route` 归一化**：404 请求行 `route` 为空，聚合只能落回带具体 id 的 `path`；可对未匹配路径做 UUID/数字段掩码后再入 `route`。
