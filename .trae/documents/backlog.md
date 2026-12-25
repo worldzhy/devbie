@@ -69,7 +69,7 @@
 
 - （已完成）外部 registry 验证：`@devbie/fewbie-cli` 1.12.0 已发布，nwf 升级后 `modules apply/update/adapters --check` 全绿并挂进 CI（`1d5978c` + `8584cbc`）。crewbie 不在工作区，其 pin 升级仍由下文条目跟踪。
 
-- [ ] `[2026-11-12 ADR-044 遗留]` **frontend-monitor 手机号读路径清尾（P3）**：写入链路已删除，`phone` 列恒为空但读侧仍在——2026-12-22 复核：后端仍有 `custom/environment/error` DTO 的 `phone` 查询参数、`error.service.ts` 的 `ilike(phone, …)`、`analysis.service.ts:22` 的 `$match.phone`、`pvuvip.service.ts:179` 的 `$group.phone`；前端仍有 `frontend-monitor/user-traces/page.tsx` 的手机号搜索输入、`components/detail-shared.tsx:69` 的手机号展示。下一步：确认无人依赖后一次性移除，或改为展示层明确标注「已停止采集」。
+- [x] `[2026-11-12 ADR-044 遗留]` **frontend-monitor 手机号读路径清尾（P3）** — done（2026-12-25）：读侧一次清空，存储列按 ADR-044 保留。registry `abb04d14` 删除 `error.service.ts` 的 `ilike(phone, …)`、`analysis` 的 `$match.phone` 与控制器传参、`pvuvip` 的 `$group.phone` 及 `ajax/custom/environment/error` 响应 DTO 的 `phone` 字段；nightwatch-backend `28f3857a` 经本地 registry `modules update` 装配（`apply --check` 绿、1674 测试通过）；nightwatch-frontend `34dcee82` 移除 `user-traces`/`errors` 手机号搜索框与 `detail-shared` 的 `phone` 展示、删除 `searchByPhone` 词条，`apits` 重生成 `api.ts` 去掉 4 个响应 DTO 的 `phone`（377 测试通过）。
 
 - [ ] **严格 CSP（nonce 化）**（R23-01 后续，2026-11-08）：`deploy/Caddyfile.tmpl` 已落地基线安全头，但 `script-src/style-src` 仍为 `'unsafe-inline'`（Next.js bootstrap 与 theme 内联脚本所需）。后续方向：proxy.ts（Next 16 proxy 约定）生成 per-request nonce 注入 CSP 头与内联脚本，或 theme 脚本外部化 + Next nonce 支持就绪后收紧为 `script-src 'self' 'nonce-…'`。涉及 newbie-starter（Caddyfile）与 fewbie-starter（layout/proxy 模板）。
 
