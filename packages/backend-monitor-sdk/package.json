@@ -1,6 +1,6 @@
 {
   "name": "@devbie/backend-monitor-sdk",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Framework-agnostic backend monitor reporter (bounded batching to a configurable ingest URL) with a NestJS adapter",
   "license": "MIT",
   "repository": {

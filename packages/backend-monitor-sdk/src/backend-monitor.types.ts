@@ -53,7 +53,65 @@ export const MONITOR_FIELD_LIMITS = {
   method: 10,
   ip: 64,
   userAgent: 512,
+  concernKey: 200,
+  concernMessage: 4096,
+  concernDataBytes: 8192,
 } as const;
+
+/**
+ * Severity vocabulary for business concerns, a local copy of the alert /
+ * notification domain's five levels (the SDK stays zero-dependency and never
+ * imports another package's vocabulary).
+ */
+export const CONCERN_SEVERITIES = ["info", "low", "medium", "high", "critical"] as const;
+
+/** Severity level of a business concern. */
+export type ConcernSeverity = (typeof CONCERN_SEVERITIES)[number];
+
+/** Runtime guard for {@link ConcernSeverity}. */
+export function isConcernSeverity(value: unknown): value is ConcernSeverity {
+  return typeof value === "string" && (CONCERN_SEVERITIES as readonly string[]).includes(value);
+}
+
+/** Scalar value accepted in a concern's shallow data object. */
+export type ConcernDataValue = string | number | boolean | null;
+
+/** Shallow key/value data carried by a concern; keys become template variables. */
+export type ConcernData = Record<string, ConcernDataValue>;
+
+/** Lifecycle state of a concern occurrence on the wire. */
+export type ConcernState = "firing" | "resolved";
+
+/** Wire shape of one concern event inside the ingest payload. */
+export interface MonitoredConcernEvent {
+  key: string;
+  state: ConcernState;
+  severity: ConcernSeverity;
+  message?: string;
+  data?: ConcernData;
+}
+
+/** Input of the top-level `reportConcern` helper. */
+export interface ReportConcernInput {
+  /** Concern identity, convention `<domain>.<event>`, e.g. `order.payment.failed`. */
+  key: string;
+  /** Optional human-readable explanation (capped at 4096 characters). */
+  message?: string;
+  /** Severity level; defaults to `medium` when omitted. */
+  severity?: ConcernSeverity;
+  /**
+   * Optional shallow data (string / number / boolean / null) rendered as
+   * template variables; serialized size is capped at 8192 bytes, over-limit
+   * data is omitted. Convention: `data.link` is the notification click URL.
+   */
+  data?: ConcernData;
+}
+
+/** Input of the top-level `resolveConcern` helper. */
+export interface ResolveConcernInput {
+  /** Concern identity previously reported via `reportConcern`. */
+  key: string;
+}
 
 /** A single HTTP request metric captured by the probe. */
 export interface MonitoredRequestEvent {
@@ -97,6 +155,7 @@ export interface IngestPayload {
   failedBatches: number;
   requests: MonitoredRequestEvent[];
   errors: MonitoredErrorEvent[];
+  concerns: MonitoredConcernEvent[];
 }
 
 /** Fully resolved options with defaults applied. */

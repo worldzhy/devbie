@@ -1,14 +1,27 @@
 import {
   MONITOR_FIELD_LIMITS,
+  isConcernSeverity,
+  type ConcernData,
+  type ConcernDataValue,
+  type ConcernState,
   type IngestPayload,
+  type MonitoredConcernEvent,
   type MonitoredErrorEvent,
   type MonitoredRequestEvent,
+  type ReportConcernInput,
   type ResolvedBackendMonitorOptions,
+  type ResolveConcernInput,
 } from "./backend-monitor.types";
 import { describeErrorCause } from "./error-cause.util";
 import { currentMonitorContext } from "./request-context";
 
-type QueueItem = { kind: "request"; payload: MonitoredRequestEvent } | { kind: "error"; payload: MonitoredErrorEvent };
+type QueueItem =
+  | { kind: "request"; payload: MonitoredRequestEvent }
+  | { kind: "error"; payload: MonitoredErrorEvent }
+  | { kind: "concern"; payload: MonitoredConcernEvent };
+
+/** Concern key grammar shared with the ingest DTO. */
+const CONCERN_KEY_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
 
 /** Timeout for one ingest HTTP call, so a hung platform cannot hold the flush lock. */
 const TRANSPORT_TIMEOUT_MS = 10_000;
@@ -57,6 +70,66 @@ function capErrorEvent(event: MonitoredErrorEvent): MonitoredErrorEvent {
   };
 }
 
+function capConcernEvent(event: MonitoredConcernEvent): MonitoredConcernEvent {
+  if (event.message === undefined) return { ...event };
+  return {
+    ...event,
+    message: cap(event.message, MONITOR_FIELD_LIMITS.concernMessage),
+  };
+}
+
+/**
+ * Keeps only scalar data values and omits the whole object when its JSON form
+ * exceeds the ingest byte budget (an over-limit field would make the server
+ * reject the entire batch).
+ */
+function sanitizeConcernData(data: unknown): ConcernData | undefined {
+  if (data === null || typeof data !== "object" || Array.isArray(data)) return undefined;
+  const sanitized: Record<string, ConcernDataValue> = {};
+  let entries = 0;
+  for (const [key, value] of Object.entries(data)) {
+    if (
+      typeof value === "string" ||
+      typeof value === "boolean" ||
+      value === null ||
+      (typeof value === "number" && Number.isFinite(value))
+    ) {
+      // defineProperty so a key literally named "__proto__" stays plain data
+      // instead of mutating the prototype.
+      Object.defineProperty(sanitized, key, { value, enumerable: true, configurable: true, writable: true });
+      entries += 1;
+    }
+  }
+  if (entries === 0) return undefined;
+  const bytes = Buffer.byteLength(JSON.stringify(sanitized), "utf8");
+  return bytes > MONITOR_FIELD_LIMITS.concernDataBytes ? undefined : sanitized;
+}
+
+/** Builds a sanitized wire event, or null when the concern key is invalid. */
+function buildConcernEvent(
+  input: ReportConcernInput | ResolveConcernInput,
+  state: ConcernState,
+): MonitoredConcernEvent | null {
+  const key = typeof input?.key === "string" ? input.key : "";
+  if (key.length === 0 || key.length > MONITOR_FIELD_LIMITS.concernKey || !CONCERN_KEY_PATTERN.test(key)) {
+    return null;
+  }
+  const report = input as ReportConcernInput;
+  const event: MonitoredConcernEvent = {
+    key,
+    state,
+    severity: isConcernSeverity(report.severity) ? report.severity : "medium",
+  };
+  if (state === "firing") {
+    if (typeof report.message === "string") {
+      event.message = cap(report.message, MONITOR_FIELD_LIMITS.concernMessage);
+    }
+    const data = sanitizeConcernData(report.data);
+    if (data) event.data = data;
+  }
+  return event;
+}
+
 /**
  * Transport abstraction; the default posts to `endpoint` (the full ingest
  * URL) verbatim. Injected in tests with a fake function.
@@ -88,6 +161,33 @@ function isWeakKey(value: unknown): value is object {
  */
 export function observeBackendMonitorException(error: unknown, statusCode = 500): void {
   activeReporter?.observeException(error, statusCode);
+}
+
+/**
+ * Reports a business concern occurrence (`firing` lifecycle) through the
+ * active reporter queue. No-op when monitoring is not started; never throws.
+ * Invalid keys are dropped instead of poisoning the batch.
+ */
+export function reportConcern(input: ReportConcernInput): void {
+  try {
+    const event = buildConcernEvent(input, "firing");
+    if (event) activeReporter?.enqueueConcern(event);
+  } catch {
+    // Monitoring must never interfere with the host's business path.
+  }
+}
+
+/**
+ * Resolves a previously reported business concern (`resolved` lifecycle).
+ * No-op when monitoring is not started; never throws.
+ */
+export function resolveConcern(input: ResolveConcernInput): void {
+  try {
+    const event = buildConcernEvent(input, "resolved");
+    if (event) activeReporter?.enqueueConcern(event);
+  } catch {
+    // Monitoring must never interfere with the host's business path.
+  }
 }
 
 /**
@@ -124,6 +224,7 @@ export class MonitorEventReporter {
   /** Per-kind counters so enqueue never scans the queue (O(1) instead of O(n)). */
   private requestCount = 0;
   private errorCount = 0;
+  private concernCount = 0;
 
   constructor(
     private readonly options: ResolvedBackendMonitorOptions,
@@ -188,6 +289,11 @@ export class MonitorEventReporter {
   /** Enqueues an error event; drops it when the queue is full. */
   enqueueError(event: MonitoredErrorEvent): void {
     this.enqueue({ kind: "error", payload: capErrorEvent(event) });
+  }
+
+  /** Enqueues a business concern event; drops it when the queue is full. */
+  enqueueConcern(event: MonitoredConcernEvent): void {
+    this.enqueue({ kind: "concern", payload: capConcernEvent(event) });
   }
 
   /** Marks an exception object as captured so observer hooks do not duplicate it. */
@@ -261,11 +367,17 @@ export class MonitorEventReporter {
     this.queue.push(item);
     if (item.kind === "request") {
       this.requestCount += 1;
-    } else {
+    } else if (item.kind === "error") {
       this.errorCount += 1;
+    } else {
+      this.concernCount += 1;
     }
-    // Ship immediately once either kind reaches the batch cap.
-    if (this.requestCount >= this.options.maxBatchSize || this.errorCount >= this.options.maxBatchSize) {
+    // Ship immediately once any kind reaches the batch cap.
+    if (
+      this.requestCount >= this.options.maxBatchSize ||
+      this.errorCount >= this.options.maxBatchSize ||
+      this.concernCount >= this.options.maxBatchSize
+    ) {
       void this.flush();
     }
   }
@@ -306,12 +418,24 @@ export class MonitorEventReporter {
     if (this.queue.length === 0) return null;
     const requests: MonitoredRequestEvent[] = [];
     const errors: MonitoredErrorEvent[] = [];
+    const concerns: MonitoredConcernEvent[] = [];
     const remainder: QueueItem[] = [];
 
     for (const item of this.queue) {
-      const target = item.kind === "request" ? requests : errors;
-      if (target.length < this.options.maxBatchSize) {
-        target.push(item.payload as MonitoredRequestEvent & MonitoredErrorEvent);
+      if (item.kind === "request") {
+        if (requests.length < this.options.maxBatchSize) {
+          requests.push(item.payload);
+        } else {
+          remainder.push(item);
+        }
+      } else if (item.kind === "error") {
+        if (errors.length < this.options.maxBatchSize) {
+          errors.push(item.payload);
+        } else {
+          remainder.push(item);
+        }
+      } else if (concerns.length < this.options.maxBatchSize) {
+        concerns.push(item.payload);
       } else {
         remainder.push(item);
       }
@@ -319,8 +443,9 @@ export class MonitorEventReporter {
     this.queue = remainder;
     this.requestCount -= requests.length;
     this.errorCount -= errors.length;
+    this.concernCount -= concerns.length;
 
-    if (requests.length === 0 && errors.length === 0) return null;
+    if (requests.length === 0 && errors.length === 0 && concerns.length === 0) return null;
     return {
       env: this.options.env,
       instanceId: this.options.instanceId,
@@ -332,6 +457,7 @@ export class MonitorEventReporter {
       failedBatches: this.failedBatchCount,
       requests,
       errors,
+      concerns,
     };
   }
 
@@ -369,7 +495,7 @@ export class MonitorEventReporter {
           this.failedBatchCount += 1;
           // Console (not a framework logger): the core reporter stays dependency-free.
           console.warn(
-            `[BackendMonitor] Dropped backend monitor batch (requests=${batch.requests.length}, errors=${batch.errors.length}): ${
+            `[BackendMonitor] Dropped backend monitor batch (requests=${batch.requests.length}, errors=${batch.errors.length}, concerns=${batch.concerns.length}): ${
               (error as Error)?.message ?? error
             }`,
           );
