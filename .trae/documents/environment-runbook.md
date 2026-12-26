@@ -182,6 +182,15 @@ gh workflow run deploy-apply.yml -f environment=staging -f planId=<64位> -f sha
   ```
   同一提交重复构建、或只差文档的两个提交，内层摘要应相同（2026-12-22 以 web-scanner 取证：索引 `88562d95…` → `6799b932…`，内层两次均为 `2d944071…`）。
 
+### staging 派发顺序与耗时（2026-12-27 实测）
+
+- **frontend 镜像在 frontend CI 一过就派发**，与 backend CI 剩余时间并行。`Frontend image (staging)` 的 gate 只要求 frontend sha 上有 `verify` completed success，与 backend 无关；实测 backend CI 约 9.5 分钟（其中 `docker build --pull` 3.7 分钟）、frontend CI 约 5 分钟、frontend 镜像约 3.5 分钟——等 backend CI 完再派前端镜像会白等约 4.5 分钟。
+- backend `Deploy (staging release)` 等 backend CI 完成**且** frontend 镜像已推：release 的 `Resolve the frontend image` 按环境指针解析镜像并校验 `org.opencontainers.image.revision` 等于 `frontendSha`（或留空接受指针当前值），否则失败。
+- frontend dev head 未变（等于 `/nightwatch/staging/release` 的 `frontendSha`）时跳过 frontend CI 与镜像构建，`frontendSha` 留空。
+- 派发前先查该 sha 是否已有 `verify` check-run，有则不重复 dispatch CI。staging 下限 ≈ max(backend CI, frontend CI + frontend 镜像) + release（约 4 分钟）+ apply（约 1.7 分钟），有 backend 改动时约 15 分钟。
+- staging + prod 连做时，dev→main PR 在 staging 之前创建：PR 的 `pull_request` CI 产生的 `verify` 同时满足 staging gate 与 prod provenance gate，省掉同一 sha 上第二次 CI（只部署 staging 时不需要 PR）。
+- 等待用链式脚本（一满足条件立即派发下一段），不要每段都等一次 20 秒轮询或工具往返。
+
 ## Git 推送（三步 fallback 模板，跨仓通用）
 
 所有仓库一律 dev 分支（worldzhy-knowledge 例外直推 main），agent 直推，不留给用户。按以下模板执行，**不以 push 退出码为定论，必须 ls-remote 核对远端落地**：
