@@ -1,25 +1,27 @@
 # @devbie/cli-kit
 
 [![npm version](https://img.shields.io/npm/v/@devbie/cli-kit?style=flat-square)](https://www.npmjs.com/package/@devbie/cli-kit)
-[![license](https://img.shields.io/npm/l/@devbie/cli-kit?style=flat-square)](https://github.com/worldzhy/devbie/blob/dev/LICENSE)
 [![node](https://img.shields.io/node/v/@devbie/cli-kit?style=flat-square)](https://www.npmjs.com/package/@devbie/cli-kit)
+[![license](https://img.shields.io/npm/l/@devbie/cli-kit?style=flat-square)](https://github.com/worldzhy/devbie/blob/dev/LICENSE)
 
-Shared Node.js primitives used by every `@devbie` command-line tool
-(`@devbie/newbie-cli`, `@devbie/fewbie-cli` and the module CLI plugins). The
-package exists so that the error type, the argument-based process execution
-and the non-throwing filesystem probes live in exactly one place instead of
-being re-implemented per CLI.
+Shared building blocks for `@devbie` command-line tools (`@devbie/newbie-cli`,
+`@devbie/fewbie-cli` and module CLI plugins). One place for the error type,
+argument-based process execution and non-throwing filesystem probes.
 
-- **One tiny runtime dependency (`colorette`)**, so error output keeps its
-  colour and honours `NO_COLOR` across CLIs.
-- **No shell interpolation** — commands and arguments are passed as arrays to
-  `execFile` / `spawn`, so user input can never become shell syntax.
+## Highlights
+
+- **One tiny runtime dependency (`colorette`).** Error output keeps its colour
+  and honours `NO_COLOR` across CLIs.
+- **No shell interpolation.** Commands and arguments go to `execFile` / `spawn`
+  as arrays, so user input can never become shell syntax.
+- **Deterministic error protocol.** `run()` maps cancellation, expected errors
+  and unexpected errors to consistent exit behaviour.
 
 ## Requirements
 
 - Node.js `>= 20`
 
-## Installation
+## Install
 
 ```bash
 npm install @devbie/cli-kit
@@ -37,42 +39,47 @@ if (!(await pathExists("/srv/app/package.json"))) {
 const headCommit = trim(await execCapture("git", ["rev-parse", "HEAD"], { cwd: "/srv/app" }));
 ```
 
+Wrap a CLI entry point with `run()` to get the shared error protocol:
+
+```ts
+import { run } from "@devbie/cli-kit";
+
+run(async () => {
+  // your CLI logic; throw CliError for expected failures
+});
+```
+
 ## API
 
 ### Errors
 
-- `CliError` — expected CLI failure (bad input, missing file, unmet
-  precondition). Carries an optional `details` payload and sets `name` to
-  `"CliError"` so runners can print it without a stack trace.
-- `isUserCancellation(error)` — `true` when the error is Inquirer's
-  `ExitPromptError` (the user pressed Esc / Ctrl-C), so callers can exit
-  quietly instead of reporting a failure.
+| Export                      | Description                                                                                                                                |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `CliError`                  | Expected CLI failure (bad input, missing file, unmet precondition). Carries an optional `details` payload and sets `name` to `"CliError"`. |
+| `isUserCancellation(error)` | `true` when the error is Inquirer's `ExitPromptError` (Esc / Ctrl-C), so callers can exit quietly instead of reporting a failure.          |
 
 ### Runner
 
-- `run(action)` — wrap a CLI entry point with the shared error protocol:
-  cancellation exits 0 quietly, `CliError` prints its message, any other
-  error prints its message and a stack when `DEBBIE_DEBUG` is set.
-- `DEBUG_ENV` — the name of that environment variable (`"DEBBIE_DEBUG"`).
+| Export        | Description                                                                                                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `run(action)` | Wrap a CLI entry point with the shared error protocol: cancellation exits 0 quietly, `CliError` prints its message, other errors print message and stack when `DEBBIE_DEBUG` is set. |
+| `DEBUG_ENV`   | Name of that environment variable (`"DEBBIE_DEBUG"`).                                                                                                                                |
 
 ### Process execution
 
-- `execCapture(command, args?, options?)` — run a command and collect stdout
-  and stderr. Rejects with the process error, whose `stderr` property holds the
-  captured stderr and whose message includes it. `options` accepts `cwd` and
-  `env`.
-- `execLive(command, args?, options?)` — run with inherited stdio so long
-  operations (npm install, git clone) stay visible to the user. Resolves on
-  exit code 0, rejects otherwise.
-- `trim(result)` — trimmed stdout of an `ExecResult`, for single-value commands.
+| Export                                  | Description                                                                                                                                                                     |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `execCapture(command, args?, options?)` | Run a command and collect stdout/stderr. Rejects with the process error, whose `stderr` holds captured stderr and whose message includes it. `options` accepts `cwd` and `env`. |
+| `execLive(command, args?, options?)`    | Run with inherited stdio so long operations (`npm install`, `git clone`) stay visible. Resolves on exit code 0.                                                                 |
+| `trim(result)`                          | Trimmed stdout of an `ExecResult`, for single-value commands.                                                                                                                   |
 
 ### Filesystem
 
-- `pathExists(target)` — non-throwing existence check for a path.
-- `fileExists(cwd, relativePath)` — non-throwing existence check resolved
-  against `cwd`.
-- `readTextIfExists(path)` — read a UTF-8 file, returning `null` when it is
-  absent or unreadable.
+| Export                          | Description                                                          |
+| ------------------------------- | -------------------------------------------------------------------- |
+| `pathExists(target)`            | Non-throwing existence check for a path.                             |
+| `fileExists(cwd, relativePath)` | Non-throwing existence check resolved against `cwd`.                 |
+| `readTextIfExists(path)`        | Read a UTF-8 file, returning `null` when it is absent or unreadable. |
 
 ### Types
 
@@ -81,4 +88,4 @@ const headCommit = trim(await execCapture("git", ["rev-parse", "HEAD"], { cwd: "
 
 ## License
 
-MIT
+[MIT](https://github.com/worldzhy/devbie/blob/dev/LICENSE)

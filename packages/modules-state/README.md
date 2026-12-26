@@ -1,24 +1,27 @@
 # @devbie/modules-state
 
 [![npm version](https://img.shields.io/npm/v/@devbie/modules-state?style=flat-square)](https://www.npmjs.com/package/@devbie/modules-state)
-[![license](https://img.shields.io/npm/l/@devbie/modules-state?style=flat-square)](https://github.com/worldzhy/devbie/blob/dev/LICENSE)
 [![node](https://img.shields.io/node/v/@devbie/modules-state?style=flat-square)](https://www.npmjs.com/package/@devbie/modules-state)
+[![license](https://img.shields.io/npm/l/@devbie/modules-state?style=flat-square)](https://github.com/worldzhy/devbie/blob/dev/LICENSE)
 
-Shared reader and types for the project-root `newbie-modules.json` install manifest
-used by the newbie module system. The CLI (`@devbie/newbie-cli`) writes and
-validates this file; the runtime (`@devbie/newbie`) reads it from inside a
-running process for module-hub reporting. Both import from this package so the
-on-disk contract lives in exactly one place.
+Shared reader and types for the project-root `newbie-modules.json` install
+manifest. `@devbie/newbie-cli` writes and validates the file; `@devbie/newbie`
+reads it at runtime. Both import this package so the on-disk contract lives in
+one place.
+
+## Highlights
 
 - **Zero runtime dependencies.**
-- **Pure/dirty split** — normalization is pure and unit-testable; file IO is
-  isolated in `readModulesState`.
+- **Pure/dirty split.** Normalization is pure and testable; file IO is isolated
+  in `readModulesState`.
+- **Tolerant reader.** Malformed records are dropped and duplicate module keys
+  de-duplicated.
 
 ## Requirements
 
-- Node.js `>= 18`
+- Node.js `>= 20`
 
-## Installation
+## Install
 
 ```bash
 npm install @devbie/modules-state
@@ -45,20 +48,19 @@ console.log(moduleKeys(state)); // ["account", "heartbeat", ...]
 
 ### Functions
 
-- `readModulesState(cwd)` — read and normalize `<cwd>/newbie-modules.json`. Returns an
-  empty state when the file is absent; propagates the `SyntaxError` from
-  `JSON.parse` when the file contains invalid JSON.
-- `normalizeModulesState(raw)` — coerce unknown input into a valid
-  `ModulesState`, dropping malformed records and de-duplicating module keys.
-- `createEmptyModulesState()` — `{ registry: null, modules: [] }`.
-- `moduleKeys(state)` — list of installed module keys.
+| Function                     | Description                                                                                                                               |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `readModulesState(cwd)`      | Read and normalize `<cwd>/newbie-modules.json`. Returns an empty state when the file is absent; propagates `SyntaxError` on invalid JSON. |
+| `normalizeModulesState(raw)` | Coerce unknown input into a valid `ModulesState`, dropping malformed records and de-duplicating module keys.                              |
+| `createEmptyModulesState()`  | `{ registry: null, modules: [] }`.                                                                                                        |
+| `moduleKeys(state)`          | List of installed module keys.                                                                                                            |
 
 ### Types
 
 - `ModuleRecord` — one installed module (`key`). Per-module provenance lives in
-  `newbie-modules.lock.json` (ADR-041).
+  `newbie-modules.lock.json`.
 - `ModulesState` — the whole manifest (`registry`, `modules`).
 
 ## License
 
-MIT
+[MIT](https://github.com/worldzhy/devbie/blob/dev/LICENSE)

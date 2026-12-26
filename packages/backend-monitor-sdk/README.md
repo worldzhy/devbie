@@ -1,67 +1,38 @@
 # @devbie/backend-monitor-sdk
 
 [![npm version](https://img.shields.io/npm/v/@devbie/backend-monitor-sdk?style=flat-square)](https://www.npmjs.com/package/@devbie/backend-monitor-sdk)
-[![license](https://img.shields.io/npm/l/@devbie/backend-monitor-sdk?style=flat-square)](https://github.com/worldzhy/devbie/blob/dev/LICENSE)
 [![node](https://img.shields.io/node/v/@devbie/backend-monitor-sdk?style=flat-square)](https://www.npmjs.com/package/@devbie/backend-monitor-sdk)
+[![license](https://img.shields.io/npm/l/@devbie/backend-monitor-sdk?style=flat-square)](https://github.com/worldzhy/devbie/blob/dev/LICENSE)
 
-Server-side monitoring SDK for Node.js backends: batches request metrics and
-error events in memory and POSTs them to a monitor ingest endpoint.
-Fire-and-forget with a bounded queue — monitoring never blocks or crashes the
-host application.
+Request and error monitoring for Node.js services. The SDK captures HTTP
+metrics, unhandled exceptions and business events in memory, batches them, and
+posts them to your monitor endpoint — without blocking requests or crashing the
+host process.
 
-- **Zero runtime dependencies** — plain `fetch`, works on any Node.js >= 20.
-- **Bounded batching** — queue caps with drop counters, single in-flight
-  flush, automatic flush on batch size and on `beforeExit`.
-- **Loop-safe** — requests to the ingest endpoint itself are never monitored,
-  so the reporter cannot amplify its own traffic.
-- **Process-level errors** — `uncaughtException` (including default-mode
-  unhandled rejections) is captured with an `AsyncLocalStorage` request
-  correlation; when the SDK is the only listener it reproduces Node's default
-  crash after a bounded best-effort flush.
-- **Graceful drain** — `stop()` is async and flushes the remaining queue within
-  a hard bound, so a graceful shutdown does not lose the last batch.
-- **Self-observability** — every batch carries the reporter's cumulative
-  `droppedEvents` / `failedBatches` counters (`runtime` labels the reporter family).
-- **Error causes** — `Error.cause` chains are serialized into the error event's
-  `cause` field (bounded depth and length).
-- **Unmatched routes** — 404s without a route template get numeric/UUID path
-  segments masked as `:id` in `route` (the raw `path` stays untouched).
-- **Filter-phase observer** — `observeBackendMonitorException(error, status)`
-  lets exception filters report failures the Nest interceptor never saw (e.g.
-  guard-phase 5xx), deduped against interceptor-captured exceptions.
-- **Business concerns** — `reportConcern({ key, message?, severity?, data? })`
-  and `resolveConcern({ key })` let business code declare its own lifecycle
-  events; they ride the same bounded queue and ingest batch.
-- **Framework adapters** — native Express middleware in the main entry; the
-  NestJS module/interceptor lives at `@devbie/backend-monitor-sdk/nest`.
+## Highlights
 
-## Requirements
+- **Zero runtime dependencies.** Uses the global `fetch`; runs on Node.js 20+.
+- **Safe by construction.** A bounded queue drops new events under overflow,
+  failed batches are counted and discarded, and SDK calls never throw into
+  application code.
+- **Requests, errors and business events.** Request metrics, handler exceptions,
+  process-level `uncaughtException`, `Error.cause` chains and
+  `reportConcern()` / `resolveConcern()` lifecycle events.
+- **Framework adapters included.** Express middleware in the root entry; a
+  NestJS module and interceptor at `@devbie/backend-monitor-sdk/nest`.
+- **Graceful shutdown.** `stop()` detaches listeners and drains the queue within
+  a hard bound, so the last batch survives a normal exit.
 
-- Node.js `>= 20`
-- `@nestjs/*` peer dependencies only when using the `/nest` adapter
-
-## Installation
+## Install
 
 ```bash
 npm install @devbie/backend-monitor-sdk
 ```
 
-## Usage
+Node.js `>= 20` is required. `@nestjs/*`, `express` and `rxjs` are optional
+peer dependencies, needed only when you use the `/nest` adapter.
 
-### Express
-
-```ts
-import { MonitorEventReporter, createExpressMonitorMiddleware } from "@devbie/backend-monitor-sdk";
-
-const reporter = new MonitorEventReporter({
-  endpoint: "https://monitor.example.com/ingest",
-  token: process.env.MONITOR_TOKEN!,
-  appVersion: "1.4.2",
-  env: "prod",
-});
-
-app.use(createExpressMonitorMiddleware(reporter));
-```
+## Quick start
 
 ### NestJS
 
@@ -71,25 +42,120 @@ import { BackendMonitorModule } from "@devbie/backend-monitor-sdk/nest";
 @Module({
   imports: [
     BackendMonitorModule.forRoot({
-      endpoint: "https://monitor.example.com/ingest",
-      token: process.env.MONITOR_TOKEN!,
+      endpoint: process.env.BACKEND_MONITOR_ENDPOINT ?? "",
+      token: process.env.BACKEND_MONITOR_TOKEN ?? "",
       appVersion: "1.4.2",
-      env: "prod",
+      env: "production",
     }),
   ],
 })
 export class AppModule {}
 ```
 
-### Business concerns
+`forRoot()` registers one global module that records every request, captures
+handler exceptions with the same request correlation id, and starts/stops the
+reporter with the Nest lifecycle. When `endpoint` or `token` is empty, nothing
+is installed — no middleware, no interceptor, no timer.
+
+If you bootstrap without a Nest module, wire it manually before `app.listen()`:
 
 ```ts
-import { reportConcern, resolveConcern, type ConcernSeverity } from "@devbie/backend-monitor-sdk";
+import { startBackendMonitoring } from "@devbie/backend-monitor-sdk/nest";
 
-const severity: ConcernSeverity = "high";
+const handle = startBackendMonitoring(app, { endpoint, token });
+// On shutdown: await handle?.stop();
+```
+
+Do not combine `startBackendMonitoring()` and `BackendMonitorModule.forRoot()` in
+the same process — requests would be reported twice.
+
+### Express
+
+```ts
+import { MonitorEventReporter, createExpressMonitorMiddleware } from "@devbie/backend-monitor-sdk";
+
+const reporter = new MonitorEventReporter({
+  endpoint: "https://monitor.example.com/backend-monitor/ingest",
+  token: process.env.MONITOR_TOKEN!,
+  appVersion: "1.4.2",
+  env: "production",
+});
+
+reporter.start();
+app.use(createExpressMonitorMiddleware(reporter));
+
+// On graceful shutdown:
+await reporter.stop();
+```
+
+`start()` begins the flush timer and process-level error capture; without it,
+events only leave when the queue reaches `maxBatchSize`.
+
+## Configuration
+
+All options are shared by `MonitorEventReporter` and
+`BackendMonitorModule.forRoot()`:
+
+| Option            | Type     | Default         | Description                                                                              |
+| ----------------- | -------- | --------------- | ---------------------------------------------------------------------------------------- |
+| `endpoint`        | `string` | —               | **Required.** Full ingest URL; posted verbatim.                                          |
+| `token`           | `string` | —               | **Required.** Installation report token, sent as `X-Backend-Monitor-Token`.              |
+| `env`             | `string` | `ENVIRONMENT`   | Deployment environment label (`production`, `staging`, ...).                             |
+| `appVersion`      | `string` | —               | Application version label.                                                               |
+| `instanceId`      | `string` | `os.hostname()` | Reporting instance identifier.                                                           |
+| `runtime`         | `string` | —               | Reporter family label (for example `newbie`); omitted when empty.                        |
+| `flushIntervalMs` | `number` | `5000`          | Flush interval in milliseconds.                                                          |
+| `maxBatchSize`    | `number` | `500`           | Events of each kind sent in one ingest request; reaching it triggers an immediate flush. |
+| `maxQueueSize`    | `number` | `2000`          | Hard cap on the in-memory queue; when exceeded, new events are dropped and counted.      |
+
+## What is captured
+
+- **Requests** — one metric per inbound request: route template, path, method,
+  status code, timestamps, IP and user agent. Unmatched routes (404s) normalize
+  numeric and UUID path segments to `:id` in `route`; the raw `path` is kept.
+- **Errors** — exceptions thrown in handlers carry the `requestId`, serialized
+  `Error.cause` chain and stack. Process-level `uncaughtException` (including
+  unhandled rejections in Node's default mode) is captured with the request
+  context when one is active.
+- **Business concerns** — `reportConcern()` and `resolveConcern()` let business
+  code publish its own lifecycle events through the same queue.
+- **Self-observability** — every batch carries the reporter's cumulative
+  `droppedEvents`, `failedBatches` and `runtime`.
+
+Monitoring never loops on itself: ingest calls are excluded, and ingest requests
+time out after 10 seconds. When the SDK is the only `uncaughtException`
+listener, it reproduces Node's default crash after a bounded best-effort flush;
+if the application already has its own listener, it only records the error.
+
+## Guides
+
+### Report errors caught by exception filters
+
+The interceptor sees exceptions thrown inside route handlers. Exceptions raised
+in guards or handled by a custom filter can be reported from the filter —
+duplicates are deduplicated by object identity:
+
+```ts
+import { observeBackendMonitorException } from "@devbie/backend-monitor-sdk";
+
+@Catch()
+export class AllExceptionsFilter implements ExceptionFilter {
+  catch(exception: unknown, host: ArgumentsHost): void {
+    const status = exception instanceof HttpException ? exception.getStatus() : 500;
+    if (status >= 500) observeBackendMonitorException(exception, status);
+    // ...normal response handling
+  }
+}
+```
+
+### Report business concerns
+
+```ts
+import { reportConcern, resolveConcern } from "@devbie/backend-monitor-sdk";
+
 reportConcern({
-  key: "order.payment.failed", // <domain>.<event>, lowercase, . _ -
-  severity, // info | low | medium | high | critical, defaults to medium
+  key: "order.payment.failed", // <domain>.<event>: lowercase, . _ -
+  severity: "high", // info | low | medium | high | critical (default: medium)
   message: "Payment gateway timed out",
   data: { orderId: "o-1", link: "https://app.example.com/orders/o-1" },
 });
@@ -97,10 +163,33 @@ reportConcern({
 resolveConcern({ key: "order.payment.failed" });
 ```
 
-Both functions are fire-and-forget: they no-op when monitoring is not started
-and never throw. `data` is a shallow object (string / number / boolean / null)
-serialized under 8192 bytes (over-limit data is omitted); its keys become
-notification template variables and `data.link` is the conventional click URL.
+Both helpers are fire-and-forget: they no-op when monitoring is not started and
+never throw. `data` is a shallow object of string / number / boolean / null
+values serialized under 8192 bytes (over-limit data is omitted). Its keys become
+notification template variables; `data.link` is the conventional click URL.
+
+## API
+
+Root entry, `@devbie/backend-monitor-sdk`:
+
+| Export                                                                       | Description                                                   |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `MonitorEventReporter`                                                       | Reporter with `start()`, `stop()`, and event enqueue methods. |
+| `createExpressMonitorMiddleware`                                             | Express middleware bound to a reporter.                       |
+| `reportConcern`, `resolveConcern`                                            | Report / resolve a business concern.                          |
+| `observeBackendMonitorException`                                             | Report an exception seen by an exception filter.              |
+| `CONCERN_SEVERITIES`, `isConcernSeverity`                                    | Concern severity vocabulary and guard.                        |
+| `BackendMonitorOptions`, `MonitoredRequestEvent`, `MonitoredErrorEvent`, ... | TypeScript types.                                             |
+| `VERSION`                                                                    | Published package version.                                    |
+
+Nest adapter, `@devbie/backend-monitor-sdk/nest`:
+
+| Export                      | Description                                             |
+| --------------------------- | ------------------------------------------------------- |
+| `BackendMonitorModule`      | `forRoot(options)` dynamic module; global when enabled. |
+| `startBackendMonitoring`    | Function-style wiring for manual bootstraps.            |
+| `BackendMonitorMiddleware`  | Nest middleware wrapper around the Express middleware.  |
+| `BackendMonitorInterceptor` | Global interceptor capturing handler exceptions.        |
 
 ## License
 

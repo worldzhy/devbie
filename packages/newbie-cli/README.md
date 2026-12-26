@@ -1,66 +1,73 @@
 # @devbie/newbie-cli
 
 [![npm version](https://img.shields.io/npm/v/@devbie/newbie-cli?style=flat-square)](https://www.npmjs.com/package/@devbie/newbie-cli)
-[![license](https://img.shields.io/npm/l/@devbie/newbie-cli?style=flat-square)](https://github.com/worldzhy/devbie/blob/dev/LICENSE)
 [![node](https://img.shields.io/node/v/@devbie/newbie-cli?style=flat-square)](https://www.npmjs.com/package/@devbie/newbie-cli)
+[![license](https://img.shields.io/npm/l/@devbie/newbie-cli?style=flat-square)](https://github.com/worldzhy/devbie/blob/dev/LICENSE)
 
 Command-line tool for the [Newbie](https://www.npmjs.com/package/@devbie/newbie)
-backend framework. Scaffold new projects, manage the enabled module set from the
-newbie-modules registry, reconcile module copies and project wiring, and load
-module-bundled command namespaces (e.g. `newbie secrets`) declared by the
-installed modules.
+backend framework. Scaffold projects, manage the enabled module set from the
+newbie-modules registry, reconcile module copies and wiring, and load
+module-bundled command namespaces (such as `newbie secrets`).
 
-The command surface is a written contract; see ADR-024/ADR-029.
+## Highlights
+
+- **One tool for the project lifecycle.** Create, audit, inspect, and update
+  framework files.
+- **Declarative module set.** `newbie-modules.json` is the single source of
+  truth; `apply` makes the tree match it.
+- **CI-ready checks.** `--check` never writes and exits non-zero on drift;
+  `--json` emits machine-readable output.
+- **Extensible commands.** Installed modules can attach their own namespaces
+  (for example `newbie secrets`).
 
 ## Requirements
 
 - Node.js `>= 20`
 
-## Installation
+## Install
 
-Run it directly with `npx`:
+Run directly with `npx`:
 
 ```bash
 npx @devbie/newbie-cli create my-app
 ```
 
-Or install it globally:
+Or install globally:
 
 ```bash
 npm install -g @devbie/newbie-cli
 newbie --help
 ```
 
-Projects scaffolded from the newbie template already include `@devbie/newbie-cli`
-as a dev dependency, so inside those projects you can use `npx newbie …` (or
-`npm run newbie -- …`).
+Projects scaffolded from the newbie template already include
+`@devbie/newbie-cli` as a dev dependency, so inside those projects use
+`npx newbie …` (or `npm run newbie -- …`).
 
 ## Quick start
 
 ```bash
-# Scaffold a new project from the basic template
+# Scaffold a new project
 npx @devbie/newbie-cli create my-app
-
 cd my-app
 npm install
 
-# Enable/disable modules through the interactive picker
+# Enable or disable modules interactively
 npx newbie modules
 
-# Reconcile project files with the enabled module list (non-interactive)
+# Reconcile project files with the enabled module list
 npx newbie modules apply -y
 ```
 
 ## Commands
 
-Conventions (ADR-024): commands that write do so by default; `--dry-run` only
-prints; `--check` is the CI gate and never writes. Selectors are positional
-arguments, not flags.
+Conventions: commands that write do so by default; `--dry-run` only prints;
+`--check` is the CI gate and never writes. Selectors are positional arguments,
+not flags.
 
 ### Project lifecycle
 
-The current project is the CLI's implicit default resource, so these verbs sit
-at the program root.
+The current project is the implicit default resource, so these verbs sit at the
+program root.
 
 #### `newbie create <project-name>`
 
@@ -101,8 +108,9 @@ inventory and never writes.
 
 #### `newbie modules add <keys...>`
 
-Declare modules in `newbie-modules.json` (npm-style add) and install them: fetch the
-registry, reject unknown or deprecated keys, then land the copies and wiring.
+Declare modules in `newbie-modules.json` (npm-style add) and install them: fetch
+the registry, reject unknown or deprecated keys, then land the copies and
+wiring.
 
 | Option      | Description                |
 | ----------- | -------------------------- |
@@ -110,8 +118,8 @@ registry, reject unknown or deprecated keys, then land the copies and wiring.
 
 #### `newbie modules apply`
 
-Reconcile the project with `newbie-modules.json`: copy missing modules, remove extra
-ones, regenerate wiring.
+Reconcile the project with `newbie-modules.json`: copy missing modules, remove
+extra ones, regenerate wiring.
 
 | Option      | Description                                                                                         |
 | ----------- | --------------------------------------------------------------------------------------------------- |
@@ -142,7 +150,7 @@ an available update is selected.
 #### `newbie modules watch [keys...]`
 
 Watch the local newbie-modules registry and sync installed module sources into
-the project on change. Useful for framework/module development.
+the project on change. Useful when developing the framework or modules.
 
 | Option  | Description                                                 |
 | ------- | ----------------------------------------------------------- |
@@ -150,45 +158,44 @@ the project on change. Useful for framework/module development.
 
 #### `newbie modules lint`
 
-Enforce the module layering rules (`feature` -> `capability` -> `infrastructure`
--> `datastore`) across registry sources: upward dependencies and same-layer
-import cycles are errors; same-layer dependencies are warnings for review. A
-`datastore` module must additionally be listed in the CLI datastore registry
-(see ADR-008 D3).
+Enforce module layering (`feature` → `capability` → `infrastructure` →
+`datastore`) across registry sources: upward dependencies and same-layer import
+cycles are errors; same-layer dependencies are warnings for review. A
+`datastore` module must also be listed in the CLI datastore registry.
 
-Only valid inside a newbie-modules registry checkout (cwd must contain
+Valid only inside a newbie-modules registry checkout (cwd must contain
 `packages/modules/`); the command does not fall back to a cached registry.
 
 ### `newbie template`
 
 #### `newbie template update [paths...]`
 
-Update framework-owned template files from the template, driven by the ADR-009
-ownership registry: whole-file update for `main.ts`, `tsconfig*`, `nest-cli.json`,
-`prisma.config.ts` and the static `deploy/` stack; block update for the
-`@@newbie-framework` blocks of `.env.example`, `.gitignore` and
+Update framework-owned template files from the template, driven by the
+ownership registry: whole-file update for `main.ts`, `tsconfig*`,
+`nest-cli.json`, `prisma.config.ts` and the static `deploy/` stack; block update
+for the `@@newbie-framework` blocks of `.env.example`, `.gitignore` and
 `prisma/schema.prisma`. Generated and template-shipped host-owned files are
-skipped. Path prefixes (e.g. `deploy/`) restrict the scope.
+skipped. Path prefixes (for example `deploy/`) restrict the scope.
 
 | Option                  | Description                                                       |
 | ----------------------- | ----------------------------------------------------------------- |
 | `--template-path <dir>` | Use a local template directory instead of cloning the repository. |
-| `--template-ref <ref>`  | Git ref (e.g. a template tag) to update from.                     |
+| `--template-ref <ref>`  | Git ref (for example a template tag) to update from.              |
 | `--check`               | CI gate: print the diff and exit non-zero when files drift.       |
 
 ### Module-provided commands
 
-Modules can attach their own command namespace to the CLI. When an installed
-module's manifest declares `"cli": "<namespace>"`, the CLI loads
+Modules can attach their own namespace to the CLI. When an installed module's
+manifest declares `"cli": "<namespace>"`, the CLI loads
 `src/modules/<key>/cli/index.ts` at startup and calls its exported
-`register(parent, options)` hook to attach subcommands under `newbie <namespace>`.
+`register(parent, options)` hook to attach subcommands under
+`newbie <namespace>`.
 
 The module's `cli/index.ts` is typically a thin entry that re-exports the
 `register` function from the module's companion npm package, so the
 implementation ships versioned through npm instead of being copied into every
-project. Example: the `aws-secrets-manager` module declares `"cli": "secrets"`
-and pairs with [`@devbie/aws-secrets-cli`](https://www.npmjs.com/package/@devbie/aws-secrets-cli),
-providing:
+project. Example: `aws-secrets-manager` declares `"cli": "secrets"` and pairs
+with [`@devbie/aws-secrets-cli`](https://www.npmjs.com/package/@devbie/aws-secrets-cli):
 
 | Command                          | Description                                                      |
 | -------------------------------- | ---------------------------------------------------------------- |
@@ -205,9 +212,8 @@ export; they never import framework internals by relative path.
 Every registry module carries a `newbie.module.json` at its root. The manifest
 schema — six top-level domains (`key`, `layer`, `wiring`, `collector`,
 `requires`, `deprecated`), their sub-fields and the collector-protocol
-semantics — is documented once, in the registry that ships the files:
-
-- [newbie-modules README](https://github.com/worldzhy/newbie-modules#manifest-structure)
+semantics — is documented in the
+[newbie-modules README](https://github.com/worldzhy/newbie-modules#manifest-structure).
 
 The CLI enforces that schema with a strict whitelist: an unknown top-level or
 nested field is a hard error. When the registry adds a field, the CLI version
@@ -226,14 +232,14 @@ name:
 
 ## Related packages
 
-- [`@devbie/newbie`](https://www.npmjs.com/package/@devbie/newbie) — the Newbie
+- [`@devbie/newbie`](https://www.npmjs.com/package/@devbie/newbie) — Newbie
   backend framework runtime.
-- [`@devbie/heartbeat-sdk`](https://www.npmjs.com/package/@devbie/heartbeat-sdk)
-  — framework-agnostic installation liveness reporting.
 - [`@devbie/aws-secrets-cli`](https://www.npmjs.com/package/@devbie/aws-secrets-cli)
   — companion CLI of the `aws-secrets-manager` module (`newbie secrets`).
+- [`@devbie/heartbeat-sdk`](https://www.npmjs.com/package/@devbie/heartbeat-sdk)
+  — installation liveness reporting.
 - [`@devbie/frontend-monitor-sdk`](https://www.npmjs.com/package/@devbie/frontend-monitor-sdk)
-  — browser-side web monitoring, companion of the `web-monitor` module.
+  — browser-side monitoring SDK.
 
 ## License
 

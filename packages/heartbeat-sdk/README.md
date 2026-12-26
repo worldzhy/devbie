@@ -1,31 +1,30 @@
 # @devbie/heartbeat-sdk
 
 [![npm version](https://img.shields.io/npm/v/@devbie/heartbeat-sdk?style=flat-square)](https://www.npmjs.com/package/@devbie/heartbeat-sdk)
-[![license](https://img.shields.io/npm/l/@devbie/heartbeat-sdk?style=flat-square)](https://github.com/worldzhy/devbie/blob/dev/LICENSE)
 [![node](https://img.shields.io/node/v/@devbie/heartbeat-sdk?style=flat-square)](https://www.npmjs.com/package/@devbie/heartbeat-sdk)
+[![license](https://img.shields.io/npm/l/@devbie/heartbeat-sdk?style=flat-square)](https://github.com/worldzhy/devbie/blob/dev/LICENSE)
 
-A tiny, framework-agnostic heartbeat client for installation liveness
-reporting. Start it in any Node.js application and it will POST a ping to your
-heartbeat server immediately and then on a fixed interval.
+A tiny liveness client for Node.js services. Start it once and it posts a ping
+to your heartbeat server immediately, then on a fixed interval.
 
-- **Zero runtime dependencies** — uses the global `fetch` available in Node.js
-  18 and later.
-- **Idempotent singleton** — calling `startHeartbeat()` twice returns the
-  existing handle, so duplicate imports are safe.
-- **Non-intrusive** — the interval timer is `unref()`-ed so it never keeps the
-  process alive, and network failures are silently swallowed.
+## Highlights
 
-## Requirements
+- **Zero runtime dependencies.** One source file and the global `fetch`.
+- **Idempotent.** Calling `startHeartbeat()` twice returns the same handle.
+- **Non-intrusive.** The timer is `unref()`-ed, requests time out after 10
+  seconds, and network failures are silently ignored.
+- **Outbound only.** No listener, no command channel, no environment or file
+  reads beyond the options you pass.
 
-- Node.js `>= 18`
-
-## Installation
+## Install
 
 ```bash
 npm install @devbie/heartbeat-sdk
 ```
 
-## Usage
+Node.js `>= 20` is required.
+
+## Quick start
 
 ```ts
 import { startHeartbeat } from "@devbie/heartbeat-sdk";
@@ -34,36 +33,31 @@ const heartbeat = startHeartbeat({
   endpoint: "https://heartbeat.example.com/heartbeat/ping",
   token: process.env.HEARTBEAT_TOKEN!,
   appVersion: "1.4.2",
-  env: "prod",
+  env: "production",
   instanceId: "ip-172-31-0-1",
 });
 
-// Later, if needed:
+// On shutdown:
 heartbeat.stop();
 ```
 
-## Options
+## Configuration
 
-`startHeartbeat(options)` takes the following configuration:
+| Option       | Type     | Default | Description                                                             |
+| ------------ | -------- | ------- | ----------------------------------------------------------------------- |
+| `endpoint`   | `string` | —       | **Required.** Full heartbeat URL; posted verbatim, no path is appended. |
+| `token`      | `string` | —       | **Required.** Installation token, sent as `X-Heartbeat-Token`.          |
+| `intervalMs` | `number` | `30000` | Interval between pings, in milliseconds.                                |
+| `appVersion` | `string` | —       | Application version (git SHA or semver), self-reported.                 |
+| `env`        | `string` | —       | Deployment environment, e.g. `production`.                              |
+| `instanceId` | `string` | —       | Instance identifier (hostname, EC2 instance ID, ...), self-reported.    |
 
-| Option       | Type     | Default | Required | Description                                                                  |
-| ------------ | -------- | ------- | -------- | ---------------------------------------------------------------------------- |
-| `endpoint`   | `string` | —       | Yes      | Full heartbeat report URL, e.g. `https://host/heartbeat/ping`.               |
-| `token`      | `string` | —       | Yes      | Installation token, sent as the `X-Heartbeat-Token` header; globally unique. |
-| `intervalMs` | `number` | `30000` | No       | Heartbeat interval in milliseconds.                                          |
-| `appVersion` | `string` | —       | No       | Deployed application version (git SHA or semver), self-reported.             |
-| `env`        | `string` | —       | No       | Self-reported deployment environment, e.g. `prod`.                           |
-| `instanceId` | `string` | —       | No       | Self-reported instance identifier (hostname, EC2 instance ID, ...).          |
-
-The returned `HeartbeatHandle` exposes:
-
-| Method   | Description                                               |
-| -------- | --------------------------------------------------------- |
-| `stop()` | Stop the heartbeat loop and release the global singleton. |
+`startHeartbeat()` returns `{ stop() }`, which stops the loop and releases the
+process-wide singleton.
 
 ## Server contract
 
-Each tick issues an HTTP request:
+Each tick issues:
 
 ```
 POST {endpoint}
@@ -71,66 +65,49 @@ X-Heartbeat-Token: {token}
 Content-Type: application/json
 ```
 
-`endpoint` is the full report URL (the SDK does not append any path).
-
 The JSON body is omitted entirely when no optional metadata is supplied;
-otherwise it contains only the provided fields:
+otherwise it contains only the fields you passed:
 
 ```json
 {
   "appVersion": "1.4.2",
-  "env": "prod",
+  "env": "production",
   "instanceId": "ip-172-31-0-1"
 }
 ```
 
-Because the installation token is globally unique, the server resolves the
-installation from the `X-Heartbeat-Token` header alone.
+The token alone identifies the installation, so the server resolves it from the
+header. The response is ignored.
 
-## Security notes
+## Security and privacy
 
-This SDK is a liveness probe, not a remote operations channel. The following
-properties are verifiable in the source (a single ~90-line file,
-`src/index.ts`) and observable on the wire:
+This SDK is a liveness probe, not a remote operations channel:
 
-- **Outbound only** — the SDK opens no listening port and accepts no inbound
-  connections. Its only network activity is the outbound `POST` shown above.
-- **No command channel** — the server response carries only `serverTime` and
-  `reportIntervalSeconds`, and the SDK does not read the response body. There
-  is no mechanism for the server to push instructions to your process.
-- **No data collection** — the SDK reads no environment variables, files,
-  process details, or network topology. The only payload fields are the ones
-  your own configuration explicitly passes in (`appVersion`, `env`,
-  `instanceId`), and all of them are optional.
-- **Zero runtime dependencies** — the entire trust surface is the single
-  source file and the Node.js global `fetch`. Audit time is measured in
-  minutes; pin the version or its tarball hash for supply-chain certainty.
-- **Verifiable on the wire** — the traffic is plain HTTP semantics; capture it
-  with `tcpdump` or `mitmproxy` for 30 seconds to confirm exactly what leaves
-  your network.
-- **Token safety** — the server stores only a SHA-256 hash of the installation
-  token. Tokens can be rotated or revoked at any time, after which pings are
-  rejected with `401`.
-- **Clean removal** — deleting the `startHeartbeat()` call removes the
-  integration completely: no resident process, no startup hooks, no leftover
-  state.
-- **Fail-safe** — heartbeat network failures are silently swallowed and never
-  crash or delay the host process.
+- **No inbound surface.** It opens no port and makes only the outbound `POST`
+  above.
+- **No command channel.** The response body is never read.
+- **No implicit data collection.** It reads no environment variables, files,
+  process details or network topology. Payload fields are only the values you
+  pass explicitly, and all are optional.
+- **Verifiable.** Audit time is a single source file; capture the wire with
+  `tcpdump` or `mitmproxy` if you need proof.
+- **Clean removal.** Delete the `startHeartbeat()` call and nothing remains: no
+  process, no hooks, no local state.
+- **Fail-safe.** Network errors are swallowed; pings never crash or delay the
+  host.
 
-If your policy still disallows reporting to an external endpoint, point
-`endpoint` at a heartbeat server inside your own network, or simply do not
-call `startHeartbeat()` — the SDK is fully opt-in.
+If your policy disallows external reporting, point `endpoint` at your own
+server or simply do not call `startHeartbeat()`.
 
-## Framework integrations
+## Framework integration
 
-The SDK is framework-agnostic, but it is wired automatically into the project
-templates of the Devbie frameworks, gated behind two environment variables so
-unenrolled projects get a safe no-op:
+Both Devbie project templates start the heartbeat automatically, gated by
+environment variables so unenrolled projects stay a no-op:
 
-- **Newbie (NestJS) template** — `main.ts` starts the heartbeat when
-  `HEARTBEAT_ENDPOINT` and `HEARTBEAT_TOKEN` are set.
-- **Fewbie (Next.js) template** — `instrumentation.ts` dynamically imports and
-  starts it in the Node.js runtime only.
+- **Newbie (NestJS)** — `main.ts` starts it when `HEARTBEAT_ENDPOINT` and
+  `HEARTBEAT_TOKEN` are set.
+- **Fewbie (Next.js)** — `instrumentation.ts` imports and starts it in the
+  Node.js runtime only.
 
 ```ts
 import { startHeartbeat } from "@devbie/heartbeat-sdk";
@@ -142,15 +119,23 @@ if (endpoint && token) {
 }
 ```
 
+## API
+
+| Export                                | Description                           |
+| ------------------------------------- | ------------------------------------- |
+| `startHeartbeat(options)`             | Start the loop; returns `{ stop() }`. |
+| `HeartbeatOptions`, `HeartbeatHandle` | TypeScript types.                     |
+| `VERSION`                             | Published package version.            |
+
 ## Related packages
 
 - [`@devbie/newbie`](https://www.npmjs.com/package/@devbie/newbie) — Newbie
   backend framework runtime.
-- [`@devbie/newbie-cli`](https://www.npmjs.com/package/@devbie/newbie-cli) —
-  Newbie framework command-line tool.
+- [`@devbie/health-sdk`](https://www.npmjs.com/package/@devbie/health-sdk) —
+  dependency health snapshots.
 - [`@devbie/frontend-monitor-sdk`](https://www.npmjs.com/package/@devbie/frontend-monitor-sdk)
-  — browser-side web monitoring.
+  — browser-side monitoring.
 
 ## License
 
-[MIT](https://github.com/worldzhy/devbie/blob/dev/LICENSE)
+MIT

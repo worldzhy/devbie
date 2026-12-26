@@ -3,32 +3,26 @@
 [![npm version](https://img.shields.io/npm/v/@devbie/frontend-monitor-sdk?style=flat-square)](https://www.npmjs.com/package/@devbie/frontend-monitor-sdk)
 [![license](https://img.shields.io/npm/l/@devbie/frontend-monitor-sdk?style=flat-square)](https://github.com/worldzhy/devbie/blob/dev/LICENSE)
 
-Browser-side web monitoring SDK. It automatically collects page-view and page
-performance data, AJAX calls (both `XMLHttpRequest` and `fetch`), resource
-loading, JavaScript errors and custom events, and reports them to a collector
-endpoint. The SDK handles monitoring only — no heartbeat and no credential
-logic.
+Browser-side monitoring in one call. The SDK collects page performance, AJAX
+calls, resource timing, JavaScript errors and custom business events, and
+reports them to your collector endpoint. It does monitoring only — no
+heartbeat, no credential logic.
 
-## Features
+## Highlights
 
-- **Page performance** — load timing, first-entry metadata, screen size,
-  referrer and performance entries.
-- **AJAX monitoring** — transparently instruments `XMLHttpRequest` and
-  `fetch`, recording method, URL, status, response size, timing and optional
-  trace ID.
-- **Resource monitoring** — slow and failed resource loads via
-  `PerformanceObserver` and resource `error` events.
-- **Error monitoring** — `window.onerror`, `unhandledrejection`, resource load
-  failures and `console.error`, with parsed stack traces. A rejection whose reason
-  carries no stack is reported as a bounded summary (`name`, `message`, `code`,
-  `status` and similar scalars) — payload subtrees are never serialized.
-- **Custom events** — report business events with throttled batching.
-- **Business error codes** — plug in an `errcodeReport` resolver to flag
-  business-level failures inside HTTP 200 responses.
-- **Anonymous identity** — per-user, per-page, unique-visitor and device marks
-  generated in the browser.
+- **Automatic instrumentation.** Page load, `XMLHttpRequest`, `fetch`,
+  `window.onerror`, `unhandledrejection`, resource failures and `console.error`
+  (opt-in) are captured without touching call sites.
+- **Safe defaults.** Request bodies, query strings and `console.error` are off
+  by default; enable them together with `redact` when needed.
+- **Non-blocking transport.** Reports travel via `fetch` as `text/plain` (so
+  they are never re-instrumented); the final unload report uses
+  `navigator.sendBeacon`. Unreachable collectors pause reporting instead of
+  causing a request storm.
+- **Anonymous identity.** Per-user, per-page, unique-visitor and device marks are
+  generated in the browser. Phone numbers are never collected.
 
-## Installation
+## Install
 
 ```bash
 npm install @devbie/frontend-monitor-sdk
@@ -36,70 +30,80 @@ npm install @devbie/frontend-monitor-sdk
 
 ## Quick start
 
-Initialize the SDK as early as possible in your application — for example in
-your root layout or application entry:
+Initialize the SDK as early as possible — for example in your root layout or
+application entry:
 
 ```ts
 import init from "@devbie/frontend-monitor-sdk";
 
-init({
-  api: "https://collector.example.com/api/frontend-monitor/reports",
-  token: "<report token>",
-});
-```
-
-The `init` call returns helper functions for manual reporting:
-
-```ts
 const monitor = init({
   api: "https://collector.example.com/api/frontend-monitor/reports",
   token: "<report token>",
 });
+```
 
+`init()` returns helpers for manual reporting:
+
+```ts
 monitor.addCustom({
   customName: "checkout",
   customContent: { orderId: "1001", amount: 99 },
 });
+
+monitor.setConfig({ uid: "10086" });
 ```
 
-### Use with Next.js
+### Next.js
 
-The Fewbie framework ships a ready-made registry wrapper:
+The Fewbie framework ships a ready-made wrapper component:
 
 ```bash
-npx @devbie/fewbie-cli add frontend-monitor-sdk
+npx @devbie/fewbie-cli modules add frontend-monitor-sdk
 ```
 
-Then add the scaffolded `<FrontendMonitor />` component to your root layout and
-configure `NEXT_PUBLIC_FRONTEND_MONITOR_ENDPOINT` and
-`NEXT_PUBLIC_FRONTEND_MONITOR_TOKEN`.
-The component is a no-op until both environment variables are present.
+Add the scaffolded `<FrontendMonitor />` component to your root layout and set
+`NEXT_PUBLIC_FRONTEND_MONITOR_ENDPOINT` and
+`NEXT_PUBLIC_FRONTEND_MONITOR_TOKEN`. The component is a no-op until both
+variables are present.
 
-## Init options
+## Options
 
-| Option                | Type       | Default      | Required | Description                                                                                                                                                                  |
-| --------------------- | ---------- | ------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `api`                 | `string`   | —            | Yes      | Collector endpoint that receives report payloads.                                                                                                                            |
-| `token`               | `string`   | —            | Yes      | Report token issued for the deployment; the collector resolves it to the application partition.                                                                              |
-| `isPage`              | `boolean`  | `true`       | No       | Collect page-view / page performance data.                                                                                                                                   |
-| `isAjax`              | `boolean`  | `true`       | No       | Instrument XHR and `fetch` requests.                                                                                                                                         |
-| `isResource`          | `boolean`  | `true`       | No       | Collect resource timing and slow/failed resources.                                                                                                                           |
-| `isError`             | `boolean`  | `true`       | No       | Collect uncaught JS errors, unhandled rejections and resource load errors.                                                                                                   |
-| `captureConsoleError` | `boolean`  | `false`      | No       | Also collect `console.error` output as `log` entries. Off by default: console arguments are arbitrary objects and often carry credentials. Pair with `redact` when enabling. |
-| `filterUrls`          | `string[]` | `[]`         | No       | URLs excluded from AJAX/resource collection. The collector endpoint (`/api/frontend-monitor/reports`) is always filtered automatically.                                      |
-| `user`                | `object`   | `{}`         | No       | Initial user identity: `{ uid? }`. Phone numbers are never collected (ADR-044).                                                                                              |
-| `isTraceId`           | `boolean`  | `false`      | No       | Capture the trace ID response header from AJAX calls.                                                                                                                        |
-| `traceIdHeaderName`   | `string`   | `x-trace-id` | No       | Response header name to read when `isTraceId` is enabled.                                                                                                                    |
-| `customsThrottleMs`   | `number`   | `1000`       | No       | Throttle window for batching custom events, in milliseconds.                                                                                                                 |
-| `errcodeReport`       | `function` | —            | No       | Business error resolver, see below.                                                                                                                                          |
+| Option                  | Type       | Default      | Description                                                                                                                                                 |
+| ----------------------- | ---------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api`                   | `string`   | —            | **Required.** Collector endpoint that receives report payloads.                                                                                             |
+| `token`                 | `string`   | —            | **Required.** Report token issued for the deployment; resolves to the application partition.                                                                |
+| `isPage`                | `boolean`  | `true`       | Collect page-view and page-performance data.                                                                                                                |
+| `isAjax`                | `boolean`  | `true`       | Instrument XHR and `fetch` requests.                                                                                                                        |
+| `isResource`            | `boolean`  | `true`       | Collect resource timing and slow or failed resources.                                                                                                       |
+| `isError`               | `boolean`  | `true`       | Collect uncaught JS errors, unhandled rejections and resource load errors.                                                                                  |
+| `captureConsoleError`   | `boolean`  | `false`      | Collect `console.error` output as `log` entries. Off by default because console arguments often carry credentials; pair with `redact`.                      |
+| `filterUrls`            | `string[]` | `[]`         | URLs excluded from AJAX and resource collection. The collector endpoint is always excluded automatically.                                                   |
+| `user`                  | `object`   | `{}`         | Initial user identity: `{ uid? }`.                                                                                                                          |
+| `isTraceId`             | `boolean`  | `false`      | Capture the trace ID response header from AJAX calls.                                                                                                       |
+| `traceIdHeaderName`     | `string`   | `x-trace-id` | Response header to read when `isTraceId` is enabled.                                                                                                        |
+| `customsThrottleMs`     | `number`   | `1000`       | Throttle window for batching custom events, in milliseconds.                                                                                                |
+| `captureBody`           | `boolean`  | `false`      | Record request bodies and URL query strings in the report. Off by default — payloads routinely carry credentials; pair with `redact`.                       |
+| `redact`                | `function` | —            | Scrub sensitive substrings from captured URLs, bodies and responses: `(value, kind) => string`, where `kind` is `"url" \| "query" \| "body" \| "response"`. |
+| `maxResponseTextLength` | `number`   | `1024`       | Maximum characters of a failed response body kept in the error message.                                                                                     |
+| `errcodeReport`         | `function` | —            | Business error resolver for HTTP 200 responses, see [Business errors](#business-errors).                                                                    |
+
+### Example with redaction
+
+```ts
+init({
+  api: "https://collector.example.com/api/frontend-monitor/reports",
+  token: "<report token>",
+  captureBody: true,
+  captureConsoleError: true,
+  redact: (value, kind) => value.replace(/Bearer\s+[\w.-]+/g, "Bearer [redacted]"),
+});
+```
 
 ## Returned API
 
-`init()` returns an object with the following members:
-
 ### `addError(error)`
 
-Manually push a script error for immediate reporting:
+Report a script error immediately:
 
 ```ts
 monitor.addError({
@@ -112,14 +116,14 @@ monitor.addError({
 
 ### `addCustom(event)`
 
-Queue a custom event. Object content is serialized to JSON; queued events are
-flushed (and batched) after `customsThrottleMs`:
+Queue a custom event. Object content is serialized to JSON; events flush after
+`customsThrottleMs`. `customFilter`, when provided, must be an object.
 
 ```ts
 monitor.addCustom({
   customName: "button-click",
   customContent: "pay-now",
-  customFilter: { page: "checkout" }, // optional, must be an object
+  customFilter: { page: "checkout" },
 });
 ```
 
@@ -131,33 +135,24 @@ Update the user identity after initialization:
 monitor.setConfig({ uid: "10086" });
 ```
 
-Phone numbers are deliberately not collected: the previous `p` option only
-obfuscated digits with a fixed substitution table and was stored in plaintext
-server-side, so it was removed (ADR-044).
+## Business errors
 
-## Business error reporting
-
-HTTP 200 responses can still represent business failures. Provide an
-`errcodeReport` resolver to inspect parsed response data and decide whether to
-report an error:
+An HTTP 200 response can still be a business failure. Provide `errcodeReport`
+to inspect the parsed response and decide whether to report an error:
 
 ```ts
 init({
   api: "https://collector.example.com/api/frontend-monitor/reports",
   token: "<report token>",
-  errcodeReport: (responseData) => {
-    return {
-      isReport: responseData.code !== 0,
-      errMsg: responseData.message,
-      code: responseData.code,
-    };
-  },
+  errcodeReport: (responseData) => ({
+    isReport: responseData.code !== 0,
+    errMsg: String(responseData.message ?? ""),
+    code: String(responseData.code ?? ""),
+  }),
 });
 ```
 
-## Report types and transport
-
-Reports carry one of the following types:
+## Report types
 
 | Type       | Content                                               |
 | ---------- | ----------------------------------------------------- |
@@ -168,26 +163,27 @@ Reports carry one of the following types:
 | `Unload`   | Final report on page unload.                          |
 | `SdkError` | Errors thrown inside the SDK itself.                  |
 
-Payloads are POSTed with `Content-Type: text/plain` via `fetch` (so monitoring
-requests are never re-instrumented), and the final `Unload` report uses
-`navigator.sendBeacon` when available. If the collector becomes unreachable,
-reporting is paused to avoid request storms.
-
 ## Global access
 
-For integrations that cannot import the module directly, the default
-initializer is also exposed on the browser as `window._frontendMonitor`.
+For integrations that cannot import the module, the initializer is also exposed
+as `window._frontendMonitor`.
+
+## API
+
+| Export                                    | Description                                    |
+| ----------------------------------------- | ---------------------------------------------- |
+| `default` (`init(options)`)               | Initialize the SDK; returns the helper object. |
+| `addError`, `addCustom`, `setConfig`      | Named exports mirroring the returned helpers.  |
+| `InitOptions`, `InitReturn`, `ReportType` | TypeScript types.                              |
 
 ## Related packages
 
 - [`@devbie/heartbeat-sdk`](https://www.npmjs.com/package/@devbie/heartbeat-sdk)
-  — server-side installation liveness reporting.
+  — server-side liveness reporting.
+- [`@devbie/fewbie-cli`](https://www.npmjs.com/package/@devbie/fewbie-cli) —
+  installs the `<FrontendMonitor />` wrapper in Fewbie projects.
 - [`@devbie/newbie`](https://www.npmjs.com/package/@devbie/newbie) — Newbie
   backend framework runtime.
-- [`@devbie/newbie-cli`](https://www.npmjs.com/package/@devbie/newbie-cli) —
-  Newbie framework command-line tool.
-- [`@devbie/fewbie-cli`](https://www.npmjs.com/package/@devbie/fewbie-cli) —
-  install the web-monitor wrapper component in Next.js projects.
 
 ## License
 

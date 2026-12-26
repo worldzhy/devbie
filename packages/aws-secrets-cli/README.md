@@ -1,16 +1,16 @@
 # @devbie/aws-secrets-cli
 
 [![npm version](https://img.shields.io/npm/v/@devbie/aws-secrets-cli?style=flat-square)](https://www.npmjs.com/package/@devbie/aws-secrets-cli)
-[![license](https://img.shields.io/npm/l/@devbie/aws-secrets-cli?style=flat-square)](https://github.com/worldzhy/devbie/blob/dev/LICENSE)
 [![node](https://img.shields.io/node/v/@devbie/aws-secrets-cli?style=flat-square)](https://www.npmjs.com/package/@devbie/aws-secrets-cli)
+[![license](https://img.shields.io/npm/l/@devbie/aws-secrets-cli?style=flat-square)](https://github.com/worldzhy/devbie/blob/dev/LICENSE)
 
-CLI plugin of the `aws-secrets-manager` newbie module. It implements the
-`newbie secrets` command family: syncing environment variables between a local
-`.env` file and AWS Secrets Manager, and deploying the per-account rotation
-Lambda.
+CLI plugin for the `aws-secrets-manager` Newbie module. It implements the
+`newbie secrets` command family: sync environment variables between a local
+`.env` file and AWS Secrets Manager, and deploy the per-account rotation Lambda.
 
-This package is not executed directly. The
-[`@devbie/newbie-cli`](https://www.npmjs.com/package/@devbie/newbie-cli)
+## How it loads
+
+This package is not executed directly. [`@devbie/newbie-cli`](https://www.npmjs.com/package/@devbie/newbie-cli)
 discovers the `cli` namespace declared by the installed `aws-secrets-manager`
 module and loads the module's `cli/index.ts` entry, which re-exports the
 `register(parent, options)` function implemented here.
@@ -25,7 +25,7 @@ module and loads the module's `cli/index.ts` entry, which re-exports the
 | `newbie secrets deploy-rotation` | Provision the per-account rotation Lambda (SST) and print its ARN.                                  |
 
 All commands accept `-e, --environment <name>` to skip the interactive
-environment prompt; `pull`/`push` also accept `-y, --yes` for non-interactive
+environment prompt. `pull`/`push` also accept `-y, --yes` for non-interactive
 writes, and `pull` accepts `--strict` to abort on any failure (for CI).
 
 ## Configuration
@@ -42,11 +42,11 @@ The SST project used by `deploy-rotation` ships inside this package under
 (`~/.newbie/rotation-lambda/<accountId>`) before deployment, so repeated runs
 reuse its `node_modules`.
 
-## One-click artifact publishing
+## Publishing the one-click artifact
 
 The web UI deploys the same rotation Lambda through CloudFormation, so the
-artifact must be published before the one-click path becomes available
-(ADR-046). The artifact is built once and reused by every customer account:
+artifact must be published before the one-click path becomes available. The
+artifact is built once and reused by every customer account:
 
 ```bash
 ROTATION_ARTIFACT_BUCKET=<public-read-bucket> \
@@ -57,7 +57,7 @@ npm run release:rotation -w @devbie/aws-secrets-cli
 The prefix must match the one the bucket policy exposes publicly and the one
 baked into the consumer's template URL (`cloudformation/` for the Nightwatch
 artifact bucket). Publishing under any other prefix uploads objects the stack
-cannot read, and the Lambda creation then fails with `S3 Error Code: NoSuchKey`.
+cannot read, and Lambda creation then fails with `S3 Error Code: NoSuchKey`.
 
 The script bundles `sst/function/index.ts` with esbuild, uploads
 `<prefix>/aws-secrets-rotation-lambda.zip`, generates a CloudFormation template
@@ -68,8 +68,10 @@ handler, its strategies or its dependencies change. It prints the template URL
 for the consumer's
 `NEXT_PUBLIC_AWS_SECRETS_ROTATION_LAMBDA_CLOUDFORMATION_TEMPLATE_URL`; when that
 variable is unset the web UI hides the button and users fall back to
-`newbie secrets deploy-rotation`. The generated template mirrors
-`sst/sst.config.ts` — change both together or the contract drifts.
+`newbie secrets deploy-rotation`.
+
+The generated template mirrors `sst/sst.config.ts` — change both together or
+the contract drifts.
 
 ## Tag contract
 
@@ -83,10 +85,9 @@ this package.
 ## Related packages
 
 - [`@devbie/newbie-cli`](https://www.npmjs.com/package/@devbie/newbie-cli) —
-  Newbie framework command-line tool (peer dependency; hosts and loads this
-  plugin).
-- [`@devbie/heartbeat-sdk`](https://www.npmjs.com/package/@devbie/heartbeat-sdk)
-  — framework-agnostic heartbeat client.
+  Newbie framework command-line tool (loads this plugin).
+- [`@devbie/newbie`](https://www.npmjs.com/package/@devbie/newbie) — Newbie
+  backend framework runtime.
 
 ## License
 
