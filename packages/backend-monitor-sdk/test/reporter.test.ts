@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { MonitorEventReporter } from "../src/backend-monitor.reporter";
+import { MonitorEventReporter, observeBackendMonitorException } from "../src/backend-monitor.reporter";
 import { runWithMonitorContext } from "../src/request-context";
 import type {
   IngestPayload,
@@ -292,6 +292,71 @@ describe("MonitorEventReporter lifecycle", () => {
 
     reporter.stop();
     assert.equal(process.listenerCount("beforeExit"), baseline);
+  });
+
+  it("observes filter-reported exceptions with their status code and ALS context", async () => {
+    const sent: IngestPayload[] = [];
+    const reporter = new MonitorEventReporter(
+      makeOptions({ maxBatchSize: 10, maxQueueSize: 10 }),
+      recordingTransport(sent),
+    );
+    reporter.start();
+    try {
+      const error = new Error("guard blew up");
+      await runWithMonitorContext(
+        {
+          requestId: "req-99",
+          route: "/orders/:id",
+          path: "/orders/123",
+          method: "GET",
+          ip: "10.0.0.9",
+          userAgent: "agent/2.0",
+        },
+        async () => {
+          observeBackendMonitorException(error, 503);
+        },
+      );
+      await reporter.flush();
+    } finally {
+      await reporter.stop();
+    }
+
+    assert.equal(sent.length, 1);
+    const observed = sent[0].errors[0];
+    assert.equal(observed.requestId, "req-99");
+    assert.equal(observed.route, "/orders/:id");
+    assert.equal(observed.path, "/orders/123");
+    assert.equal(observed.method, "GET");
+    assert.equal(observed.statusCode, 503);
+    assert.equal(observed.type, "Error");
+    assert.equal(observed.message, "guard blew up");
+  });
+
+  it("skips observer duplicates for exceptions the interceptor already captured", async () => {
+    const sent: IngestPayload[] = [];
+    const reporter = new MonitorEventReporter(
+      makeOptions({ maxBatchSize: 10, maxQueueSize: 10 }),
+      recordingTransport(sent),
+    );
+    reporter.start();
+    try {
+      const error = new Error("handled by interceptor");
+      reporter.markExceptionCaptured(error);
+      observeBackendMonitorException(error, 500);
+
+      const second = new Error("guard-only failure");
+      observeBackendMonitorException(second, 500);
+      observeBackendMonitorException(second, 500);
+      await reporter.flush();
+    } finally {
+      await reporter.stop();
+    }
+
+    assert.equal(sent.length, 1);
+    assert.deepEqual(
+      sent[0].errors.map((e) => e.message),
+      ["guard-only failure"],
+    );
   });
 
   it("flushes the pending queue on stop and detaches its process listener", async () => {

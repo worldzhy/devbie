@@ -34,6 +34,9 @@ export class BackendMonitorInterceptor implements NestInterceptor {
     const meta = getMonitorMeta(request);
     if (!meta) return;
 
+    // Filter-level observers (guard-phase coverage) skip exceptions the
+    // interceptor already captured; the object identity is the dedupe key.
+    this.reporter.markExceptionCaptured(exception);
     this.reporter.enqueueError({
       requestId: meta.requestId,
       type: (exception as { constructor?: { name?: string } })?.constructor?.name ?? "UnknownError",

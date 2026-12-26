@@ -7,6 +7,7 @@ import {
   INGEST_PATH,
   isMonitoringTraffic,
   LOOP_GUARD_HEADER,
+  normalizeUnmatchedRoute,
   routeTemplate,
   safePathname,
   setMonitorMeta,
@@ -84,5 +85,20 @@ describe("routeTemplate", () => {
 
   it("is empty for unmatched routes (404s)", () => {
     assert.equal(routeTemplate(asRequest({})), "");
+  });
+});
+
+describe("normalizeUnmatchedRoute", () => {
+  it("masks numeric and UUID segments as :id", () => {
+    assert.equal(
+      normalizeUnmatchedRoute("/orders/123/items/550e8400-e29b-41d4-a716-446655440000"),
+      "/orders/:id/items/:id",
+    );
+  });
+
+  it("keeps non-identifier segments untouched", () => {
+    assert.equal(normalizeUnmatchedRoute("/api/users/profile"), "/api/users/profile");
+    assert.equal(normalizeUnmatchedRoute("/"), "/");
+    assert.equal(normalizeUnmatchedRoute(""), "");
   });
 });

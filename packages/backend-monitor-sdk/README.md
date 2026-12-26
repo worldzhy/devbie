@@ -24,6 +24,14 @@ host application.
   `droppedEvents` / `failedBatches` counters (`runtime` labels the reporter family).
 - **Error causes** — `Error.cause` chains are serialized into the error event's
   `cause` field (bounded depth and length).
+- **Unmatched routes** — 404s without a route template get numeric/UUID path
+  segments masked as `:id` in `route` (the raw `path` stays untouched).
+- **Filter-phase observer** — `observeBackendMonitorException(error, status)`
+  lets exception filters report failures the Nest interceptor never saw (e.g.
+  guard-phase 5xx), deduped against interceptor-captured exceptions.
+- **Business concerns** — `reportConcern({ key, message?, severity?, data? })`
+  and `resolveConcern({ key })` let business code declare its own lifecycle
+  events; they ride the same bounded queue and ingest batch.
 - **Framework adapters** — native Express middleware in the main entry; the
   NestJS module/interceptor lives at `@devbie/backend-monitor-sdk/nest`.
 
@@ -72,6 +80,27 @@ import { BackendMonitorModule } from "@devbie/backend-monitor-sdk/nest";
 })
 export class AppModule {}
 ```
+
+### Business concerns
+
+```ts
+import { reportConcern, resolveConcern, type ConcernSeverity } from "@devbie/backend-monitor-sdk";
+
+const severity: ConcernSeverity = "high";
+reportConcern({
+  key: "order.payment.failed", // <domain>.<event>, lowercase, . _ -
+  severity, // info | low | medium | high | critical, defaults to medium
+  message: "Payment gateway timed out",
+  data: { orderId: "o-1", link: "https://app.example.com/orders/o-1" },
+});
+
+resolveConcern({ key: "order.payment.failed" });
+```
+
+Both functions are fire-and-forget: they no-op when monitoring is not started
+and never throw. `data` is a shallow object (string / number / boolean / null)
+serialized under 8192 bytes (over-limit data is omitted); its keys become
+notification template variables and `data.link` is the conventional click URL.
 
 ## License
 

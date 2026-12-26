@@ -68,3 +68,19 @@ export function routeTemplate(request: Request): string {
   const pattern = (request.route?.path as string | undefined) ?? "";
   return `${request.baseUrl ?? ""}${pattern}`;
 }
+
+/** Path segments that look like identifiers (UUID or pure digits). */
+const ID_SEGMENT_RE = /^(?:\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+/**
+ * Route template fallback for unmatched requests (404s): masks numeric and
+ * UUID path segments as `:id` so aggregation does not split on ids. The `path`
+ * column keeps the original pathname; matched routes are not touched.
+ */
+export function normalizeUnmatchedRoute(pathname: string): string {
+  if (!pathname) return "";
+  return pathname
+    .split("/")
+    .map((segment) => (ID_SEGMENT_RE.test(segment) ? ":id" : segment))
+    .join("/");
+}

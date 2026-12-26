@@ -107,6 +107,27 @@ describe("createExpressMonitorMiddleware", () => {
     assert.equal(observed?.route, "/users/:id");
   });
 
+  it("normalizes the route of an unmatched request while keeping the raw path", () => {
+    const captured: MonitoredRequestEvent[] = [];
+    const reporter = {
+      enqueueRequest: (event: MonitoredRequestEvent) => captured.push(event),
+    } as unknown as MonitorEventReporter;
+    const middleware = createExpressMonitorMiddleware(reporter);
+    const request = mockRequest({
+      originalUrl: "/orders/123/items/550e8400-e29b-41d4-a716-446655440000",
+      route: undefined,
+    });
+    const response = mockResponse(404);
+
+    middleware(request, response as Response, mockNext().next);
+    response.emitFinish();
+
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0].route, "/orders/:id/items/:id");
+    assert.equal(captured[0].path, "/orders/123/items/550e8400-e29b-41d4-a716-446655440000");
+    assert.equal(captured[0].statusCode, 404);
+  });
+
   it("skips ingest-path traffic entirely so the probe never records itself", () => {
     const captured: MonitoredRequestEvent[] = [];
     const reporter = {

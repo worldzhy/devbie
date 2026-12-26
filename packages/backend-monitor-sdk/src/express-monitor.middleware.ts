@@ -2,7 +2,13 @@ import type { NextFunction, Request, Response } from "express";
 import { randomUUID } from "node:crypto";
 import type { MonitorEventReporter } from "./backend-monitor.reporter";
 import { runWithMonitorContext, type MonitorRequestContext } from "./request-context";
-import { isMonitoringTraffic, routeTemplate, safePathname, setMonitorMeta } from "./request-meta.util";
+import {
+  isMonitoringTraffic,
+  normalizeUnmatchedRoute,
+  routeTemplate,
+  safePathname,
+  setMonitorMeta,
+} from "./request-meta.util";
 
 /** Signature of the created handler; directly compatible with app.use(). */
 export type ExpressMonitorMiddleware = (request: Request, response: Response, next: NextFunction) => void;
@@ -47,7 +53,9 @@ export function createExpressMonitorMiddleware(reporter: MonitorEventReporter): 
     response.on("finish", () => {
       // The route template is only resolvable after routing, so backfill it
       // into the shared async context before shipping the request row.
-      context.route = routeTemplate(request);
+      // Unmatched routes (404s) have no template; mask ids in the pathname so
+      // aggregation still groups equivalent requests.
+      context.route = routeTemplate(request) || normalizeUnmatchedRoute(path);
       reporter.enqueueRequest({
         requestId: context.requestId,
         route: context.route,
