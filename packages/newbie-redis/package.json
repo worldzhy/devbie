@@ -1,6 +1,6 @@
 {
   "name": "@devbie/newbie-redis",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "newbie datastore adapter for Redis (shared connection, health probe, no migrations)",
   "license": "MIT",
   "repository": {

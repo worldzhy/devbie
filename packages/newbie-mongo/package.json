@@ -1,6 +1,6 @@
 {
   "name": "@devbie/newbie-mongo",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "newbie datastore adapter for MongoDB (shared connection, model registry, health probe, no migrations)",
   "license": "MIT",
   "repository": {

@@ -1,6 +1,6 @@
 {
   "name": "@devbie/newbie-clickhouse",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "newbie datastore adapter for ClickHouse (shared client, schema helpers, health probe, forward migrations)",
   "license": "MIT",
   "repository": {
