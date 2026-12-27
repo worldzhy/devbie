@@ -33,6 +33,10 @@ function mockResponse(statusCode = 200): MockResponse {
       handlers[event] = listener;
       return response as Response;
     },
+    once(event: string, listener: () => void) {
+      handlers[event] = listener;
+      return response as Response;
+    },
     emitFinish() {
       handlers["finish"]?.();
     },
@@ -151,5 +155,58 @@ describe("createExpressMonitorMiddleware", () => {
     middleware(mockRequest({ headers: { [LOOP_GUARD_HEADER]: "1" } }), mockResponse() as Response, mockNext().next);
 
     assert.equal(captured.length, 0);
+  });
+
+  it("skips a request another middleware instance already owns (double registration)", () => {
+    const captured: MonitoredRequestEvent[] = [];
+    const reporter = {
+      enqueueRequest: (event: MonitoredRequestEvent) => captured.push(event),
+    } as unknown as MonitorEventReporter;
+    const middleware = createExpressMonitorMiddleware(reporter);
+    const request = mockRequest({});
+    const response = mockResponse();
+    const first = mockNext();
+    const second = mockNext();
+
+    middleware(request, response as Response, first.next);
+    assert.doesNotThrow(() => middleware(request, response as Response, second.next));
+
+    assert.equal(first.called(), true);
+    assert.equal(second.called(), true);
+    response.emitFinish();
+    assert.equal(captured.length, 1);
+  });
+
+  it("passes the request through when capture setup fails", () => {
+    const reporter = {
+      enqueueRequest: () => {
+        throw new Error("must not be reached");
+      },
+    } as unknown as MonitorEventReporter;
+    const middleware = createExpressMonitorMiddleware(reporter);
+    const request = mockRequest({});
+    Object.defineProperty(request, "originalUrl", {
+      get() {
+        throw new Error("broken request");
+      },
+    });
+    const { next, called } = mockNext();
+
+    assert.doesNotThrow(() => middleware(request, mockResponse() as Response, next));
+    assert.equal(called(), true);
+  });
+
+  it("swallows reporter failures on finish so the response path stays unaffected", () => {
+    const reporter = {
+      enqueueRequest: () => {
+        throw new Error("boom");
+      },
+    } as unknown as MonitorEventReporter;
+    const middleware = createExpressMonitorMiddleware(reporter);
+    const response = mockResponse();
+
+    middleware(mockRequest({}), response as Response, mockNext().next);
+
+    assert.doesNotThrow(() => response.emitFinish());
   });
 });

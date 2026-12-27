@@ -139,12 +139,12 @@ export type MonitorTransport = (payload: IngestPayload) => Promise<void>;
 /** Reporter currently bound to the process (`start()` / `stop()` lifecycle). */
 let activeReporter: MonitorEventReporter | null = null;
 
-/** Binds the process-wide observer target (called from reporter start/stop). */
+/** Binds the process-wide active reporter (called from reporter start/stop). */
 function bindActiveReporter(reporter: MonitorEventReporter): void {
   activeReporter = reporter;
 }
 
-/** Clears the observer target when the bound reporter stops. */
+/** Clears the active reporter when the bound reporter stops. */
 function unbindActiveReporter(reporter: MonitorEventReporter): void {
   if (activeReporter === reporter) activeReporter = null;
 }
@@ -545,8 +545,10 @@ export class MonitorEventReporter {
       // Bounded wait: otherwise a hanging platform would pin the flush lock.
       signal: AbortSignal.timeout(TRANSPORT_TIMEOUT_MS),
     });
-    // fetch only rejects on network/timeout errors; non-2xx must count as a
-    // failed (dropped) batch so the platform rejection is observable.
+    // Release the connection promptly: the ingest body is never read. fetch
+    // only rejects on network/timeout errors; non-2xx must count as a failed
+    // (dropped) batch so the platform rejection is observable.
+    await response.body?.cancel().catch(() => undefined);
     if (!response.ok) {
       throw new Error(`ingest responded with ${response.status}`);
     }

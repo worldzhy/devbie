@@ -453,3 +453,55 @@ describe("MonitorEventReporter process-level errors", () => {
     assert.equal(error.cause, undefined);
   });
 });
+
+describe("MonitorEventReporter default transport", () => {
+  it("posts the batch to the configured endpoint with the auth and loop-guard headers", async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return { ok: true, status: 200, body: null } as unknown as Response;
+    }) as unknown as typeof fetch;
+    try {
+      const reporter = new MonitorEventReporter(makeOptions({ maxBatchSize: 10 }));
+      reporter.enqueueRequest(makeRequestEvent("r1"));
+      await reporter.flush();
+
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url, "https://monitor.example.com/ingest");
+      const headers = calls[0].init.headers as Record<string, string>;
+      assert.equal(headers["Content-Type"], "application/json");
+      assert.equal(headers["X-Backend-Monitor-Token"], "token_test");
+      assert.equal(headers["X-Backend-Monitor"], "1");
+      assert.equal(reporter.failedBatchCount, 0);
+      assert.equal(reporter.pendingCount, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("releases the response body and counts a non-2xx response as a failed batch", async () => {
+    const originalFetch = globalThis.fetch;
+    let cancelled = false;
+    globalThis.fetch = (async () => ({
+      ok: false,
+      status: 503,
+      body: {
+        cancel: async () => {
+          cancelled = true;
+        },
+      },
+    })) as unknown as typeof fetch;
+    try {
+      const reporter = new MonitorEventReporter(makeOptions({ maxBatchSize: 10 }));
+      reporter.enqueueRequest(makeRequestEvent("r1"));
+      await reporter.flush();
+
+      assert.equal(cancelled, true);
+      assert.equal(reporter.failedBatchCount, 1);
+      assert.equal(reporter.pendingCount, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});

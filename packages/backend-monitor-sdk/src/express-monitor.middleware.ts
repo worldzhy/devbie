@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { MonitorEventReporter } from "./backend-monitor.reporter";
 import { runWithMonitorContext, type MonitorRequestContext } from "./request-context";
 import {
+  getMonitorMeta,
   isMonitoringTraffic,
   normalizeUnmatchedRoute,
   routeTemplate,
@@ -23,52 +24,67 @@ export type ExpressMonitorMiddleware = (request: Request, response: Response, ne
  * allocation plus a bounded queue push — it never performs I/O and never
  * throws into the application's response path.
  *
+ * Requests that already carry monitor meta (the middleware applied twice by
+ * misconfiguration) are skipped, so one request yields at most one metric.
  * Framework-less hosts register it directly (app.use(...)); the Nest adapter
  * wraps it in BackendMonitorMiddleware for the Nest middleware pipeline.
  */
 export function createExpressMonitorMiddleware(reporter: MonitorEventReporter): ExpressMonitorMiddleware {
   return (request, response, next) => {
-    // Break the self-reporting loop: ingest calls (tagged or on the ingest
-    // path) are not themselves monitored.
-    if (isMonitoringTraffic(request)) {
+    let context: MonitorRequestContext | null = null;
+    try {
+      // Break the self-reporting loop: ingest calls (tagged or on the ingest
+      // path) are not themselves monitored, and requests another middleware
+      // instance already owns are left to that instance.
+      if (!isMonitoringTraffic(request) && !getMonitorMeta(request)) {
+        const startDate = new Date();
+        const path = safePathname(request);
+        const method = request.method.toUpperCase();
+        context = {
+          requestId: randomUUID(),
+          route: "",
+          path,
+          method,
+          ip: request.ip,
+          userAgent: request.headers["user-agent"],
+        };
+        // Request-scoped metadata stays on the request object for the Nest
+        // error interceptor, which correlates exceptions thrown in handlers.
+        setMonitorMeta(request, { requestId: context.requestId, startDate });
+
+        const monitorContext = context;
+        response.once("finish", () => {
+          try {
+            // The route template is only resolvable after routing, so backfill
+            // it into the shared async context before shipping the request row.
+            // Unmatched routes (404s) have no template; mask ids in the pathname
+            // so aggregation still groups equivalent requests.
+            monitorContext.route = routeTemplate(request) || normalizeUnmatchedRoute(path);
+            reporter.enqueueRequest({
+              requestId: monitorContext.requestId,
+              route: monitorContext.route,
+              path,
+              method,
+              statusCode: response.statusCode,
+              requestAt: startDate.toISOString(),
+              responseAt: new Date().toISOString(),
+              ip: monitorContext.ip,
+              userAgent: monitorContext.userAgent,
+            });
+          } catch {
+            // Monitoring must never interfere with the host's response path.
+          }
+        });
+      }
+    } catch {
+      // Setup failures fall back to a plain pass-through.
+      context = null;
+    }
+
+    if (!context) {
       next();
       return;
     }
-
-    const startDate = new Date();
-    const path = safePathname(request);
-    const method = request.method.toUpperCase();
-    const context: MonitorRequestContext = {
-      requestId: randomUUID(),
-      route: "",
-      path,
-      method,
-      ip: request.ip,
-      userAgent: request.headers["user-agent"],
-    };
-    // Request-scoped metadata stays on the request object for the Nest
-    // error interceptor, which correlates exceptions thrown in handlers.
-    setMonitorMeta(request, { requestId: context.requestId, startDate });
-
-    response.on("finish", () => {
-      // The route template is only resolvable after routing, so backfill it
-      // into the shared async context before shipping the request row.
-      // Unmatched routes (404s) have no template; mask ids in the pathname so
-      // aggregation still groups equivalent requests.
-      context.route = routeTemplate(request) || normalizeUnmatchedRoute(path);
-      reporter.enqueueRequest({
-        requestId: context.requestId,
-        route: context.route,
-        path,
-        method,
-        statusCode: response.statusCode,
-        requestAt: startDate.toISOString(),
-        responseAt: new Date().toISOString(),
-        ip: context.ip,
-        userAgent: context.userAgent,
-      });
-    });
-
     // Bind the context to the async chain so process-level errors originating
     // from this request (fire-and-forget promises, detached timers) keep the
     // correlation id when they are captured later.
