@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { MonitorEventReporter, observeBackendMonitorException } from "../src/backend-monitor.reporter";
+import { MonitorEventReporter, reportException } from "../src/backend-monitor.reporter";
 import { runWithMonitorContext } from "../src/request-context";
 import type {
   IngestPayload,
@@ -294,7 +294,7 @@ describe("MonitorEventReporter lifecycle", () => {
     assert.equal(process.listenerCount("beforeExit"), baseline);
   });
 
-  it("observes filter-reported exceptions with their status code and ALS context", async () => {
+  it("reports filter-handled exceptions with their status code and ALS context", async () => {
     const sent: IngestPayload[] = [];
     const reporter = new MonitorEventReporter(
       makeOptions({ maxBatchSize: 10, maxQueueSize: 10 }),
@@ -313,7 +313,7 @@ describe("MonitorEventReporter lifecycle", () => {
           userAgent: "agent/2.0",
         },
         async () => {
-          observeBackendMonitorException(error, 503);
+          reportException(error, 503);
         },
       );
       await reporter.flush();
@@ -322,17 +322,17 @@ describe("MonitorEventReporter lifecycle", () => {
     }
 
     assert.equal(sent.length, 1);
-    const observed = sent[0].errors[0];
-    assert.equal(observed.requestId, "req-99");
-    assert.equal(observed.route, "/orders/:id");
-    assert.equal(observed.path, "/orders/123");
-    assert.equal(observed.method, "GET");
-    assert.equal(observed.statusCode, 503);
-    assert.equal(observed.type, "Error");
-    assert.equal(observed.message, "guard blew up");
+    const reported = sent[0].errors[0];
+    assert.equal(reported.requestId, "req-99");
+    assert.equal(reported.route, "/orders/:id");
+    assert.equal(reported.path, "/orders/123");
+    assert.equal(reported.method, "GET");
+    assert.equal(reported.statusCode, 503);
+    assert.equal(reported.type, "Error");
+    assert.equal(reported.message, "guard blew up");
   });
 
-  it("skips observer duplicates for exceptions the interceptor already captured", async () => {
+  it("skips duplicates for exceptions the interceptor already captured", async () => {
     const sent: IngestPayload[] = [];
     const reporter = new MonitorEventReporter(
       makeOptions({ maxBatchSize: 10, maxQueueSize: 10 }),
@@ -342,11 +342,11 @@ describe("MonitorEventReporter lifecycle", () => {
     try {
       const error = new Error("handled by interceptor");
       reporter.markExceptionCaptured(error);
-      observeBackendMonitorException(error, 500);
+      reportException(error, 500);
 
       const second = new Error("guard-only failure");
-      observeBackendMonitorException(second, 500);
-      observeBackendMonitorException(second, 500);
+      reportException(second, 500);
+      reportException(second, 500);
       await reporter.flush();
     } finally {
       await reporter.stop();

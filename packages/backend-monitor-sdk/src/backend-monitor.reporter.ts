@@ -155,12 +155,12 @@ function isWeakKey(value: unknown): value is object {
 }
 
 /**
- * Observes an exception handled outside the Nest interceptor chain (e.g. a
+ * Reports an exception handled outside the Nest interceptor chain (e.g. a
  * guard-phase failure surfaced by an application exception filter). No-op when
  * no reporter is active; never throws, never changes the caller's response.
  */
-export function observeBackendMonitorException(error: unknown, statusCode = 500): void {
-  activeReporter?.observeException(error, statusCode);
+export function reportException(error: unknown, statusCode = 500): void {
+  activeReporter?.reportException(error, statusCode);
 }
 
 /**
@@ -302,12 +302,12 @@ export class MonitorEventReporter {
   }
 
   /**
-   * Captures an exception observed outside the interceptor chain (guard-phase
+   * Reports an exception observed outside the interceptor chain (guard-phase
    * failures surfaced by an exception filter). Exceptions the interceptor
    * already reported are skipped; the event carries the filter's status code
    * and the AsyncLocalStorage request context when one is bound.
    */
-  observeException(error: unknown, statusCode = 500): void {
+  reportException(error: unknown, statusCode = 500): void {
     try {
       if (isWeakKey(error)) {
         if (this.capturedExceptions.has(error)) return;

@@ -136,13 +136,13 @@ in guards or handled by a custom filter can be reported from the filter —
 duplicates are deduplicated by object identity:
 
 ```ts
-import { observeBackendMonitorException } from "@devbie/backend-monitor-sdk";
+import { reportException } from "@devbie/backend-monitor-sdk";
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
     const status = exception instanceof HttpException ? exception.getStatus() : 500;
-    if (status >= 500) observeBackendMonitorException(exception, status);
+    if (status >= 500) reportException(exception, status);
     // ...normal response handling
   }
 }
@@ -177,7 +177,7 @@ Root entry, `@devbie/backend-monitor-sdk`:
 | `MonitorEventReporter`                                                       | Reporter with `start()`, `stop()`, and event enqueue methods. |
 | `createExpressMonitorMiddleware`                                             | Express middleware bound to a reporter.                       |
 | `reportConcern`, `resolveConcern`                                            | Report / resolve a business concern.                          |
-| `observeBackendMonitorException`                                             | Report an exception seen by an exception filter.              |
+| `reportException`                                                            | Report an exception seen by an exception filter.              |
 | `CONCERN_SEVERITIES`, `isConcernSeverity`                                    | Concern severity vocabulary and guard.                        |
 | `BackendMonitorOptions`, `MonitoredRequestEvent`, `MonitoredErrorEvent`, ... | TypeScript types.                                             |
 | `VERSION`                                                                    | Published package version.                                    |
