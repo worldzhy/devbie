@@ -285,3 +285,4 @@ releaseId：70eb889a…
 - **已知表达能力缺口（未修；要改契约需另开 ADR）**：`image` 类命中的是 `runtimeImages:` 条目时 `targets.services` 为空——那类镜像由行的代码在运行时创建，compose 里没有对应服务行，通知会出现"某镜像变了但影响面为空"的读法。
 - **两处事实性笔误，正文按本仓纪律不改，以本节为准**：D1 括号里写类型定义在 `packages/deploy-stack/src/release.ts`，实际在 `src/changes.ts`（`release.ts` 只是再导出并把类型挂到 `ReleasePreview` 上）；D4b 说 `source.json` 新增 `builds` / `changes` / `coverage`，漏了 D6 定义的 `facts`。
 - **ADR-104 已起草（2026-12-23，提议中）**，承接上述四处偏差，并把 `ReleaseChange` 从宽行改成「两侧快照」：`from`/`to`/`digestFrom`/`digestTo`/`targets` 五个并列字段由 `before`/`after` 取代，`operation` 退回派生量，`coverage` 增 `baseline`。因此修订 D1、D2、D3、D5；D4（发布事实携带来源身份与版本号）与 D6（清单随侧挂持久化）不变。ADR-104 采纳时本 ADR 的状态行改为「已采纳（D1/D2/D3/D5 由 ADR-104 取代）」。
+- **同提交重建的构建与渲染约束见 ADR-109（2026-12-29 采纳并落地）**：D8 文案不进契约不变；宿主/模板在正常发布不重建未变提交的镜像、钉死构建输入，并在同提交摘要漂移时显式告警、渲染摘要差（不再以 `A → A` 作为信号）。
