@@ -47,7 +47,7 @@ Supersedes：无
 ### D2 构建输入钉死（可复现构建）
 
 - 6 个镜像的基础镜像全部钉 digest：`nightwatch-backend/Dockerfile`（node、golang）、`services/web-scanner/Dockerfile`（python）、`deploy/penetration-runner/{Dockerfile,sslyze/sqlmap/nuclei 各自 Dockerfile}`。
-- apt / apk 包钉版本，并清掉 `/var/log/apt`、`/var/log/dpkg.log` 等带时间戳的文件；pip / npm / go 依赖按 lock / sum 钉死，pip 加 `--no-compile`（`.pyc` 头内嵌构建时间）；`useradd` 写入 `/etc/shadow` 的日期字段清零；nuclei 模板改为下载固定 release 并校验 sha256，不再 `-update-templates` 取最新。
+- apt / apk 包钉版本，并清掉 `/var/log/apt`、`/var/log/dpkg.log`、`/var/cache/ldconfig/aux-cache` 等带时间戳的文件；pip / npm / go 依赖按 lock / sum 钉死，pip 加 `--no-compile`（`.pyc` 头内嵌构建时间）并在同一 RUN 里 `rm -rf /root/.cache/pip`（`--no-cache-dir` 仍会写 http-v2 缓存）；`useradd` 写入 `/etc/shadow` 的日期字段清零；geoip mmdb 固定 `BuildEpoch`（默认取当前时间）；nuclei 模板改为下载固定 release 并校验 sha256，不再 `-update-templates` 取最新。
 - 构建步骤设 `SOURCE_DATE_EPOCH=0`（env + build-arg，Docker 可复现构建），导出时 `rewrite-timestamp=true` 统一镜像内文件/目录时间戳；没有它，`WORKDIR`/`COPY` 创建的目录 mtime 随构建时刻变化，层摘要仍会漂移（本地实测）。
 - 验收：同 commit 以 `--no-cache` 连跑两次，平台镜像 digest 逐字节相等。
 - 升级基础镜像或系统包 = 改 Dockerfile = commit 变化，发布身份自动表达，不需要同提交重建；任何新增构建步骤必须保持确定性。
@@ -93,10 +93,12 @@ Supersedes：无
 ## 取证
 
 - **2026-12-29 staging 事故实证**：部署中 release 的 `source.json` 显示 `nightwatch-backend` 提交两侧均为 `2926315…`，6 个镜像中只有 `backend` 摘要移动（`53787d37891c…` → `ee7da0ebff96…`），其余 5 个未变——通知却把整组 6 个镜像都列为"重建镜像"。新渲染器对该份 `source.json` 输出 `nightwatch-backend 2926315（同提交重建，摘要 backend 53787d37891c → ee7da0ebff96）`，apply 回显为 `同提交重建，重建镜像 …（摘要 backend …）`。
-- **2026-12-29 本地可复现性**：`penetration-runner` 同 commit `--no-cache` 双构建，在 `SOURCE_DATE_EPOCH=0`（env + build-arg）与 `rewrite-timestamp=true` 下两次 image ID 相同（`sha256:0981d19e…`）；缺任一条件则层摘要漂移（目录 mtime / pip 安装时间）。6 个镜像的 GH 无缓存双构建与 staging 复用首发待补。
-- 仍待补：① 6 镜像同 commit 无缓存双构建 digest 相等（CI）；② 前端单变 staging 发布清单无代码条目、后端容器未重建；③ `force_rebuild` 同 SHA 重建无条目（摘要相同）；④ 注入同 commit 不同 digest fixture 触发 warning（渲染器已验证）。
+- **D1 未变提交复用（staging run 52386592307）**：sha=2926315（与已部署一致）发布，6 个构建步骤全部 skipped，reuse 输出 `build_backend=false (backend commit 2926315 unchanged; reusing pinned digests)`，指针 tag 复原 6 个仓库，releaseId 仍为 `00b2f818…`，`changes: []`、`previousIdentity: true`、`baseline: previous-release`；apply replay（run 52387082400）`kind: replay`、`recreated: []`、`no service changes`，staging healthy。前端单变场景未单独造提交，等价路径（后端提交不变→不重建）由此覆盖。
+- **D2 可复现与 D3 漂移（staging）**：新提交 2f1c42f 发布（run 52393546127）正常渲染 `nightwatch-backend 2926315 → 2f1c42f`；同提交 force_rebuild 首跑（run 52389200179）变化 0 项、releaseId 不变；清空 dev buildx 缓存后 fresh 构建（run 52390528586 / 52395794167）暴露三处残余漂移并修复（b56a1fa3）：geoip mmdb 的 `BuildEpoch` 默认取当前时间、pip 即使 `--no-cache-dir` 仍写 `/root/.cache/pip/http-v2`、apt 留下 `/var/cache/ldconfig/aux-cache`。修复提交 b56a1fa3 发布（run 52399759361，releaseId `2d158337…`）后再清缓存 force_rebuild（run 52401576530）：6 镜像摘要全部不变、变化清单 0 项、releaseId 仍为 `2d158337…`、无 drift 告警。过渡期漂移通知实测渲染为 `nightwatch-backend 2f1c42f（同提交重建，摘要 backend … → …、sslyze … → …、web-scanner … → …）`，日志输出 `force_rebuild rebuilt an unchanged commit; digests moved: …`。
+- **D3 非 force 告警**：断言 jq 对真实侧挂/伪造同提交不同摘要输入验证输出 `backend ee7da0ebff96 → aaaaaaaaaaaa`；非 force 的 `::warning::` 实际触发留待自然发生（本次漂移均经 force_rebuild 路径）。
 
 ## 更新记录
 
 - 2026-12-29 — 起草（提议中）。由 2026-12-29 staging 通知 `变化2（代码）: nightwatch-backend 2926315 → 2926315` 暴露，承接 ADR-103 / ADR-104 的宿主渲染与发布流水线；不改两侧快照契约。
 - 2026-12-29 — 已采纳并落地：nightwatch-backend 改 `release.yml`（构建前 observe + fetch 上一份 sidecar、未变提交跳过 6 个构建并复用摘要、指针 tag 复原、`force_rebuild`、同提交漂移 `::warning::`、渲染摘要差）、`deploy-apply.yml` 同措辞、`deploy.yml` / `deploy-staging.yml` 的 `force_rebuild` 输入、6 个 Dockerfile 与 `requirements.txt` 钉死、runbook §1.8；newbie-starter 只改 Dockerfile（模板流水线无上一份基线，跳过/断言记入未定项）。
+- 2026-12-29 — staging 取证暴露并修复三处残余非确定性（nightwatch-backend `b56a1fa3`）：geoip mmdb `BuildEpoch` 固定、pip 安装层清 `/root/.cache/pip`、apt 层清 `/var/cache/ldconfig/aux-cache`；清缓存 fresh 重建与已发布镜像 6 个摘要全等。
