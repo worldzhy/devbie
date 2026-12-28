@@ -102,3 +102,4 @@ Supersedes：无
 - 2026-12-29 — 起草（提议中）。由 2026-12-29 staging 通知 `变化2（代码）: nightwatch-backend 2926315 → 2926315` 暴露，承接 ADR-103 / ADR-104 的宿主渲染与发布流水线；不改两侧快照契约。
 - 2026-12-29 — 已采纳并落地：nightwatch-backend 改 `release.yml`（构建前 observe + fetch 上一份 sidecar、未变提交跳过 6 个构建并复用摘要、指针 tag 复原、`force_rebuild`、同提交漂移 `::warning::`、渲染摘要差）、`deploy-apply.yml` 同措辞、`deploy.yml` / `deploy-staging.yml` 的 `force_rebuild` 输入、6 个 Dockerfile 与 `requirements.txt` 钉死、runbook §1.8；newbie-starter 只改 Dockerfile（模板流水线无上一份基线，跳过/断言记入未定项）。
 - 2026-12-29 — staging 取证暴露并修复三处残余非确定性（nightwatch-backend `b56a1fa3`）：geoip mmdb `BuildEpoch` 固定、pip 安装层清 `/root/.cache/pip`、apt 层清 `/var/cache/ldconfig/aux-cache`；清缓存 fresh 重建与已发布镜像 6 个摘要全等。
+- 2026-12-29 — 通知措辞微调（渲染层，不动契约）：同提交摘要差只进待确认通知，apply 回显只写 `同提交重建，重建镜像 …`；去掉固定尾注（env 取值规则留在 runbook）；0 项时待确认写「相对上一份发布无变化」、apply 写「无变化」。
