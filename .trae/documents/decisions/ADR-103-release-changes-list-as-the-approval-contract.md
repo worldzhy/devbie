@@ -231,7 +231,7 @@ interface BuildSource {
 本 ADR 固定的是字段与顺序，不是文案。宿主渲染参考如下（nightwatch 现行形态）：
 
 ```
-【Nightwatch · 预发 · 发布产物待确认】
+【NightWatch · 预发 · 发布产物待确认】
 releaseId：70eb889a…
 
 变化清单（2 项；已盘点 2 个代码仓库、6 个镜像、4 个数据存储、87 个环境变量、9 个配置字段）
@@ -242,7 +242,7 @@ releaseId：70eb889a…
 ```
 
 ```
-【Nightwatch · 预发 · 应用发布成功】批准人：worldzhy
+【NightWatch · 预发 · 应用发布成功】批准人：worldzhy
 releaseId：70eb889a…
 
 变化1（镜像）已完成：容器 clickhouse（数据卷保留）
