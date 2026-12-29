@@ -190,7 +190,7 @@ gh workflow run deploy-apply.yml -f environment=staging -f planId=<64位> -f sha
 - 派发前先查该 sha 是否已有 `verify` check-run，有则不重复 dispatch CI。staging 下限 ≈ max(backend CI, frontend CI + frontend 镜像) + release（约 4 分钟）+ apply（约 1.7 分钟），有 backend 改动时约 15 分钟。
 - staging + prod 连做时，dev→main PR 在 staging 之前创建：PR 的 `pull_request` CI 产生的 `verify` 同时满足 staging gate 与 prod provenance gate，省掉同一 sha 上第二次 CI（只部署 staging 时不需要 PR）。
 - 等待用链式脚本（一满足条件立即派发下一段），不要每段都等一次 20 秒轮询或工具往返。
-- **CI 的镜像门禁要登录 ECR Public（2026-12-29 实测）**：`docker build --pull` 的基础镜像在 public.ecr.aws，共享 runner IP 的匿名配额耗尽时返回 `429 toomanyrequests: Data limit exceeded`（与代码无关：同一 digest 07:37 匿名拉取成功，09:17/09:21 两次失败）。`nightwatch-frontend` 的 `ci.yml` 用环境中立角色 `nightwatch-ci`（`nightwatch-shared` 栈的 `CiRole`，只授 ecr-public 读/token，信任 `pull_request` 与 `ref:refs/heads/dev`，不绑定 GitHub Environment）登录；该 `verify` 同时服务 staging 发布与 dev→main 的 prod 晋升 PR，所以不能绑定 `environment:`，角色 ARN 放仓库级 secret `AWS_CI_ROLE_ARN`（环境级同名 secret 仍是 deployer 角色）。
+- **CI 的镜像门禁要登录 ECR Public（2026-12-29 实测）**：`docker build --pull` 的基础镜像在 public.ecr.aws，共享 runner IP 的匿名配额耗尽时返回 `429 toomanyrequests: Data limit exceeded`（与代码无关：同一 digest 07:37 匿名拉取成功，09:17/09:21 两次失败）。`nightwatch-frontend` 与 `nightwatch-backend` 的 `ci.yml` 用环境中立角色 `nightwatch-ci`（`nightwatch-shared` 栈的 `CiRole`，只授 ecr-public 读/token，信任两仓的 `pull_request` 与 `ref:refs/heads/dev`，不绑定 GitHub Environment）登录；该 `verify` 同时服务 staging 发布与 dev→main 的 prod 晋升 PR，所以不能绑定 `environment:`，角色 ARN 放仓库级 secret `AWS_CI_ROLE_ARN`（环境级同名 secret 仍是 deployer 角色）。
 
 ## Git 推送（三步 fallback 模板，跨仓通用）
 
